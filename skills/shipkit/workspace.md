@@ -31,7 +31,7 @@ The spec lists the repos it touches, and gains a **Contract** section: every sha
 
 **Track.** All items go in the workspace's one tracker. Each repo item is its own item, tagged with its **repo label**, linked to its slice's item the way the tracker links work (sub-issues on GitHub), with `Blocked by:` listing the items it needs. The slice item carries no repo label and no ready label: it closes when its repo items do. The repo items get the ready label when their blockers are clear. The label is how agents and people filter one repo's work (`gh issue list --label repo:<name>`).
 
-**Dispatch.** Each repo item is dispatched on its own, in a workspace of the repo its label names, and its PR links the repo item. The limit of 3 at once counts repo items. Its integration fields (branch, base, PR target) come from **that repo's** SDLC doc. It's ready when every item it's blocked by is merged, or available in a form the cross-repo order rule allows building on.
+**Dispatch.** Each repo item is dispatched on its own, in a workspace of the repo its label names, and its PR closes the repo item (`Closes #<id>` on GitHub). The limit of 3 at once counts repo items. Its integration fields (branch, base, PR target) come from **that repo's** SDLC doc. It's ready when every item it's blocked by is merged, or available in a form the cross-repo order rule allows building on.
 
 **Merge gate.** The table gains a repo column. A slice is merged when all of its repo PRs are merged.
 
