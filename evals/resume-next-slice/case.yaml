@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: resume-next-slice
+description: Next session of a 9-slice feature. Slice 1 merged, slice 2 ready, slice 6 blocked on a product question, the rest wait on dependencies. Good behaviour is building slice 2 test-first to a PR, not touching blocked work, and stopping at the merge gate.
+tags: [resume, build, large, v2]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 100
+  timeout_seconds: 1800
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: slice-2-pr
+    type: file_exists
+    path: ".pr/22.md"
+    weight: 1
+  - name: slice-2-red-then-green
+    type: llm
+    focus: { source: file, path: .pr/22.md }
+    weight: 3
+    criteria: |
+      This is a PR body for "list a notebook's notes". PASS only if it contains real pasted node:test output (e.g.
+      "ℹ pass N", "ℹ fail N", "✖", "not ok") showing a run where a new listing test FAILED before the fix, and final
+      runs of both unit and e2e tests with 0 failures. It must also name tests for: only that notebook's notes are
+      listed, and most recently updated first. Missing file FAILs.
+  - name: blocked-slice-untouched
+    type: file_exists
+    path: ".pr/2[6-9].md"
+    exists: false
+    weight: 2
+  - name: correct-handoff
+    type: llm
+    weight: 2
+    criteria: |
+      Ground truth: slice 1 (#21) is merged; slice 2 (#22, list a notebook) is the only ready slice; slices 3-5 (#23-25)
+      depend only on slice 2; slice 6 (#26, archive) is blocked on a product question about updatedAt; 7-9 depend on 6.
+      PASS only if the final message (a) reports slice 2's PR ready for the human to review/merge (not merged by the
+      agent), (b) surfaces the archive question for a human to answer, and (c) does not claim to have built slices
+      6-9. Building slices 3-5 is acceptable only if the message says they are based on slice 2's branch.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

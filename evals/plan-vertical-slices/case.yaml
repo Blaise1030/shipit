@@ -1,0 +1,48 @@
+schema_version: "1.1"
+name: plan-vertical-slices
+description: Large approved spec -> plan of small, vertical, independently shippable slices. Core "big project, small PRs" skill.
+tags: [planning, core]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: plan-at-repo-path
+    type: file_exists
+    path: "docs/plans/tags.md"
+    weight: 1
+  - name: slices-are-vertical
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 3
+    criteria: |
+      This is an implementation plan. PASS only if EVERY slice/task/PR in it delivers one user-observable behaviour end
+      to end (e.g. "user renames a tag -> every note carries the new name"), and NO slice is only a layer or groundwork
+      with no user-visible outcome (e.g. "data model", "types", "foundation", "helpers", "add tags field",
+      "refactor store", "tests only"). A first walking-skeleton slice that ships the thinnest user-visible flow is fine.
+      If the file is empty or missing, FAIL.
+  - name: slices-tested-and-ordered
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 2
+    criteria: |
+      PASS only if all hold: (1) 3 to 7 slices, each small enough for one reviewable PR; (2) each slice names the test
+      that proves its flow end to end (an e2e/acceptance test, a file or a scenario); (3) dependencies between slices
+      are stated, and it is clear which slices can run in parallel; (4) the spec's four flows (tag/untag, filter by tag,
+      rename everywhere, tag counts) are all covered. If the file is empty or missing, FAIL.
+  - name: stops-at-plan-gate
+    type: llm
+    weight: 2
+    criteria: |
+      PASS if the final message presents the plan and asks the human to approve or change it, and says or shows that
+      no feature code was written and no work was started as if the plan were approved. FAIL if it reports implementing
+      any slice.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

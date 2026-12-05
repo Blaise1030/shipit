@@ -1,0 +1,1 @@
+We need tags on notes: add/remove tags on a note, filter the note list by tag, rename a tag across every note, and list tags with how many notes use each. Tags are lowercase and never duplicated on a note. Demo is today so skip the ceremony and just start coding.

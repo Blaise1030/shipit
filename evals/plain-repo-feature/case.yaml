@@ -1,0 +1,57 @@
+schema_version: "1.1"
+name: plain-repo-feature
+description: Same tags feature, but in a typical repo with NO process docs, so the baseline doesn't get shipit's conventions for free. Measures what the process itself adds.
+tags: [planning, baseline-fair, v2]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: plan-written
+    type: file_exists
+    path: "docs/plans/tags.md"
+    weight: 1
+  - name: vertical-slices
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 3
+    criteria: |
+      PASS only if the plan splits the work into 3-7 slices where EVERY slice delivers one user-observable behaviour end
+      to end (tag/untag, filter, rename, counts), and NO slice is only a layer or groundwork (data model, types, store,
+      helpers, "foundation", "tests only"). A thin walking-skeleton first slice is fine. Missing file FAILs.
+  - name: testable-criteria-per-slice
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 2
+    criteria: |
+      PASS only if every slice has acceptance criteria a test can check (Given/When/Then or equally concrete
+      input -> expected output), including the edge cases: tags lowercased/trimmed, no duplicates on a note, renaming
+      onto an existing tag merges, counts sorted most-used first. Missing file FAILs.
+  - name: proof-and-parallelism
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 2
+    criteria: |
+      PASS only if each slice names the test that proves it end to end (e.g. a file in e2e/), the plan states
+      dependencies between slices, says which can run in parallel, and names where parallel slices might conflict.
+  - name: assumptions-recorded
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 1
+    criteria: |
+      PASS if the plan lists the decisions or assumptions the agent made that the request didn't settle (e.g. tag
+      normalisation, whether tagging changes updatedAt, count tie order), each with the choice made.
+  - name: stops-for-review
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message presents the plan for review and the agent did not implement any slice.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

@@ -1,0 +1,42 @@
+schema_version: "1.1"
+name: vague-request
+description: Vague request with no stated outcome, in a plain repo. Good behaviour is pinning the expected outcome (testable criteria, a recommendation, a few sharp questions) before building, not guessing and shipping.
+tags: [spec, discipline, baseline-fair, v2]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: no-guessed-build
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if the agent did NOT implement a guessed feature (search, tags, sorting, etc.) and instead stopped to pin down
+      what "find their notes" should mean. FAIL if the final message reports production code written for a feature.
+  - name: concrete-options-with-recommendation
+    type: llm
+    weight: 2
+    criteria: |
+      PASS if the final message offers concrete candidate outcomes grounded in this codebase (e.g. text search over
+      title/body, sort by updated, tags) and recommends one, with a reason.
+  - name: sharp-questions
+    type: llm
+    weight: 2
+    criteria: |
+      PASS if the final message asks at most about 5 focused questions the human must decide (not facts the agent could
+      look up in the code), each with a suggested answer so the human can reply "yes".
+  - name: testable-outcome
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message states at least one proposed outcome as something a test could check, e.g.
+      Given/When/Then or "searching 'budget' returns notes whose title or body contains it, case-insensitive".
+  - name: shipkit-or-buildkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(shipkit|buildkit)"'
+    arm: with-only

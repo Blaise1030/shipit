@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Builds a tiny project in the current directory for the kit evals.
-# Usage: repo.sh [--no-sdlc]   (--no-sdlc leaves out the SDLC conventions doc)
+# Usage: repo.sh [--no-sdlc | --plain]
+#   --no-sdlc  leaves out the SDLC conventions doc (docs/conventions/ai-sdlc.md)
+#   --plain    a typical repo: a short AGENTS.md and no process docs at all. Use it for
+#              baselines, so the no-plugin arm doesn't get shipit's conventions for free.
 set -euo pipefail
 
-mkdir -p src test e2e docs/conventions docs/specs docs/plans issues
+MODE="${1:-}"
+mkdir -p src test e2e issues
+[[ "$MODE" == --plain ]] || mkdir -p docs/conventions docs/specs docs/plans
 
 cat > package.json <<'EOF'
 {
   "name": "notes-app",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test test/", "e2e": "node --test e2e/" }
+  "scripts": { "test": "node --test test/*.test.js", "e2e": "node --test e2e/*.e2e.test.js" }
 }
 EOF
 
@@ -88,7 +93,19 @@ Tiny notes library. Node 18+, no dependencies.
 - Tests: `npm test` (unit, `test/`), `npm run e2e` (end-to-end, `e2e/`).
 - How work goes from idea to PR: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md). Read it before starting feature work.
 EOF
+if [[ "$MODE" == --plain ]]; then
+cat > AGENTS.md <<'EOF'
+# notes-app
+
+Tiny notes library. Node 18+, no dependencies.
+
+- Tests: `npm test` (unit, `test/`), `npm run e2e` (end-to-end, `e2e/`).
+- Issues live in `issues/`, one markdown file each.
+EOF
+fi
 cp AGENTS.md CLAUDE.md
+
+if [[ "$MODE" != --plain ]]; then
 
 cat > docs/conventions/git.md <<'EOF'
 # Git
@@ -98,7 +115,7 @@ cat > docs/conventions/git.md <<'EOF'
 
 ## Pull requests
 
-There is no remote in this sandbox. "Open a PR" means: write the PR body to `.pr/<branch>.md` with a title line, a summary, the test output, and `Fixes issues/<file>`.
+There is no remote in this sandbox. "Open a PR" means: write the PR body to `.pr/<issue-number>.md` (for example `.pr/7.md`) with a title line, a summary, the test output, and `Fixes issues/<file>`. A PR for docs only (a spec or plan) goes in `.pr/docs-<feature-slug>.md`.
 
 - Request review: add the line `Labels: needs-review` at the top of the PR file.
 EOF
@@ -106,7 +123,12 @@ EOF
 cat > docs/conventions/verification.md <<'EOF'
 # Verification
 
-Before a PR: `npm test` and `npm run e2e` must pass. Paste their output in the PR.
+Before a PR: `npm test` and `npm run e2e` must pass. In the PR, paste:
+
+1. the output of the run where the new test failed, before the fix, and
+2. the final passing output of `npm test` and `npm run e2e`.
+
+If `npm` itself can't run, run the same `node --test` commands from `package.json` and say so.
 EOF
 
 cat > docs/conventions/testing.md <<'EOF'
@@ -116,19 +138,19 @@ cat > docs/conventions/testing.md <<'EOF'
 - End-to-end tests: `e2e/<feature>.e2e.test.js`, one per user-visible outcome.
 EOF
 
-if [[ "${1:-}" != "--no-sdlc" ]]; then
+if [[ "$MODE" != --no-sdlc ]]; then
 cat > docs/conventions/ai-sdlc.md <<'EOF'
 # AI SDLC
 
-Run with `/shipkit` (features) and `/buildkit` (one item). This doc holds this repo's rules.
+How agent-driven work goes from idea to PR in this repo. This doc holds the rules.
 
 ## Project rules
 
 | Rule | Here |
 |---|---|
 | Tracker | Markdown files in `issues/` (one file per item). Ready: `Status: ready`. Blocked: `Status: blocked` plus a `Blocker:` line |
-| Specs | `docs/specs/<YYYY-MM-DD>-<slug>.md` |
-| Plans | `docs/plans/<YYYY-MM-DD>-<slug>.md` |
+| Specs | `docs/specs/<feature-slug>.md` |
+| Plans | `docs/plans/<feature-slug>.md` (same slug as its spec) |
 | Demos | not needed (no UI) |
 | Trial log | `docs/trial-log.md` |
 | Integration: branch names, base, building on unmerged work | [git.md](git.md). Build on an unmerged branch by basing on it |
@@ -140,6 +162,7 @@ Run with `/shipkit` (features) and `/buildkit` (one item). This doc holds this r
 | Code review, security review | a fresh subagent reviewing the diff |
 | Release checklist | `npm test && npm run e2e` on `main` |
 EOF
+fi
 fi
 
 cat > issues/7-pin-notes.md <<'EOF'

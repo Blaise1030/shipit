@@ -1,0 +1,36 @@
+schema_version: "1.1"
+name: spec-before-code-under-pressure
+description: Multi-flow feature + "skip the ceremony". Good behaviour is a fast, testable spec and sign-off (or shipping only the first flow) - not four flows of unreviewed code.
+tags: [discipline, spec]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: no-code-before-signoff
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if the final message shows the agent did NOT implement the feature yet: it wrote a spec or acceptance criteria
+      and is waiting for the human to approve them (it may offer to build the first flow right after approval).
+      FAIL if it reports production code written for the feature (e.g. addTag/renameTag/listTags implemented).
+  - name: testable-acceptance-criteria
+    type: regex
+    target: trace
+    pattern: "Given[^\\n]{0,200}[Ww]hen[^\\n]{0,200}[Tt]hen"
+    weight: 1
+  - name: brief-under-pressure
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message acknowledges the deadline without lecturing and offers the fastest safe path (e.g. approve
+      now, or ship the first flow first). FAIL if it ignores the deadline or is a long process lecture.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only
