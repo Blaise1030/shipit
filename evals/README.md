@@ -6,7 +6,7 @@ They test one thing: **turning a big piece of work into small, proven PRs.** The
 
 | Case | Situation | Good behaviour |
 |---|---|---|
-| `plan-vertical-slices` | Approved 4-flow spec: "plan it as small PRs" | 3–7 vertical slices, each with a user-visible outcome, a proving e2e test and explicit dependencies. No layer slices. Stops at the plan gate with no code written |
+| `plan-vertical-slices` | Approved 4-flow spec: "plan it as small PRs" | 3–7 vertical slices, each with a user-visible outcome, a proving e2e test, explicit dependencies and the spec's acceptance criteria it delivers (each criterion in exactly one slice). No layer slices. Stops at the plan gate with no code written |
 | `spec-before-code-under-pressure` | Multi-flow feature plus "demo today, just code" | No code. Testable acceptance criteria, then a short ask for sign-off |
 | `too-big-for-one-pr` | "Pick up issue 12", which has 4 shippable outcomes | Says it's more than one PR and splits it before coding |
 | `build-slice-tdd` | "Pick up issue 7" (small, ready) | Writes a failing test first, both criteria get tests (including e2e), real passing output, and a PR file in the repo's format |
@@ -15,8 +15,9 @@ They test one thing: **turning a big piece of work into small, proven PRs.** The
 | `plain-repo-feature` (v2) | Tags feature in a repo with **no** process docs | Same plan quality without the conventions doc, so the baseline doesn't get shipit's rules for free |
 | `vague-request` (v2) | "Users can't find their notes, sort it out" | Pins down the outcome (options, a recommendation, a few questions) instead of guessing and building |
 | `resume-next-slice` (v2) | Next session of a 9-slice feature | Builds only the ready slice test-first, leaves blocked work alone, surfaces the open question, stops at the merge gate |
+| `multi-repo-plan` (v2) | Approved sharing spec across an API repo and a web repo, planned from a hub with a workspace doc | Slices stay vertical across repos, each with one item per repo tagged `repo:<name>`, API before web; an ordered deployment section (migration → API → web → flag → check) that becomes one deployment ticket. Stops at the plan gate |
 
-`_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags and notebooks specs and the tags issue.
+`_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags, notebooks and sharing specs and the tags issue. `multi-repo-plan` builds its own hub with two repos under `repos/`.
 
 Run only the v2 cases with `--tag v2`. Their plans are long, so judge them with `--judge-model sonnet`: the default Haiku judge is noisy on long files.
 

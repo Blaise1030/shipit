@@ -22,8 +22,24 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Code review | <link or skill> |
 | Security | <link or skill> |
 | Release checklist | <link, or a Release section below> |
+| Deployment: how changes reach production, and in what order | <"merging deploys", or a link, or a Deployment section below> |
 
 A rule marked `not set` was skipped at init. A phase that needs it asks the human.
+
+<!-- Only for a workspace of more than one repo (/shipkit init workspace). Delete otherwise. -->
+## Workspace
+
+| Rule | Here |
+|---|---|
+| Tracker and repo labels | <tracker> · repo label: `<pattern, e.g. repo:<name>>` |
+| Contract | <where cross-repo shapes are written, and who owns each kind> |
+| Cross-repo order | <how a repo builds on another's unmerged change, and what goes first> |
+
+The Deployment rule above orders deploys across repos; each repo's own SDLC doc orders the steps inside it.
+
+| Repo | Purpose | Clone or remote | SDLC doc | Owner | Label |
+|---|---|---|---|---|---|
+| <name> | <one line> | <path or URL> | <path> | <team> | `repo:<name>` |
 
 ## How work is sliced
 
