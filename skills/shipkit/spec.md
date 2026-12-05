@@ -5,7 +5,7 @@
 **Out:** a spec from [templates/spec.md](templates/spec.md), saved where the project keeps specs.
 **Gate:** 🧑 approve the spec.
 
-No code, scaffolding or dependency installs before the spec is approved. Reading the project is fine.
+No code, scaffolding or dependency installs before the spec is approved, even under a deadline (see [Under a deadline](#under-a-deadline)). Reading the project is fine.
 
 1. **Explore first.** Read the relevant code, docs and recent commits. If the idea covers several independent parts (say chat, billing and analytics), say so now and split it: one spec per part, the first part first.
 2. **Pin down intent** with the interview below: who it's for, what they're trying to do, what success looks like, and the constraints. Don't ask what the request or the code already answers.
@@ -17,6 +17,15 @@ No code, scaffolding or dependency installs before the spec is approved. Reading
 8. If the work started from a tracker item, link the spec on it.
 9. **REQUIRED SUB-SKILL:** `elephant-goldfish-review` on the spec (`comprehension`, `zoom_out`). Resolve every finding, and list them with their resolutions for the human.
 10. Present the spec and ask: "Approve this spec, or what should change?" Stop. Approving the idea in chat isn't approving the spec: only a reply to the written spec is.
+
+## Under a deadline
+
+When the human says to skip the spec or just start coding because time is short, keep the gate and make it fast:
+
+- Acknowledge the deadline in one line. Don't lecture about process.
+- In the same reply, write a one-screen spec: each flow as `actor does X → sees Y` with its Given/When/Then. Put your recommended answer inline for each open decision instead of asking an interview round. Steps 2–4 fold into this; the other steps still apply.
+- End with: "Reply `go` to approve and I'll build flow 1 first." Stop. `go` is a reply to the written spec, so it approves it.
+- If the human repeats the override instead of approving, build only the first flow, through `buildkit`, and log the skipped spec gate in the trial log. The other flows wait for an approved spec.
 
 ## The interview
 

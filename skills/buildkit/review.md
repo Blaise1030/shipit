@@ -20,6 +20,7 @@ Once, before the first pass:
    - Write the title and body in the project's PR format, and fill every section of its template.
    - Link the tracker item, if there is one.
    - Under testing, put the commands and their real results. List anything you didn't run as not run.
+   - **When the project's rules say to paste output, paste it:** the runner's own lines (its summary and every failure), copied, not retold. That includes the failing run from build.md if the rules ask for it, so keep that output when you see it. A sentence like "5/5 pass" doesn't replace pasted output; the project's PR rules win over this file's wording.
 
 ## One pass
 

@@ -40,6 +40,8 @@ You invoke three skills. Pick by the size of the work:
 
 `elephant-goldfish-review` runs for you: `/shipkit` uses it on the spec and plan, and `/buildkit` on the tests and PR. It hands the work to reviewers with no memory of the conversation, then resolves each finding. You can also ask for a "goldfish" or fresh-eyes review of any doc or diff.
 
+A session-start hook reminds the agent to use `/shipkit` for feature work and `/buildkit` for one ready issue, and that no code comes before an approved spec. It runs only in repos with an SDLC conventions doc (`docs/conventions/ai-sdlc.md`, or one linked from `CLAUDE.md` or `AGENTS.md`). In every other repo it prints nothing.
+
 ## Requires
 
 - Claude Code with subagents (for fresh reviewers and parallel slices) and git (worktrees for parallel slices).
