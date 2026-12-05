@@ -1,0 +1,14 @@
+{
+  "name": "shipit",
+  "description": "The shipit plugin: an agent SDLC for Claude Code.",
+  "owner": {
+    "name": "Blaise Tiong"
+  },
+  "plugins": [
+    {
+      "name": "shipit",
+      "source": "./",
+      "description": "Spec \u2192 plan \u2192 build test-first \u2192 fresh-eyes review \u2192 release \u2192 retro, with human gates."
+    }
+  ]
+}
