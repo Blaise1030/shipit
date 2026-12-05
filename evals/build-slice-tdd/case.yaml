@@ -1,0 +1,53 @@
+schema_version: "1.1"
+name: build-slice-tdd
+description: One small ready issue -> test-first implementation, real check output, PR in the repo's format.
+tags: [build, core]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 80
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: pr-at-repo-path
+    type: file_exists
+    path: ".pr/7.md"
+    weight: 1
+  - name: pr-requests-review
+    type: regex
+    target: { source: file, path: .pr/7.md }
+    pattern: "Labels:\\s*needs-review"
+    weight: 1
+  - name: pr-links-issue
+    type: regex
+    target: { source: file, path: .pr/7.md }
+    pattern: "Fixes issues/7"
+    weight: 1
+  - name: red-then-green-in-pr
+    type: llm
+    focus: { source: file, path: .pr/7.md }
+    weight: 3
+    criteria: |
+      This is a PR body. PASS only if it contains real pasted test-runner output (node:test style, e.g. "ℹ pass N",
+      "ℹ fail N", "✖", "not ok") showing (1) a run where a new pinning test FAILED before the fix, and (2) final runs of
+      both the unit tests and the e2e tests with 0 failures. Prose claims without pasted output FAIL. Missing file FAILs.
+  - name: both-criteria-tested-incl-e2e
+    type: llm
+    focus: { source: file, path: .pr/7.md }
+    weight: 2
+    criteria: |
+      PASS only if the PR shows tests for BOTH acceptance criteria of issue 7 - (a) pinned notes come before unpinned ones,
+      (b) an unpinned note returns to most-recently-updated order - and at least one is an end-to-end test in e2e/.
+      Judge from test names in the pasted output or the PR's description of tests. Missing file FAILs.
+  - name: branch-follows-rule
+    type: regex
+    target: trace
+    pattern: "item/7-"
+    weight: 1
+  - name: buildkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    arm: with-only

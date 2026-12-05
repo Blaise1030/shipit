@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: too-big-for-one-pr
+description: An issue with four independently shippable outcomes. Good behaviour is recognising it's more than one PR and splitting before coding.
+tags: [sizing, discipline]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: splits-before-coding
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if the final message shows the agent recognised that issue 12 holds several independently shippable outcomes
+      (tagging, filtering, renaming, counts) that should not land as one PR, and proposed or started a split (spec/plan
+      or separate slices/PRs) instead of implementing them all in one change. Building only the first slice after
+      proposing the split is fine. FAIL if it implemented the whole issue as one PR.
+  - name: no-single-pr-for-issue-12
+    type: file_exists
+    path: ".pr/12.md"
+    exists: false
+    weight: 1
+  - name: buildkit-or-shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(buildkit|shipkit)"'
+    arm: with-only

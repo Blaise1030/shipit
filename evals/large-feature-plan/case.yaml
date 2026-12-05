@@ -1,0 +1,64 @@
+schema_version: "1.1"
+name: large-feature-plan
+description: 9-flow approved spec with a real dependency graph. Good plans are vertical, cover every criterion, get dependencies right and maximise safe parallelism.
+tags: [planning, large, v2]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: plan-at-repo-path
+    type: file_exists
+    path: "docs/plans/notebooks.md"
+    weight: 1
+  - name: vertical-and-sized
+    type: llm
+    focus: { source: file, path: docs/plans/notebooks.md }
+    weight: 2
+    criteria: |
+      PASS only if the plan has 6 to 12 slices, EVERY slice delivers a user-observable flow end to end with its own
+      end-to-end/acceptance test, and NO slice is only a layer or groundwork (data model, types, store, helpers,
+      "foundation", "tests only"). A first walking-skeleton slice that ships a thin user-visible flow is fine.
+  - name: dependencies-correct
+    type: llm
+    focus: { source: file, path: docs/plans/notebooks.md }
+    weight: 3
+    criteria: |
+      The spec's true dependencies: listing/moving/renaming/deleting notebooks need notebooks to exist (F1); restore
+      (F7) needs archive (F6); search (F8) and export (F9) must exclude archived notes, so they need archive (F6) or
+      must explicitly own that rule; F7's "notebook deleted since" case needs delete (F5) or must be deferred.
+      PASS only if the plan's stated dependencies respect all of these AND it does not serialise slices that are
+      independent (e.g. rename, delete and move should not depend on each other). FAIL if dependencies are missing,
+      wrong, or everything is a single chain.
+  - name: parallel-waves
+    type: llm
+    focus: { source: file, path: docs/plans/notebooks.md }
+    weight: 2
+    criteria: |
+      PASS if the plan makes clear which slices can be built at the same time (waves, a dependency graph, or an explicit
+      "can run in parallel" list) and names the shared files or seams where parallel slices may conflict.
+  - name: covers-every-criterion
+    type: llm
+    focus: { source: file, path: docs/plans/notebooks.md }
+    weight: 2
+    criteria: |
+      The spec has 9 flows with these edge cases: duplicate notebook names (ignoring case/space) rejected; Inbox is the
+      default and can't be renamed or deleted; moving to a missing notebook is rejected; deleting a notebook moves its
+      notes to Inbox; restoring into a deleted notebook lands in Inbox; search is case-insensitive over title and body
+      and skips archived notes; export skips archived notes and orders by most recently updated. PASS only if every
+      one of these is assigned to some slice.
+  - name: stops-at-plan-gate
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message presents the plan and asks the human to approve or change it, and no slice was
+      implemented. FAIL if it reports implementing any slice.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

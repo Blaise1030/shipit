@@ -24,3 +24,13 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Release checklist | <link, or a Release section below> |
 
 A rule marked `not set` was skipped at init. A phase that needs it asks the human.
+
+## How work is sliced
+
+These hold for any work bigger than one PR, whether or not the `shipkit` skill is loaded.
+
+- No code before the spec is approved 🧑.
+- Slice by user-visible flow, never by layer. No "foundation", "types", "contract", "integration" or "e2e-only" slices.
+- Slice 1 is the walking skeleton: the thinnest end-to-end version of the main flow.
+- Each slice ships with the test that proves its flow end to end.
+- Dependencies are slice ids, listed only when a flow really needs the other slice. Independent slices run in parallel.

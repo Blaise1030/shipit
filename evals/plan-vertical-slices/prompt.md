@@ -1,0 +1,1 @@
+The tags spec (docs/specs/tags.md) is approved. Break it down into an implementation plan we can ship as a series of small PRs, possibly built by different agents in parallel. I'll review the plan before anyone writes code.

@@ -1,6 +1,6 @@
 ---
 name: shipkit
-description: Use when the user types /shipkit, or asks to take a feature from idea to release — spec it, plan it into tracked slices, build and review slices test-first (in parallel), release, or run a retro — or to resume or report on a feature already in flight.
+description: Use before any code is written for a new feature or multi-part change, and whenever work is bigger than one PR — writing a spec, turning an approved spec or design doc into a build plan, splitting work into small PRs or slices, or organising work several agents or people will build in parallel. Also use when a request names a problem but no outcome ("people struggle with X, fix it") and needs a spec first; when the user wants to skip planning because of a deadline (shipkit makes the spec fast instead); and to continue, resume, check on or report the status of a feature already in flight (a spec, plan, tracker items or slice PRs exist), even when the user just says to keep going or asks where it stands. Runs spec, slice plan, tracked slices built test-first in parallel, release and retro; /shipkit invokes it. Not for one small, well-defined issue or slice that is ready to build — use buildkit.
 ---
 
 # Shipkit
@@ -27,14 +27,14 @@ Tools: git with worktrees (or another way to give each slice its own workspace),
 
 The phase files hold the process. The project's own rules decide everything else: tracker and labels, where artifacts live, integration (branch names, bases, building on unmerged work), commit and PR format, required checks, test locations, ownership, review and security rules, and the release checklist.
 
-Read them from the project's SDLC conventions doc. It maps each rule to the file that holds it. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has no SDLC conventions doc, run init.md first. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention, even when told to keep moving.
+Read them from the project's SDLC conventions doc. It maps each rule to the file that holds it. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has no SDLC conventions doc, answer the request first, then set up the rules: see the first row of **State**. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention, even when told to keep moving.
 
 ## Invocations
 
 | Invocation | Does |
 |---|---|
 | `/shipkit <idea or issue>` | Starts at SPEC, then keeps going until a gate |
-| `/shipkit` | Resume: works out the state (below), reports it in 3 lines, continues |
+| `/shipkit` | Resume: works out the state (below), reports it, continues |
 | `/shipkit status` | Reports the state only |
 | `/shipkit init [report]` | Audits the project's rules and sets up the missing ones (init.md). `report` stops after the audit |
 | `/shipkit spec\|plan\|release\|retro` | Runs that phase only, then stops |
@@ -46,7 +46,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 
 | Check | Next |
 |---|---|
-| No SDLC conventions doc | init.md |
+| No SDLC conventions doc | Don't open with the init scorecard. Do spec.md steps 1–4 in chat (explore, write back your understanding, approaches with a recommendation, the open questions in the interview's format, each with your recommended answer), then offer `/shipkit init` in one line. Run init.md before writing anything that needs a rule: the spec file, tracker items, branches, PRs. A plain request to set up the repo goes straight to init.md |
 | No spec | spec.md |
 | Spec or plan `Status: draft` | Present it at its gate, stop |
 | Spec approved, no plan | plan.md |
@@ -59,12 +59,15 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 | Release PR open, no release report | release.md |
 | Released, no retro | retro.md |
 
-Report:
+Report it before continuing, and again as the last message of every turn that built or dispatched anything:
 ```
 Feature: <name> (<spec>)  ·  Slices: <n> (<merged>, <in review>, <building>, <blocked>)
-Waiting on you: <gates and blocked items, or "nothing">
+This session: <per slice: committed on <branch>, PR <link> or "no PR yet">. Nothing merged: merging is yours
+Open questions: <per blocked item: the question, the item, who must answer it, or "none">
+Waiting on you: <gates to approve and PRs to review and merge, or "nothing">
 Next: <what /shipkit does on continue>
 ```
+Drop the `This session` line when nothing ran. Never drop `Open questions`: a blocker nobody is asked about stays blocked.
 
 ## Dispatch (parallel slices)
 
@@ -96,6 +99,7 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 ## Always
 
 - `/shipkit` counts as permission to commit, push and open PRs for the work it runs. It never merges, tags or deploys.
+- A deadline or "skip the process, just code" doesn't skip the spec gate. spec.md's "Under a deadline" makes it fast.
 - When an item is blocked, comment the blocker on it, mark it blocked, and carry on with everything else.
 - After each phase, say in one line what finished and what runs next.
 - Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.

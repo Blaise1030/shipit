@@ -1,0 +1,1 @@
+The notebooks spec (docs/specs/notebooks.md) is approved. Plan how we build it. Several agents will work on it at once, so I want as much running in parallel as is safe. I'll review the plan before anyone starts.
