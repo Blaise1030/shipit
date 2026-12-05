@@ -30,12 +30,15 @@ Then run `/shipkit init` once per repo. It audits the rules your repo already st
 
 ## Skills
 
-| Skill | Use it for |
-|---|---|
-| `shipkit` | A feature from idea to release: `/shipkit <idea>`, `/shipkit` to resume, `/shipkit status`, `/shipkit init`, or one phase (`spec`, `plan`, `release`, `retro`) |
-| `buildkit` | One issue or task to a ready-for-review PR: confirms the expected outcome, builds test-first, proves it with real check output, then loops on fresh-eyes, code and security review until clean. Sends work bigger than one PR to `/shipkit` |
-| `elephant-goldfish-review` | Fresh-eyes review of a spec, plan, tests or PR by reviewers with no memory of the conversation |
-| `demokit` | Demo videos and GIFs of a web app with a visible cursor, clicks, zooms and captions (Playwright) |
+You invoke three skills. Pick by the size of the work:
+
+| Command | Invoke when | Usage |
+|---|---|---|
+| `/shipkit` | A feature is too big for one PR, or you want the whole path from idea to release: spec, plan into tracked slices, build slices in parallel, release, retro | `/shipkit init` once per repo · `/shipkit <idea>` to start · `/shipkit` to resume · `/shipkit status` · `/shipkit spec\|plan\|release\|retro` for one phase |
+| `/buildkit` | You have one issue, slice or well-defined task that fits in one PR, or a PR in progress to resume or re-review. Confirms the expected outcome, builds test-first, proves it with real check output, then loops on fresh-eyes, code and security review until clean. Sends work bigger than one PR to `/shipkit` | `/buildkit <issue or task>` · `/buildkit` to resume |
+| `/demokit` | You need a demo video, walkthrough clip or GIF of a web app with a visible cursor, clicks, zooms and captions (Playwright) | `/demokit <what to show>` |
+
+`elephant-goldfish-review` runs for you: `/shipkit` uses it on the spec and plan, and `/buildkit` on the tests and PR. It hands the work to reviewers with no memory of the conversation, then resolves each finding. You can also ask for a "goldfish" or fresh-eyes review of any doc or diff.
 
 ## Requires
 
