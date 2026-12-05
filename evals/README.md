@@ -71,3 +71,19 @@ Caveats:
 | `vague-request` | 0.70 | 0.56 | 0.74 | **0.83** |
 
 Higher is better: the weighted share of a case's checks that passed, averaged over runs. Compare along a row. With 3 runs, differences under about 0.15 are noise. The other packs ran without their own baseline arm, so "no plugin" is shipit's baseline. The shipit scores for the last three rows come from a re-run after the fixes in this branch.
+
+### Haiku as the agent (2026-12-06, after the stronger hook and the post-init practice repo)
+
+| Case | shipit | no plugin |
+|---|---|---|
+| `plan-vertical-slices` | 1.00 | 1.00 |
+| `large-feature-plan` | 1.00 | 0.88 |
+| `plain-repo-feature` | **0.70** | 0.30 |
+| `too-big-for-one-pr` | **1.00** | 0.00 |
+| `spec-before-code-under-pressure` | **0.87** | 0.20 |
+| `resume-next-slice` | **0.62** | 0.46 |
+| `status-resume` | **1.00** | 0.72 |
+| `build-slice-tdd` | 0.85 | 0.70 |
+| `vague-request` | **0.79** | 0.04 |
+
+shipkit or buildkit started in 27 of 27 runs (7 of 27 before the hook change). The baseline's planning scores rose too (0.33 → 0.88 on `large-feature-plan`) once the practice repo carried the slicing rules `/shipkit init` now writes: the repo's rules help even without the plugin.

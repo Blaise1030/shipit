@@ -40,7 +40,7 @@ You invoke three skills. Pick by the size of the work:
 
 `elephant-goldfish-review` runs for you: `/shipkit` uses it on the spec and plan, and `/buildkit` on the tests and PR. It hands the work to reviewers with no memory of the conversation, then resolves each finding. You can also ask for a "goldfish" or fresh-eyes review of any doc or diff.
 
-A session-start hook reminds the agent to use `/shipkit` for feature work and `/buildkit` for one ready issue, and that no code comes before an approved spec. It runs only in repos with an SDLC conventions doc (`docs/conventions/ai-sdlc.md`, or one linked from `CLAUDE.md` or `AGENTS.md`). In every other repo it prints nothing.
+A session-start hook tells the agent to route code work through the skills: `/shipkit` for feature work, `/buildkit` for one ready issue, and no feature code before an approved spec. It runs in every git repository and adds about 150 tokens to each session. In repos without an SDLC conventions doc it also says that shipkit will answer first and offer to set one up. Outside git repositories it prints nothing.
 
 ## Requires
 
