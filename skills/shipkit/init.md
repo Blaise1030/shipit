@@ -5,7 +5,7 @@
 **Out:** the project's SDLC conventions doc, from [templates/sdlc-conventions.md](templates/sdlc-conventions.md), plus any rule files it points to, in one draft PR.
 **Gate:** 🧑 confirm the configuration before anything is written. Merging the PR is the human's.
 
-`/shipkit init report` stops after the audit.
+`/shipkit init report` stops after the audit. Only for work across several repos: after init in each repo, `/shipkit init workspace` maps them together ([workspace.md](workspace.md) § Init).
 
 ## Ground rules
 
@@ -52,6 +52,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 | 10 | Code review rules | `REVIEW.md` | buildkit | `REVIEW.md`, review skills |
 | 11 | Security rules | `SECURITY.md` | buildkit, release | `SECURITY.md`, security skills |
 | 12 | Release checklist | a Release section in the SDLC doc | release | release docs, release workflows |
+| 13 | Deployment: how changes reach production, and in what order | a Deployment section in the SDLC doc | plan, release | deploy workflows, infra folders, runbooks, release docs |
 
 **The routing line** sits next to the SDLC doc link, so agents pick the right skill even when none loads on its own:
 
@@ -89,6 +90,7 @@ Go through the rules that aren't **set**, in table order. For each:
 | 10 | Which review rules and tool | `REVIEW.md`, installed review skills |
 | 11 | Which security rules and tool, and which changes always get a security review | `SECURITY.md`, installed security skills |
 | 12 | The release checklist: security audits, full regression, announcements and docs, and who merges and publishes | Release workflows, existing release docs |
+| 13 | Does merging deploy? If not, what gets deployed by hand (migrations, config, infra, flags) and in what order | Deploy workflows (on push or manual), migration folders, infra-as-code files, runbooks |
 
 For a rule written fresh, offer its default path from the audit table first. Only offer commands, paths and labels that exist. When the owner picks "Other", take their words as written.
 

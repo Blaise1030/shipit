@@ -25,7 +25,9 @@ Tools: git with worktrees (or another way to give each slice its own workspace),
 
 ## Project rules
 
-The phase files hold the process. The project's own rules decide everything else: tracker and labels, where artifacts live, integration (branch names, bases, building on unmerged work), commit and PR format, required checks, test locations, ownership, review and security rules, and the release checklist.
+The phase files hold the process. The project's own rules decide everything else: tracker and labels, where artifacts live, integration (branch names, bases, building on unmerged work), commit and PR format, required checks, test locations, ownership, review and security rules, the release checklist, and the Deployment rule.
+
+**More than one repo?** When the SDLC doc has a Workspace section, also read [workspace.md](workspace.md): it adds the rules that cross repos to each phase. A single repo never reads it.
 
 Read them from the project's SDLC conventions doc. It maps each rule to the file that holds it. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has no SDLC conventions doc, answer the request first, then set up the rules: see the first row of **State**. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention, even when told to keep moving.
 
@@ -37,6 +39,7 @@ Read them from the project's SDLC conventions doc. It maps each rule to the file
 | `/shipkit` | Resume: works out the state (below), reports it, continues |
 | `/shipkit status` | Reports the state only |
 | `/shipkit init [report]` | Audits the project's rules and sets up the missing ones (init.md). `report` stops after the audit |
+| `/shipkit init workspace [<org or repos>] [report]` | Maps several repos into one workspace doc ([workspace.md](workspace.md) § Init). `report` lists drift only |
 | `/shipkit spec\|plan\|release\|retro` | Runs that phase only, then stops |
 | `/shipkit build <slice>`, `/shipkit review <PR>` | Same as `/buildkit build <slice>` and `/buildkit review <PR>` |
 
@@ -54,8 +57,8 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 | A slice is ready and not running | Dispatch (below) |
 | A slice PR is draft, red, or has unaddressed findings | `/buildkit review` on it |
 | Slice PRs ready, not merged | Merge gate |
-| Only blocked slices left | List the blockers, stop |
-| All slices merged | Close the parent. Ask whether to release now |
+| Only blocked slices left (the deployment item isn't a slice) | List the blockers, stop |
+| All slices merged | Ask whether to release now (release.md). The parent closes when the deployment item is closed, or right away if there is none |
 | Release PR open, no release report | release.md |
 | Released, no retro | retro.md |
 
@@ -72,7 +75,7 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 ## Dispatch (parallel slices)
 
 1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
-2. **The integration fields come from the project's rules:** the slice's branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
+2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
 3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it.
 4. **Accept** a slice only when every item of `buildkit`'s **Done** list has evidence. If it's short, send it back once, naming the missing item. If it's short again, mark it blocked.
 5. Mark a `BLOCKED` report blocked in the tracker and carry on with the other slices.
@@ -92,8 +95,8 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 |---|---|---|
 | Spec | the spec | set `Status: approved (<date>)` |
 | Plan | the plan | set `Status: approved (<date>)`, then track it |
-| Merge | table: slice, PR, CI, review passes, demo, needs owner review? | nothing; the human merges, then runs `/shipkit` |
-| Release | security and regression results | nothing; the human merges |
+| Merge | table: slice, repo (with more than one), PR, CI, review passes, demo, needs owner review? | nothing; the human merges, then runs `/shipkit` |
+| Release | security and regression results, and the deployment steps in order | nothing; the human merges and deploys, ticking each step |
 | Retro | proposed fixes | apply the approved ones |
 
 ## Always

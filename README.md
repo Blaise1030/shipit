@@ -28,6 +28,10 @@ To give a whole team the plugin, add it to the repo's `.claude/settings.json`:
 
 Then run `/shipkit init` once per repo. It audits the rules your repo already states, asks for the missing ones, and writes the SDLC conventions doc (by default `docs/conventions/ai-sdlc.md`, linked from `CLAUDE.md` or `AGENTS.md`).
 
+**Work across several repos?** Run `/shipkit init` in each repo, then `/shipkit init workspace <org or repos>` in the repo that will hold specs and plans. It maps the repos (purpose, owners, who depends on whom), asks for the rules that cross repos, and writes a workspace doc. Each slice then gets one item per repo it touches, tagged with a repo label such as `repo:notes-api`, and builds in that repo under its own rules. A single repo never loads any of this.
+
+**Deployment** is part of the plan: an ordered list of steps to production (migrations, deploys, flag flips, checks), tracked as one deployment item that a human works through at release. If merging deploys and nothing needs ordering, the plan says so in one line.
+
 ## Skills
 
 You invoke three skills. Pick by the size of the work:

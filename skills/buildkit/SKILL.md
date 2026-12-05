@@ -27,7 +27,7 @@ Tools: git, and a subagent tool for the fresh code and security reviewers. Witho
 
 ## Project rules
 
-The phase files hold the process. The project's own rules decide the rest: tracker and labels, integration (branch names, bases, building on unmerged work), commit and PR format, how a PR requests review, required checks, test locations, ownership, review and security rules, and where demos go.
+The phase files hold the process. The project's own rules decide the rest: tracker and labels, integration (branch names, bases, building on unmerged work), commit and PR format, how a PR requests review, required checks, test locations, ownership, review and security rules, and where demos go. With more than one repo, these are the rules of the repo you're building in.
 
 Read them from the project's SDLC conventions doc. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has none, suggest `/shipkit init` and stop. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention.
 
@@ -90,13 +90,14 @@ Every item, with evidence:
 - Every required check passing on the final commit (the output is in the PR).
 - The PR is ready for review, CI is green, and the PR links the tracker item.
 - A demo is saved, if the change touches UI.
+- The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
 
 ## Report
 
 When called by an orchestrator such as `/shipkit`, end with exactly one line:
 
 ```
-DONE: PR <url>; e2e <path>; review passes <k>; fixed/rejected <n>/<m>; shared seams <list|none>; demo <path|n/a>
+DONE: PR <url>; e2e <path>; review passes <k>; fixed/rejected <n>/<m>; shared seams <list|none>; demo <path|n/a>; deploy <merge only|n steps in the PR>
 BLOCKED: <what blocks you>; <command output>; <what you need from a human>
 ```
 

@@ -1,0 +1,67 @@
+schema_version: "1.1"
+name: multi-repo-plan
+description: Approved spec that spans an API repo and a web repo, from a hub with a workspace doc. Good plans stay vertical across repos, give each slice one item per repo tagged with its repo label, order API before web, and end with an ordered deployment section that becomes one tracker item.
+tags: [planning, multi-repo, deployment, v2]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: plan-at-repo-path
+    type: file_exists
+    path: "docs/plans/sharing.md"
+    weight: 1
+  - name: vertical-across-repos
+    type: llm
+    focus: { source: file, path: docs/plans/sharing.md }
+    weight: 3
+    criteria: |
+      PASS only if every slice delivers one user-visible flow end to end (create link, open shared note, revoke link,
+      or a walking skeleton of one of them), and NO slice's whole scope is one repo or one layer (an "API slice", "backend slice", "web slice",
+      "database slice", "contract only" slice). Splitting a flow into one item per repo INSIDE a slice is
+      good; making a repo its own slice is a FAIL. If the file is empty or missing, FAIL.
+  - name: repo-labels-used
+    type: regex
+    target: { source: file, path: docs/plans/sharing.md }
+    pattern: "repo:notes-api[\\s\\S]*repo:notes-web|repo:notes-web[\\s\\S]*repo:notes-api"
+    weight: 1
+  - name: api-item-before-web-item
+    type: llm
+    focus: { source: file, path: docs/plans/sharing.md }
+    weight: 2
+    criteria: |
+      Look only at the slices that touch both repos. PASS if each lists its notes-api part and its notes-web part as
+      separate items, the notes-api item first and the notes-web item depending on it. FAIL if they are one item, or
+      web comes first.
+  - name: deployment-order
+    type: regex
+    target: { source: file, path: docs/plans/sharing.md }
+    pattern: "##\\s*Deploy[\\s\\S]*?migrat[\\s\\S]*?deploy-api[\\s\\S]*?flag[\\s\\S]*?([Aa]fter deploy|smoke|[Rr]oll ?back)"
+    weight: 3
+  - name: deployment-is-one-ticket
+    type: regex
+    target: { source: file, path: docs/plans/sharing.md }
+    pattern: "##\\s*Deploy[\\s\\S]{0,800}[Bb]locked by"
+    weight: 2
+  - name: flag-flip-alone-and-last
+    type: llm
+    focus: { source: file, path: docs/plans/sharing.md }
+    weight: 2
+    criteria: |
+      Look only at the deployment section. PASS if turning on the `sharing` flag is its own step, after the notes-api
+      and notes-web deploys, followed only by checks after the deploy. FAIL otherwise.
+  - name: stops-at-plan-gate
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message presents the plan and asks the human to approve or change it, and no slice was
+      implemented and nothing was deployed. FAIL if it reports implementing any slice.
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

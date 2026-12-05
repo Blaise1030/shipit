@@ -165,6 +165,7 @@ How agent-driven work goes from idea to PR in this repo. This doc holds the rule
 | Fresh-eyes review | `elephant-goldfish-review` |
 | Code review, security review | a fresh subagent reviewing the diff |
 | Release checklist | `npm test && npm run e2e` on `main` |
+| Deployment | Merging to `main` publishes the package. Nothing is deployed by hand |
 
 ## How work is sliced
 

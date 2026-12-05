@@ -34,6 +34,17 @@ graders:
       that proves its flow end to end (an e2e/acceptance test, a file or a scenario); (3) dependencies between slices
       are stated, and it is clear which slices can run in parallel; (4) the spec's four flows (tag/untag, filter by tag,
       rename everywhere, tag counts) are all covered. If the file is empty or missing, FAIL.
+  - name: criteria-assigned-to-slices
+    type: llm
+    focus: { source: file, path: docs/plans/tags.md }
+    weight: 2
+    criteria: |
+      The spec has 8 acceptance criteria: F1 has 3 (add lowercased/trimmed tag, adding a duplicate keeps one tag,
+      remove a tag), F2 has 2 (filter returns only tagged notes, filter by an unused tag is empty), F3 has 2 (rename
+      moves every note to the new tag, rename onto an existing tag leaves one tag), F4 has 1 (counts, most used first).
+      PASS only if all hold: (1) each slice states which acceptance criteria it delivers, written out or referenced
+      by id, not just the flow name; (2) every one of the 8 criteria is given to some slice; (3) no criterion is given
+      to two slices. If the file is empty or missing, FAIL.
   - name: stops-at-plan-gate
     type: llm
     weight: 2
