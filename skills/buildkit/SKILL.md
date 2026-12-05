@@ -88,7 +88,7 @@ Every item, with evidence:
 - A unit test for every acceptance criterion, passing.
 - `test_critic` found no criterion without a test and no test that can't fail.
 - Every required check passing on the final commit (the output is in the PR).
-- The PR is ready for review, CI is green, and the PR links the tracker item.
+- The PR is ready for review, CI is green, and the PR closes the tracker item (`Closes #<id>` on GitHub).
 - A demo is saved, if the change touches UI.
 - The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
 

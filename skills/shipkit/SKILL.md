@@ -57,6 +57,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 | A slice is ready and not running | Dispatch (below) |
 | A slice PR is draft, red, or has unaddressed findings | `/buildkit review` on it |
 | Slice PRs ready, not merged | Merge gate |
+| A slice PR merged, its item still open | Close the item, naming the PR (the closing keyword doesn't fire when the PR targets a branch other than the default) |
 | Only blocked slices left (the deployment item isn't a slice) | List the blockers, stop |
 | All slices merged | Ask whether to release now (release.md). The parent closes when the deployment item is closed, or right away if there is none |
 | Release PR open, no release report | release.md |
