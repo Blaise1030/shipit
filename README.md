@@ -11,7 +11,7 @@ The skills hold the process. **Your repo holds the rules**: tracker, branch name
 ## Install
 
 ```
-/plugin marketplace add OWNER/shipit
+/plugin marketplace add Blaise1030/shipit
 /plugin install shipit@shipit
 ```
 
@@ -20,7 +20,7 @@ To give a whole team the plugin, add it to the repo's `.claude/settings.json`:
 ```json
 {
   "extraKnownMarketplaces": {
-    "shipit": { "source": { "source": "github", "repo": "OWNER/shipit" } }
+    "shipit": { "source": { "source": "github", "repo": "Blaise1030/shipit" } }
   },
   "enabledPlugins": { "shipit@shipit": true }
 }
@@ -47,6 +47,6 @@ Then run `/shipkit init` once per repo. It audits the rules your repo already st
 
 `evals/` holds behaviour evals run with `claude plugin eval`, each one with and without the plugin. See [evals/README.md](evals/README.md).
 
-## Credits
+## Licence
 
-The reviewer personas in `skills/elephant-goldfish-review/personas/` are Google's Elephant-Goldfish Model personas, under the Apache License 2.0. See that folder's `NOTICE.md` and `LICENSE`.
+MIT (see `LICENSE`), except the reviewer personas in `skills/elephant-goldfish-review/personas/` are Google's Elephant-Goldfish Model personas, under the Apache License 2.0. See that folder's `NOTICE.md` and `LICENSE`.
