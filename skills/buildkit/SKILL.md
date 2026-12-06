@@ -20,8 +20,8 @@ These skills must be installed beside this one. Check before starting; if one is
 
 | Skill | Used in |
 |---|---|
-| `principles` | throughout: read it once at the start; it's how every step is done |
-| `elephant-goldfish-review` | the fresh-eyes review on the tests (build.md) and the PR (review.md) |
+| `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
+| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md), and resolving every finding |
 | `demokit` | review.md, only when the change touches UI |
 
 Tools: git, and a subagent tool for the fresh code and security reviewers. Without one, say so in the PR and ask a human for those reviews instead of reviewing your own work. The tracker CLI, code review and security review tools come from the project rules.

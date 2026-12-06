@@ -1,6 +1,12 @@
+---
+name: ask
+description: >
+  Use whenever you need something from the human: questions, clarifications, open decisions, a missing project rule. Ask only real decisions, numbered, each with a recommended answer, in rounds; write your understanding back before long work; ask and stop when a rule is missing. shipkit, buildkit and demokit assume it throughout.
+---
+
 # Ask
 
-**Ask only what the human must decide, and make each answer cheap.** Research first ([research.md](research.md)): anything you could look up isn't a question.
+**Ask only what the human must decide, and make each answer cheap.** Research first (the `research` skill): anything you could look up isn't a question.
 
 ## Which questions
 
@@ -26,3 +32,7 @@
 - If a step needs a project rule the project doesn't state, ask and **stop that piece of work.** Don't fill the gap with a common convention, even when told to keep moving. Carry on with work that doesn't need it.
 - When an orchestrator runs you and says not to ask, don't: end `BLOCKED` with the question, so it reaches the human.
 - A question nobody is asked stays open forever. Every blocker names its question and who must answer it.
+
+Built on: mattpocock/skills `grilling` (questions by frontier, each with a recommended answer); github/spec-kit `/clarify`.
+
+Project rules win: when the project's own rules say something more specific, follow them.

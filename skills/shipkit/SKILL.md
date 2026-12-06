@@ -17,9 +17,9 @@ These skills must be installed beside this one. Check before starting; if one is
 
 | Skill | Used in |
 |---|---|
-| `principles` | throughout: read it once at the start; it's how every step is done |
+| `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
 | `buildkit` | every slice: build and review, and the Done list and Report line |
-| `elephant-goldfish-review` | the fresh-eyes review on the spec and plan (and inside `buildkit`) |
+| `elephant-goldfish-review` | requesting fresh eyes on the spec and plan, and resolving any review's findings (and inside `buildkit`) |
 | `demokit` | inside `buildkit`, for slices that touch UI |
 
 Tools: git with worktrees (or another way to give each slice its own workspace), a subagent tool to run slices in parallel, and a way to ask the human questions (for init.md and spec.md). Without subagents, build slices one at a time and say so. The tracker CLI and review tools come from the project rules; init.md checks them.

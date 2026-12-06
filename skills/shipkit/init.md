@@ -61,9 +61,9 @@ Feature work, or anything bigger than one PR: use the `shipkit` skill before pla
 One ready issue or task: use `buildkit`. Rules: <link to the SDLC doc>.
 ```
 
-**The How to work block** carries the working principles, so every agent session in the repo researches, asks, decides, reviews and reports the same way, with or without a skill loaded. Copy it word for word from the `principles` skill's SKILL.md (§ Where they live in a repo) and put it under the routing line. Don't rewrite it per repo: the repo's own rules already say what's specific to it.
+**The How to work block** carries the working principles, so every agent session in the repo researches, asks, decides, reviews and reports the same way, with or without a skill loaded. Copy it word for word from [templates/how-to-work.md](templates/how-to-work.md) and put it under the routing line. Don't rewrite it per repo: the repo's own rules already say what's specific to it.
 
-Rule 0 is **set** only when the link, the routing line and the How to work block are all there. Flag what's missing in the scorecard: `routing line missing`, `How to work missing`, or `How to work differs` when the block is there but doesn't match the skill's.
+Rule 0 is **set** only when the link, the routing line and the How to work block are all there. Flag what's missing in the scorecard: `routing line missing`, `How to work missing`, or `How to work differs` when the block is there but doesn't match the template.
 
 Show a scorecard: one row per rule with its status, the evidence (path and line) and the default the wizard will offer. If every rule is **set** and every link resolves, say so and stop. `report` ends here.
 

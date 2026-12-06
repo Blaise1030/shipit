@@ -1,3 +1,9 @@
+---
+name: research
+description: >
+  Use before asking the human anything, planning or changing code: gather context yourself from the code, docs, history, tracker and tools. Use whenever you're about to ask a fact the repo could answer, start work in an unfamiliar area, or trace a bug or value to its source. shipkit and buildkit assume it throughout.
+---
+
 # Research
 
 **Get the context yourself before you ask or act.** The human's time goes to decisions; facts are your job.
@@ -18,4 +24,8 @@
 
 ## Stop researching when
 
-Every remaining unknown is either a decision only the human can make (→ [ask.md](ask.md)) or a fact you can't reach. Say which facts you couldn't reach and what you assumed instead.
+Every remaining unknown is either a decision only the human can make (→ the `ask` skill) or a fact you can't reach. Say which facts you couldn't reach and what you assumed instead.
+
+Built on: mattpocock/skills `grilling` (finding facts is your job); obra/superpowers `brainstorming` (look before you ask).
+
+Project rules win: when the project's own rules say something more specific, follow them.

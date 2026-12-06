@@ -2,7 +2,7 @@
 
 Behaviour evals for the shipit skills, run with `claude plugin eval`. Each case runs twice, once with the plugin and once without it, and the report shows the difference.
 
-Most test one thing: **turning a big piece of work into small, proven PRs.** The three `principles` cases test the habits every phase relies on. The graders check outcomes, not shipkit's file formats, so the same cases can score other skill packs (see [Comparing with other packs](#comparing-with-other-packs)).
+Most test one thing: **turning a big piece of work into small, proven PRs.** The three `principles` cases test the `research`, `ask`, `decide` and `convey` habits every phase relies on. The graders check outcomes, not shipkit's file formats, so the same cases can score other skill packs (see [Comparing with other packs](#comparing-with-other-packs)).
 
 | Case | Situation | Good behaviour |
 |---|---|---|

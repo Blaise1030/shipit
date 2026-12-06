@@ -1,3 +1,9 @@
+---
+name: decide
+description: >
+  Use whenever you choose between options, claim something passes, works or is fixed, or debug a failure: evidence before claims (only what you ran or read this session), 2–3 ranked options with a recommendation, root cause before a fix, one hypothesis at a time. shipkit and buildkit assume it throughout.
+---
+
 # Decide
 
 **Choose and claim from evidence.** A decision you can't point to evidence for is a guess; a claim you didn't check is a hope.
@@ -24,3 +30,7 @@
 ## Calibrate
 
 Say how sure you are when it matters, and what would change your mind. Confident and wrong costs more than unsure and right.
+
+Built on: obra/superpowers `verification-before-completion` and `systematic-debugging`; Agans, *Debugging: The 9 Indispensable Rules*; ADRs (Nygard).
+
+Project rules win: when the project's own rules say something more specific, follow them.
