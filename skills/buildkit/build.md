@@ -35,9 +35,7 @@ Run the narrowest tests while you iterate: the one test, then its file. Before m
 
 ## When something breaks
 
-**No fix before you know the root cause.** Find it, compare with similar code that works, and test one hypothesis at a time. Then **fix with a test:** a failing test that reproduces the bug, one fix for the root cause, and the tests again.
-
-Go back to the root cause if you catch yourself trying "just one more fix", changing several things at once, or fixing without understanding why. **After 3 failed fixes, stop** and say so in the item: the design is probably wrong.
+**No fix before you know the root cause.** Follow the `decide` skill's debugging method: a feedback loop that goes red on this bug, reproduce and minimise, ranked hypotheses tested one at a time, then a failing regression test and one fix. **After 3 failed fixes, stop** and say so in the item: the design is probably wrong.
 
 ## Stuck
 

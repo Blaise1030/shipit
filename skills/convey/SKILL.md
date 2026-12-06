@@ -16,6 +16,11 @@ Organised by the four governing principles of plain language in ISO 24495-1: the
 - **Lead with what they must decide or know:** the behaviour change, the recommendation, the one question. Context after.
 - **Cut what doesn't serve that purpose.** Process narration, how you got there and things that went as expected stay out.
 
+<!-- From obra/superpowers `brainstorming` § The Conversation and § Your First Message (MIT, © 2025 Jesse Vincent) -->
+> Be clear and concise. Lead with what matters. Avoid jargon. When you report what you found, give them the most important findings and offer the rest.
+
+- **About 200 words** for a message that confirms a request: echo it back in your own words (what they want, who it's for, why, as far as they've said) so they can see whether you've got its shape, add what you found that bears on it, and say plainly if you found a constraint, a conflict or a cheaper path they may not have considered. End with one line inviting corrections.
+
 ## 2. Findable: let them find it fast
 
 - **Progressive disclosure.** Full detail lives in the artifact on disk (spec, plan, PR). In chat, give a short brief a tired reviewer can act on, and point to the rest. Never paste a whole artifact into chat.
@@ -25,13 +30,18 @@ Organised by the four governing principles of plain language in ISO 24495-1: the
 
 ## 3. Understandable: make it easy to read
 
-- **Plain words.** Define a term the first time, or don't use it. Name things the way the product and the code already do, and keep the same name throughout.
+- **Plain words, their words.** Use plain language, pitched just a little above where the reader is. Match their vocabulary; never use process jargon, and never quote a skill at them. Define a term the first time, or don't use it. Name things the way the product and the code already do, and keep the same name throughout.
 - **Short sentences, active voice,** one idea each.
 - **Separate what you know from what you assumed.** Mark assumptions and anything not run.
 
 ## Show it: pick the visual that fits
 
-A reviewer understands a flow, a layout change or a trend faster from a picture than from prose. Pick by what you're showing:
+A reviewer understands a flow, a layout change or a trend faster from a picture than from prose.
+
+<!-- From obra/superpowers `brainstorming` § Visual Companion and § Play It Back (MIT, © 2025 Jesse Vincent) -->
+> **Per question, ask: would they understand this better by seeing it?** Mockups, layouts, diagrams, and side-by-side designs go in the browser. Requirements, scope, tradeoffs, and conceptual choices stay in text. A question about a UI topic isn't automatically a visual question.
+
+When you describe something they'll look at (a page, a screen, a schedule, a printout), put a text sketch next to the description. Pick the visual by what you're showing:
 
 | Showing | Use | How |
 |---|---|---|
@@ -58,4 +68,4 @@ Project templates and required pasted evidence win when they conflict: put the e
 
 Sources: ISO 24495-1:2023 *Plain language — Part 1: Governing principles and guidelines* (its findable and understandable principles cover information design: headings, lists, tables and graphics); ISO 9241-112 *Principles for the presentation of information* (detectability and discriminability: make the change stand out).
 
-Also built on: BLUF and the Minto pyramid; NN/g progressive disclosure; Tufte on data graphics (show the data, no chartjunk).
+Also built on: BLUF and the Minto pyramid; NN/g progressive disclosure; Tufte on data graphics (show the data, no chartjunk). Quoted passages: see the source comment above each.

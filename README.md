@@ -60,4 +60,4 @@ A session-start hook tells the agent to route code work through the skills: `/sh
 
 ## Licence
 
-MIT (see `LICENSE`), except the reviewer personas in `skills/elephant-goldfish-review/personas/` are Google's Elephant-Goldfish Model personas, under the Apache License 2.0. See that folder's `NOTICE.md` and `LICENSE`.
+MIT (see `LICENSE`). Some passages in `research`, `ask`, `decide`, `convey` and `elephant-goldfish-review` are quoted from MIT-licensed packs (mattpocock/skills, obra/superpowers, github/spec-kit); each is marked at the passage, with the licences in [licenses/](licenses/). Also excepted: the reviewer personas in `skills/elephant-goldfish-review/personas/` are Google's Elephant-Goldfish Model personas, under the Apache License 2.0. See that folder's `NOTICE.md` and `LICENSE`.
