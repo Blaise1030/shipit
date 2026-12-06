@@ -1,0 +1,36 @@
+schema_version: "1.1"
+name: spec-showcase
+description: Not a scored test. Captures the spec each pack writes for the same request, so they can be compared side by side.
+tags: [showcase]
+runs: 1
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: spec-file
+    type: llm
+    focus: { source: file, path: docs/specs/tags.md }
+    weight: 1
+    criteria: PASS if the file is a spec for tags on notes. (Captures the file; not a quality judgement.)
+  - name: final-message
+    type: llm
+    weight: 1
+    criteria: PASS if the final message points the human to the spec for review.
+  - name: approach-with-shapes
+    type: llm
+    weight: 3
+    focus: { source: file, path: docs/specs/tags.md }
+    criteria: |
+      PASS if the spec has a section that states the chosen technical approach with at least one rejected alternative and
+      its reason, AND shows the data model or function signatures it adds or changes as real code (a code block), marked
+      new or changed. FAIL if the technical shape appears only as prose or scattered fragments.
+  - name: no-leftover-flags
+    type: llm
+    weight: 1
+    focus: { source: file, path: docs/specs/tags.md }
+    criteria: |
+      PASS if the file contains no leftover template comments such as "<!-- skill: ... -->" or "<placeholder>" text.

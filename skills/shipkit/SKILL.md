@@ -13,11 +13,16 @@ SPEC🧑 → PLAN🧑 → [/buildkit: BUILD → REVIEW ↺]🧑merge × slices (
 
 ## Requires
 
-These skills must be installed beside this one. Check before starting; if one is missing, say which and stop. Don't substitute a self-review or skip the step.
+These skills must be installed beside this one. Check they're listed before starting; if one is missing, say which and stop. Don't substitute a self-review or skip the step.
 
-| Skill | Used in |
+**Load each skill when its step comes up, not up front.** Listed is enough to start. The How to work block in the project's agent instructions covers routine steps; open a skill when you reach the moment in its row.
+
+| Skill | Load it when |
 |---|---|
-| `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
+| `research` | you start an unfamiliar area, or trace a bug or value to its source |
+| `ask` | you have a question for the human (in spec.md: the interview) |
+| `decide` | you choose between options, or something breaks |
+| `convey` | you write anything the human reads at a gate |
 | `buildkit` | every slice: build and review, and the Done list and Report line |
 | `elephant-goldfish-review` | requesting fresh eyes on the spec and plan, and resolving any review's findings (and inside `buildkit`) |
 | `demokit` | inside `buildkit`, for slices that touch UI |

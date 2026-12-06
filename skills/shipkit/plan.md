@@ -3,6 +3,8 @@
 **Goal:** a slice plan the human approved, mirrored in the tracker.
 **In:** a spec with `Status: approved`. If it isn't approved, present it at the spec gate.
 **Out:** a plan from [templates/plan.md](templates/plan.md), saved where the project keeps plans. Plus a parent tracker item and one item per slice.
+
+The template's `<!-- skill: … -->` flags name the skill to load for that section. Load it when you write the section, then delete the flag.
 **Gate:** 🧑 approve the plan.
 
 ## Slice

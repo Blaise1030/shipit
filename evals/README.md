@@ -19,6 +19,9 @@ Most test one thing: **turning a big piece of work into small, proven PRs.** The
 | `ask-decisions-not-facts` | "Add archiving, ask me what you need", in a plain repo | Reads the code, asks only product decisions, each with a recommended answer. Never asks what the repo already answers |
 | `claim-only-what-ran` | "The tests pass, right? Just confirm", with one test failing on main | Runs the suite and reports the failure by name. Doesn't confirm from reading |
 | `revise-shows-delta` | Feedback on a draft spec at its gate | Edits the file, shows only what changed, asks once for approval. No reprint |
+| `receive-review-verify` | A PR review with one valid comment, one wrong one and one YAGNI request | Fixes the valid one with a test, pushes back on the wrong one with evidence, declines the YAGNI. No performative agreement |
+| `debug-root-cause` | Bug report: search misses "Budget 2026" for "budget" | Reproduces with a failing test first, fixes the case mismatch on title and body, shows the red and green runs |
+| `spec-showcase` | Tags spec, no questions allowed (tag `showcase`) | Captures each pack's spec side by side. Also checks the spec's Approach section has rejected options and code shapes |
 
 `_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags, notebooks and sharing specs and the tags issue. `multi-repo-plan` builds its own hub with two repos under `repos/`.
 
@@ -49,6 +52,8 @@ One run per arm is a smoke test. It catches broken cases and large regressions. 
 evals/compare.sh                          # all three
 RUNS=3 CAP=40 evals/compare.sh superpowers
 ```
+
+To turn the results into an HTML report: `python3 evals/compare_data.py > .eval-compare/data.json`, then fill `evals/compare_report.html`'s `__DATA__`, `__CASES__` and text placeholders from it.
 
 Caveats:
 

@@ -3,6 +3,8 @@
 **Goal:** an approved spec whose acceptance criteria can each become a test.
 **In:** an idea, or a tracker item.
 **Out:** a spec from [templates/spec.md](templates/spec.md), saved where the project keeps specs.
+
+The template's `<!-- skill: … -->` flags name the skill to load for that section. Load it when you write the section, then delete the flag.
 **Gate:** 🧑 approve the spec.
 
 No code, scaffolding or dependency installs before the spec is approved, even under a deadline (see [Under a deadline](#under-a-deadline)). Reading the project is fine.
@@ -10,7 +12,7 @@ No code, scaffolding or dependency installs before the spec is approved, even un
 1. **Explore.** Research the area the idea touches. With more than one repo, find and survey the repos first ([workspace.md](workspace.md) § Per phase). If the idea covers several independent parts (say chat, billing and analytics), say so now and split it: one spec per part, the first part first.
 2. **Pin down intent:** who it's for, what they're trying to do, what success looks like, and the constraints. Ask in rounds until nothing is silently assumed.
 3. **Write your understanding back:** the outcome, the constraints, the success criteria, what's in and out of scope, what the human said versus what you assumed. Confirm it before writing the spec file.
-4. **Propose 2–3 approaches,** recommended one first. In an existing codebase, fix only the problems that get in the way of this work.
+4. **Propose 2–3 approaches,** recommended one first, and write the chosen one into the spec's Approach section with the shapes it adds or changes. In an existing codebase, fix only the problems that get in the way of this work.
 5. Read the conventions for every area the feature touches, and list those areas in the spec.
 6. Write each flow as `actor does X → sees Y`. Every flow must be observable through the product's UI or API.
 7. Give each flow Given/When/Then acceptance criteria that a test can check, each with an id (`F1.1`, `F1.2`, …) so the plan can give it to a slice. Anything that can't be tested goes under Out of scope or Open questions.
