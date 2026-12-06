@@ -38,7 +38,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 
 | # | Rule | Default path | Read by | Where it's usually found |
 |---|---|---|---|---|
-| 0 | Root agent instructions: how to build and run the repo, a link to the SDLC doc, and the routing line (below) | `AGENTS.md` (`CLAUDE.md` a symlink to it) | every phase | the repo root |
+| 0 | Root agent instructions: how to build and run the repo, a link to the SDLC doc, the routing line and the **How to work** block (below) | `AGENTS.md` (`CLAUDE.md` a symlink to it) | every phase | the repo root |
 | — | **SDLC conventions doc:** one row per rule below, linking where it lives | `docs/conventions/ai-sdlc.md`, from [templates/sdlc-conventions.md](templates/sdlc-conventions.md) | every phase | linked from the root agent instructions |
 | 1 | Tracker, and how agents reach it | a row in the SDLC doc | plan, buildkit | agent instructions, issue templates, PR bodies |
 | 2 | Labels: ready, blocked, any lanes | a row in the SDLC doc | plan, buildkit, dispatch | tracker labels, existing docs |
@@ -61,7 +61,9 @@ Feature work, or anything bigger than one PR: use the `shipkit` skill before pla
 One ready issue or task: use `buildkit`. Rules: <link to the SDLC doc>.
 ```
 
-Rule 0 is **set** only when the link and the routing line are both there. If the line is missing, flag it in the scorecard as `routing line missing`.
+**The How to work block** carries the working principles, so every agent session in the repo researches, asks, decides, reviews and reports the same way, with or without a skill loaded. Copy it word for word from [templates/how-to-work.md](templates/how-to-work.md) and put it under the routing line. Don't rewrite it per repo: the repo's own rules already say what's specific to it.
+
+Rule 0 is **set** only when the link, the routing line and the How to work block are all there. Flag what's missing in the scorecard: `routing line missing`, `How to work missing`, or `How to work differs` when the block is there but doesn't match the template.
 
 Show a scorecard: one row per rule with its status, the evidence (path and line) and the default the wizard will offer. If every rule is **set** and every link resolves, say so and stop. `report` ends here.
 
@@ -77,7 +79,7 @@ Go through the rules that aren't **set**, in table order. For each:
 
 | # | Ask | Defaults from |
 |---|---|---|
-| 0 | No root agent instructions: create `AGENTS.md` with the build and run commands found? Two copies (`AGENTS.md` and `CLAUDE.md`) that differ: which is current? Routing line missing: add it? | The scripts and README; `git log -1` on each |
+| 0 | No root agent instructions: create `AGENTS.md` with the build and run commands found? Two copies (`AGENTS.md` and `CLAUDE.md`) that differ: which is current? Routing line missing: add it? How to work missing: add it? Differs: replace it with the current block, or keep the repo's? | The scripts and README; `git log -1` on each |
 | 1 | Which tracker, which project or repo in it, and how agents reach it (CLI, API, MCP)? | The git remote, issue templates, links in recent PRs |
 | 2 | The label that marks an item ready for an agent, the one that marks it blocked, and any lane labels | Existing tracker labels |
 | 3 | A folder and file-name pattern for each of specs, plans, demos, retros, and the trial log file | Existing docs folders and their naming |
@@ -102,7 +104,7 @@ Branch and commit in the project's format if rule 4 and 5 are now set. Otherwise
 
 1. **SDLC doc.** Fill [templates/sdlc-conventions.md](templates/sdlc-conventions.md): one row per rule, pointing at the file that holds it, or stating it inline when it's one line. If the doc exists, update only the rows that changed.
 2. **Rule files.** For each rule the owner chose to write fresh, create it at its default path (or the path the owner picked), holding exactly the confirmed answers. Create the artifact folders from rule 3 with a `.gitkeep`, and the trial log with a one-line header.
-3. **Link it.** Make sure the root agent instructions (`CLAUDE.md` or `AGENTS.md`, whichever the repo uses) link the SDLC doc and carry the routing line, so the next feature request reaches `/shipkit`.
+3. **Link it.** Make sure the root agent instructions (`CLAUDE.md` or `AGENTS.md`, whichever the repo uses) link the SDLC doc and carry the routing line and the How to work block, so the next feature request reaches `/shipkit` and every session works by the principles.
 4. **Check.** Every link in the SDLC doc resolves, and every command it names exists.
 
 ## 5. Draft PR

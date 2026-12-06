@@ -15,7 +15,7 @@
    3. The end-to-end test passes last.
 6. When something breaks, follow **When something breaks** below rather than guessing.
 7. Make small commits in the project's commit format.
-8. **Before handing over to review.md,** run `elephant-goldfish-review` on the item's tests (`test_critic`). Give it the acceptance criteria and the changed test files only, never the production code or your reasoning. Fix every criterion with no test and every test that couldn't fail, through the cycle below: the test must fail first.
+8. **Fresh eyes on the tests, before review.md:** `elephant-goldfish-review` with `test_critic`, given the acceptance criteria and the changed test files only, never the production code. Fix every criterion with no test and every test that couldn't fail, through the cycle below: the test must fail first.
 
 ## The rule
 
@@ -35,14 +35,7 @@ Run the narrowest tests while you iterate: the one test, then its file. Before m
 
 ## When something breaks
 
-**No fix before you know the root cause.** A test failure, a bug or a build error gets these four steps, in order:
-
-1. **Root cause.** Read the whole error and stack trace. Reproduce it reliably. Check what changed recently. Trace the bad value back to where it came from, not where it surfaced.
-2. **Compare.** Find similar code that works, and list every difference from the broken code.
-3. **One hypothesis.** State it ("X fails because Y"), and test it with the smallest change. One variable at a time. Wrong? Form a new one; don't stack fixes.
-4. **Fix with a test.** Write a failing test that reproduces the bug, then one fix for the root cause, then run the tests again.
-
-Stop and go back to step 1 if you catch yourself trying "just one more fix", changing several things at once, or fixing without understanding why. **After 3 failed fixes, stop:** the design is probably wrong. Say so in the item and ask the human, rather than trying a fourth.
+**No fix before you know the root cause.** Follow the `decide` skill's debugging method: a feedback loop that goes red on this bug, reproduce and minimise, ranked hypotheses tested one at a time, then a failing regression test and one fix. **After 3 failed fixes, stop** and say so in the item: the design is probably wrong.
 
 ## Stuck
 

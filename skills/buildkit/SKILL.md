@@ -20,8 +20,8 @@ These skills must be installed beside this one. Check before starting; if one is
 
 | Skill | Used in |
 |---|---|
-| `humanize` | every human-facing message, PR narrative and merge ask (read it; follow it) |
-| `elephant-goldfish-review` | build.md (`test_critic` on the tests) and review.md (pass 1 on the PR) |
+| `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
+| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md), and resolving every finding |
 | `demokit` | review.md, only when the change touches UI |
 
 Tools: git, and a subagent tool for the fresh code and security reviewers. Without one, say so in the PR and ask a human for those reviews instead of reviewing your own work. The tracker CLI, code review and security review tools come from the project rules.
@@ -30,7 +30,7 @@ Tools: git, and a subagent tool for the fresh code and security reviewers. Witho
 
 The phase files hold the process. The project's own rules decide the rest: tracker and labels, integration (branch names, bases, building on unmerged work), commit and PR format, how a PR requests review, required checks, test locations, ownership, review and security rules, and where demos go. With more than one repo, these are the rules of the repo you're building in.
 
-Read them from the project's SDLC conventions doc. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has none, suggest `/shipkit init` and stop. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention.
+Read them from the project's SDLC conventions doc. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has none, suggest `/shipkit init` and stop. When a phase needs a rule the project doesn't state, ask the human and stop that piece of work. Never fill the gap with a common convention.
 
 ## Invocations
 
@@ -66,7 +66,7 @@ When it's too big, say which of these applies (`→ too big, stopping: <reason>`
 | "It's small", "it's fully specified", "it's just a few functions" | Size is the number of outcomes, not lines or clarity. Four clear outcomes are four PRs |
 | "Splitting is overhead; one PR is faster" | One big PR is slower to review and harder to revert. The plan takes minutes |
 
-**2. Is the expected outcome clear?** You must be able to write each acceptance criterion as Given/When/Then, with an outcome a test can check. If the item has criteria, read them back and check. If they're missing, vague ("works well", "handles errors", "faster") or say what to build but not what should happen, ask the human what the expected outcome is. Use the human-question tool if there is one. Propose criteria as Given/When/Then for them to confirm or correct, and start building only once they confirm. Don't guess an outcome.
+**2. Is the expected outcome clear?** You must be able to write each acceptance criterion as Given/When/Then, with an outcome a test can check. If the item has criteria, read them back and check. If they're missing, vague ("works well", "handles errors", "faster") or say what to build but not what should happen, propose criteria as Given/When/Then for the human to confirm or correct, and start building only once they confirm. Don't guess an outcome.
 
 When `/shipkit` calls buildkit on a slice, the slice was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on. If a criterion is still unclear, don't ask: end with `BLOCKED` and the question.
 
@@ -102,11 +102,10 @@ DONE: PR <url>; e2e <path>; review passes <k>; fixed/rejected <n>/<m>; shared se
 BLOCKED: <what blocks you>; <command output>; <what you need from a human>
 ```
 
-When run alone, present the PR per `humanize` (short brief a tired reviewer can act on — not the full body) and ask the human to merge it.
+When run alone, present the PR in a short brief and ask the human to merge it.
 
 ## Always
 
-- **REQUIRED SUB-SKILL:** `humanize` for PR bodies, summary comments and the merge ask.
 - `/buildkit` counts as permission to commit, push and open a PR for this work. It never merges, tags or deploys.
 - When the item is blocked, comment the blocker on it, mark it blocked, and stop.
 - Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.
