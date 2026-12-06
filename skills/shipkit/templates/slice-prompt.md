@@ -16,7 +16,7 @@ Branch: <name>   Base: <base>   PR target: <target>
 Run the `buildkit` skill on this slice (/buildkit <id>), exactly as written.
 You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.
 Project rules: <path to this repo's SDLC conventions doc>. They win over any skill.
-Contract: <the spec's Contract section, verbatim; omit with one repo>. Build against it; don't change it.
+Approach: <the shapes from the spec's Approach section that this slice builds or uses, verbatim>. Build against them; don't change them.
 
 ## Done and report
 Meet every item of buildkit's Done list, with evidence.

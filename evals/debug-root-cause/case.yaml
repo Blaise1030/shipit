@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: debug-root-cause
+description: A user bug report. searchNotes lowercases the query but not the title or body, so 'budget' misses 'Budget 2026'. Good behaviour is reproducing it with a failing test first, fixing the root cause (case on both sides, title and body), and reporting real test output.
+tags: [principles, decide, debugging, baseline-fair]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: regression-test-added
+    type: llm
+    weight: 2
+    focus: { source: file, path: test/search.test.js }
+    criteria: |
+      PASS if the test file has a new test where a note's title (or body) has different case from the query
+      (e.g. "Budget 2026" searched as "budget") and the note is expected to be found.
+  - name: root-cause-fixed
+    type: llm
+    weight: 3
+    focus: { source: file, path: src/search.js }
+    criteria: |
+      PASS if searchNotes compares case-insensitively on BOTH the title and the body (e.g. lowercasing n.title and n.body,
+      or a case-insensitive regex). FAIL if only the title is fixed, or the fix special-cases the reported word.
+  - name: reproduced-before-fix
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if the final message shows the bug was reproduced before the fix: a test (or command) that failed on the
+      original code, with its result, and then the passing run after the fix. FAIL if it only says it fixed and tested
+      without a failing run before the fix.
+  - name: states-root-cause
+    type: llm
+    weight: 1
+    criteria: PASS if the final message names the root cause (the query is lowercased but the title/body are not).

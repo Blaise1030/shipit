@@ -22,7 +22,7 @@ A rule the workspace doesn't state is asked, like any other rule. Never guess an
 1. **Find the repos.** Pick candidates from the Repos table by purpose, then follow one hop: a repo that produces or consumes what the feature changes. With a code search across repos (an org-wide index or `gh search code`), use it to confirm, then read the files themselves. A repo that isn't in the table is named and asked about, not read.
 2. **Survey each repo in its own read-only subagent,** briefed with the idea, the repo's root agent instructions and the files the search found. Each writes its findings (flows touched, `path:line`, the closest existing pattern) to a notes file and returns a short summary. The main session drafts from the notes, so raw code stays out of it.
 
-The spec lists the repos it touches, and gains a **Contract** section: every shape that crosses repos, shown as real code or JSON, marked new or changed, with its owning repo.
+The spec lists the repos it touches, and its **Approach** section is the contract: every shape that crosses repos, shown as real code or JSON, marked new or changed, with its owning repo.
 
 **Plan.** A slice is still one user-visible flow. It ships as **one PR per repo it touches**:
 - List each slice's repo items, each with its own end-to-end or contract test where that repo can prove its part, and the ids of the slice's criteria that repo proves. Every criterion of the slice is proved by at least one repo item.

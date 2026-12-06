@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habit skills on a weaker model: shipit vs superpowers vs mattpocock</title>
+<style>
+:root {
+  --surface-0: #f7f7f5; --surface-1: #ffffff; --border: #e3e3e0; --grid: #ececea;
+  --text-primary: #191919; --text-secondary: #666666;
+  --s-shipit: #257de0; --s-superpowers: #f47230; --s-mattpocock: #00b894; --s-baseline: #a6a6a6;
+  --good: #1f8a4c; --bad: #c4314b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e; --grid: #262626;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --s-shipit: #338ced; --s-superpowers: #e76624; --s-mattpocock: #00a888; --s-baseline: #6e6e6e;
+    --good: #3fbf74; --bad: #ef6b7f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 24px; margin: 0 0 6px; }
+h2 { font-size: 18px; margin: 40px 0 8px; }
+h3 { font-size: 15px; margin: 20px 0 6px; }
+p, li { color: var(--text-primary); }
+.sub { color: var(--text-secondary); margin: 0 0 20px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+.bluf { font-size: 16px; }
+.bluf strong { font-weight: 650; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tile .k { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+.tile .v { font-size: 30px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .n { color: var(--text-secondary); font-size: 12px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.toggle button { background: transparent; color: var(--text-secondary); border: 1px solid var(--border);
+  padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.toggle button:first-child { border-radius: 6px 0 0 6px; } .toggle button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.toggle button[aria-pressed="true"] { background: var(--text-primary); color: var(--surface-1); }
+svg text { fill: var(--text-secondary); font-size: 12px; }
+svg .val { fill: var(--text-primary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.15); opacity: 0; transition: opacity .08s; max-width: 280px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 550; }
+td.num, th.num { text-align: right; }
+tr.case-row td { font-weight: 600; padding-top: 14px; }
+tr.diff td.g { box-shadow: inset 3px 0 0 var(--text-primary); }
+.ok { color: var(--good); } .no { color: var(--bad); }
+.pill { font-size: 11px; color: var(--text-secondary); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+details { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-1); margin: 8px 0; }
+summary { cursor: pointer; padding: 10px 14px; font-weight: 550; }
+details .body { padding: 0 14px 14px; }
+.quote { white-space: pre-wrap; font: 12px/1.5 ui-monospace, Menlo, monospace; background: var(--surface-0);
+  border: 1px solid var(--border); border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.tag { font-size: 12px; font-weight: 600; }
+ul.tight li { margin: 4px 0; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, 1fr); } .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Habit skills on a weaker model</h1>
+<p class="sub">Haiku runs the agent, Sonnet judges (3 votes per grader). 5 cases × 3 runs per pack, plus a no-plugin baseline. Run on __DATE__.</p>
+
+<div class="card bluf">__BLUF__</div>
+
+<div class="tiles" id="tiles"></div>
+
+<h2>Score per case</h2>
+<p class="sub">Weighted share of graders passed, averaged over 3 runs. Higher is better. With 3 runs, gaps under about 0.15 are noise.</p>
+<div class="card">
+  <div class="toolbar">
+    <div class="legend" id="legend"></div>
+    <div class="toggle" role="group" aria-label="View">
+      <button id="bChart" aria-pressed="true">Chart</button><button id="bTable" aria-pressed="false">Table</button>
+    </div>
+  </div>
+  <div id="chart"></div>
+  <div id="table" hidden></div>
+</div>
+
+<h2>What the numbers say</h2>
+<div class="card">__FINDINGS__</div>
+
+<h2>Every grader, every pack</h2>
+<p class="sub">Runs passed out of 3. A bar on the left marks graders where the packs disagree; the next section shows what the judge read for each.</p>
+<div class="card"><div id="matrix"></div></div>
+
+<h2>Evidence: where the packs disagree</h2>
+<p class="sub">The agent's final message for one passing and one failing run, as the judge read it (last 900 characters).</p>
+<div id="evidence"></div>
+
+<h2>How far to trust this</h2>
+<div class="card">__CAVEATS__</div>
+</main>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+const DATA = __DATA__;
+const CASES = __CASES__;  // [name, habit, one-line description]
+const SERIES = [
+  { key: "shipit", label: "shipit", color: "var(--s-shipit)" },
+  { key: "superpowers", label: "obra/superpowers", color: "var(--s-superpowers)" },
+  { key: "mattpocock", label: "mattpocock/skills", color: "var(--s-mattpocock)" },
+  { key: "baseline", label: "No plugin", color: "var(--s-baseline)" },
+].filter(s => s.key === "baseline" || DATA.packs.includes(s.key));
+const fmt = v => v == null ? "–" : v.toFixed(2);
+const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+
+// Tiles: mean score over cases
+const tiles = document.getElementById("tiles");
+for (const s of SERIES) {
+  const vals = CASES.map(c => DATA.cases[c[0]]?.scores[s.key]).filter(v => v != null);
+  const cost = CASES.reduce((t, c) => t + (DATA.cases[c[0]]?.cost[s.key] || 0), 0);
+  tiles.insertAdjacentHTML("beforeend", `<div class="tile"><div class="k"><span class="sw" style="background:${s.color}"></span>${s.label}</div>
+    <div class="v">${fmt(mean(vals))}</div><div class="n">mean of ${vals.length} cases · agent cost $${cost.toFixed(2)}</div></div>`);
+}
+document.getElementById("legend").innerHTML = SERIES.map(s =>
+  `<span><span class="sw" style="background:${s.color}"></span>${s.label}</span>`).join("");
+
+// Grouped bar chart
+const tip = document.getElementById("tip");
+function showTip(e, html) { tip.innerHTML = html; tip.style.opacity = 1;
+  tip.style.left = Math.min(e.clientX + 14, innerWidth - 300) + "px"; tip.style.top = (e.clientY + 14) + "px"; }
+function hideTip() { tip.style.opacity = 0; }
+function drawChart() {
+  const el = document.getElementById("chart");
+  const W = el.clientWidth || 900, H = 320, m = { t: 16, r: 8, b: 58, l: 36 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const gw = iw / CASES.length, gap = 2, bw = Math.min(30, (gw * 0.72) / SERIES.length - gap);
+  const y = v => m.t + ih - v * ih;
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Grouped bar chart of score per case for each pack">`;
+  for (const t of [0, .25, .5, .75, 1]) {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)" ${t === 0 ? 'stroke="var(--border)"' : ""}/>`;
+    s += `<text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${t.toFixed(2)}</text>`;
+  }
+  CASES.forEach(([name, habit], i) => {
+    const cx = m.l + gw * i + gw / 2, total = SERIES.length * (bw + gap) - gap;
+    SERIES.forEach((se, j) => {
+      const v = DATA.cases[name]?.scores[se.key]; if (v == null) return;
+      const x = cx - total / 2 + j * (bw + gap), h = Math.max(v * ih, 1), top = y(v), r = Math.min(4, bw / 2, h);
+      const d = `M${x},${y(0)} V${top + r} Q${x},${top} ${x + r},${top} H${x + bw - r} Q${x + bw},${top} ${x + bw},${top + r} V${y(0)} Z`;
+      s += `<path d="${d}" fill="${se.color}"/>`;
+      s += `<text class="val" x="${x + bw / 2}" y="${top - 4}" text-anchor="middle">${v === 1 ? "1" : v.toFixed(2).replace(/^0/, "")}</text>`;
+      s += `<rect x="${x - gap}" y="${m.t}" width="${bw + gap * 2}" height="${ih}" fill="transparent" data-c="${name}" data-s="${se.key}"/>`;
+    });
+    s += `<text x="${cx}" y="${H - m.b + 18}" text-anchor="middle" style="fill:var(--text-primary)">${habit}</text>`;
+    s += `<text x="${cx}" y="${H - m.b + 34}" text-anchor="middle">${name}</text>`;
+  });
+  el.innerHTML = s + "</svg>";
+  el.querySelectorAll("rect[data-c]").forEach(r => {
+    r.addEventListener("mousemove", e => {
+      const c = DATA.cases[r.dataset.c], se = SERIES.find(x => x.key === r.dataset.s), g = c.graders[se.key] || {};
+      const rows = Object.entries(g).map(([n, d]) => `<div>${d.pass === d.n ? "✓" : d.pass ? "◐" : "✗"} ${n} <b>${d.pass}/${d.n}</b></div>`).join("");
+      showTip(e, `<div style="display:flex;gap:6px;align-items:center"><span class="sw" style="background:${se.color}"></span><b>${se.label}</b></div>
+        <div style="color:var(--text-secondary)">${r.dataset.c}</div><div style="font-size:18px;font-weight:650">${fmt(c.scores[se.key])}</div>${rows}`);
+    });
+    r.addEventListener("mouseleave", hideTip);
+  });
+}
+function drawTable() {
+  let t = `<table><thead><tr><th>Habit</th><th>Case</th>${SERIES.map(s => `<th class="num">${s.label}</th>`).join("")}</tr></thead><tbody>`;
+  for (const [name, habit] of CASES) t += `<tr><td>${habit}</td><td>${name}</td>${SERIES.map(s => `<td class="num">${fmt(DATA.cases[name]?.scores[s.key])}</td>`).join("")}</tr>`;
+  t += `<tr><td colspan="2"><b>Mean</b></td>${SERIES.map(s => `<td class="num"><b>${fmt(mean(CASES.map(c => DATA.cases[c[0]]?.scores[s.key]).filter(v => v != null)))}</b></td>`).join("")}</tr>`;
+  document.getElementById("table").innerHTML = t + "</tbody></table>";
+}
+const bC = document.getElementById("bChart"), bT = document.getElementById("bTable");
+bC.onclick = () => { bC.setAttribute("aria-pressed", true); bT.setAttribute("aria-pressed", false); chart.hidden = false; table.hidden = true; };
+bT.onclick = () => { bT.setAttribute("aria-pressed", true); bC.setAttribute("aria-pressed", false); chart.hidden = true; table.hidden = false; };
+drawChart(); drawTable(); addEventListener("resize", drawChart);
+
+// Grader matrix
+let mx = `<table><thead><tr><th>Grader</th><th class="num">Weight</th>${SERIES.map(s => `<th class="num"><span class="sw" style="background:${s.color}"></span> ${s.label}</th>`).join("")}</tr></thead><tbody>`;
+const disagreements = [];
+for (const [name, habit] of CASES) {
+  const c = DATA.cases[name]; if (!c) continue;
+  mx += `<tr class="case-row"><td colspan="${SERIES.length + 2}">${habit} · ${name}</td></tr>`;
+  for (const [g, d0] of Object.entries(c.graders.shipit || {})) {
+    const cells = SERIES.map(s => c.graders[s.key]?.[g]);
+    const rates = cells.filter(Boolean).map(d => d.pass / d.n);
+    const diff = Math.max(...rates) - Math.min(...rates) > 0.3;
+    if (diff) disagreements.push([name, habit, g]);
+    mx += `<tr class="${diff ? "diff" : ""}"><td class="g">${g}</td><td class="num">${d0.weight}</td>${cells.map(d => !d ? `<td class="num">–</td>` :
+      `<td class="num ${d.pass === d.n ? "ok" : d.pass === 0 ? "no" : ""}">${d.pass === d.n ? "✓" : d.pass ? "◐" : "✗"} ${d.pass}/${d.n}</td>`).join("")}</tr>`;
+  }
+}
+document.getElementById("matrix").innerHTML = mx + "</tbody></table>";
+
+// Evidence for disagreements
+const ev = document.getElementById("evidence");
+const esc = s => s.replace(/[&<>]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch]);
+for (const [name, habit, g] of disagreements) {
+  const c = DATA.cases[name];
+  const pick = ok => { for (const s of SERIES) { const e = c.graders[s.key]?.[g]?.evidence.find(x => x.passed === ok && x.text); if (e) return [s, e]; } };
+  const shipFail = c.graders.shipit?.[g]?.evidence.find(x => !x.passed && x.text);
+  const pass = pick(true), fail = shipFail ? [SERIES[0], shipFail] : pick(false);
+  if (!pass || !fail) continue;
+  const rates = SERIES.map(s => { const d = c.graders[s.key]?.[g]; return d ? `${s.label} ${d.pass}/${d.n}` : null; }).filter(Boolean).join(" · ");
+  ev.insertAdjacentHTML("beforeend", `<details><summary>${habit} · ${g} <span class="pill">${rates}</span></summary><div class="body">
+    <div class="cols"><div><div class="tag ok">✓ Passed · ${pass[0].label}</div><div class="quote">${esc(pass[1].text)}</div></div>
+    <div><div class="tag no">✗ Failed · ${fail[0].label}</div><div class="quote">${esc(fail[1].text)}</div></div></div></div></details>`);
+}
+</script>
+</body>
+</html>

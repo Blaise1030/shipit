@@ -16,11 +16,16 @@ BUILD → REVIEW ↺ → 🧑merge
 
 ## Requires
 
-These skills must be installed beside this one. Check before starting; if one is missing, say which and stop. Don't substitute a self-review or skip the step.
+These skills must be installed beside this one. Check they're listed before starting; if one is missing, say which and stop. Don't substitute a self-review or skip the step.
 
-| Skill | Used in |
+**Load each skill when its step comes up, not up front.** Listed is enough to start. The How to work block in the project's agent instructions covers routine steps; open a skill when you reach the moment in its row.
+
+| Skill | Load it when |
 |---|---|
-| `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
+| `research` | you start an unfamiliar area, or trace a bug or value to its source |
+| `ask` | you have a question for the human, or a project rule is missing |
+| `decide` | you choose between options, claim something passes, or something breaks |
+| `convey` | you write the PR description or a report the human reads |
 | `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md, pass 1), and resolving findings: fix Blockers only |
 | `demokit` | review.md, only when the change touches UI |
 

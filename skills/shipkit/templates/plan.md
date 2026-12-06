@@ -4,6 +4,8 @@
 - Spec: <path>
 - Parent: <tracker id>
 
+<!-- skill: convey § Show it. With 3 or more slices or any dependency between them, a Mermaid graph of slice order here -->
+
 ## Slice <N>: <flow, user-facing verb phrase>
 
 - Tracker: <id>                                  # filled in when tracked
@@ -14,6 +16,7 @@
 - End-to-end test: <path>: <scenario, step by step>   # REQUIRED
 - Unit tests: <one per criterion above, by id>   # REQUIRED
 - Touches: <files or areas>
+- Builds: <the spec's Approach shapes this slice adds, by name>
 - Repo items: <repo>: <its part, its test, criteria ids> → <repo>: …   # only with more than one repo, in build order
 - Owner: <team>  ·  Shared seams: <list | none>
 - Not in this slice: <what later slices add>
