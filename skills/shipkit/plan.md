@@ -30,7 +30,7 @@ Once the slices are planned, write the plan's **Deployment** section: the steps 
 - **No Deployment rule?** Don't stop the plan for it. If the spec needs no manual step, write `Merge only (⚠️ confirm the Deployment rule)`. Otherwise write the steps it needs with `⚠️ confirm <owner>` on the order. Either way, ask for the rule at the plan gate, next to the approval question.
 - **After tracking, the deployment item is the live copy.** Don't edit the plan's section again.
 
-**REQUIRED SUB-SKILL:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), with the project's architecture rules as the rules it must follow. Resolve every finding.
+**Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), with the project's architecture rules as the rules it must follow. Resolve every finding.
 
 Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and ask for approval. Stop. On approval, set `Status: approved (<date>)`.
 

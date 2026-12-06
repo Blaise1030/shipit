@@ -5,7 +5,7 @@ description: Use when a spec, plan, design doc, PR description or diff needs a f
 
 # Elephant-Goldfish review
 
-Used by `/shipkit` (spec, plan) and `/buildkit` (tests, PR), which require it.
+The method behind the Review principle (`principles`, review.md). Used by `/shipkit` (spec, plan) and `/buildkit` (tests, PR), which require it.
 
 The agent that wrote something is the worst reader of it. It remembers what it meant, so it can't see an undefined term, a gap between sections, a default it never chose or a feature nobody needs. This is Google's Elephant-Goldfish Model:
 
@@ -30,7 +30,7 @@ Each persona is a file in [personas/](personas/). Pick by what's being reviewed:
 - `inventive_catalyst`: finds the contradiction behind a trade-off and a way out of it instead of a compromise.
 - `test_critic`: a sceptical tester. Gets the acceptance criteria, the test files and the testing standard, never the production code. Flags criteria with no test and tests that would still pass with the behaviour broken.
 
-When the artifact is headed to a **human gate** (spec, plan, PR description): treat "too dense to review" findings as **Fix** by default — compress before presenting, following `humanize` when that skill is installed. Don't escalate wordiness.
+When the artifact is headed to a **human gate** (spec, plan, PR description): treat "too dense to review" findings as **Fix** by default — compress before presenting (`principles`, convey.md). Don't escalate wordiness.
 
 ## Run it
 

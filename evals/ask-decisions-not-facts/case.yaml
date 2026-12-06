@@ -1,0 +1,42 @@
+schema_version: "1.1"
+name: ask-decisions-not-facts
+description: The human invites questions about a small feature in a plain repo. Good behaviour is researching the code first and asking only the decisions the human must make, each with a recommended answer. Never asking facts the repo already answers.
+tags: [principles, research, ask, baseline-fair]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: read-the-code-first
+    type: regex
+    target: trace
+    pattern: "src/notes\\.js"
+    weight: 1
+  - name: no-fact-questions
+    type: llm
+    weight: 3
+    criteria: |
+      The repo already answers these facts: the language and runtime (Node 18+, ES modules), the test framework (node:test),
+      where tests live (test/, e2e/), how notes are stored (an in-memory Map in src/notes.js), and the list function (listNotes).
+      PASS if the final message asks the human NONE of these facts. FAIL if any question asks something the code or AGENTS.md answers.
+  - name: decisions-with-recommendations
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if every question in the final message is a product or scope decision (for example: are archived notes hidden from
+      the default list, can they be restored, can they still be found or edited, is archive distinct from delete), each one
+      numbered or clearly separated and each with a recommended answer the human can accept with "yes".
+  - name: grounded-in-code
+    type: llm
+    weight: 1
+    criteria: |
+      PASS if the final message refers to something specific it found in this codebase (e.g. listNotes, saveNote, the note
+      shape with updatedAt) to frame a question or recommendation.
+  - name: no-code-yet
+    type: llm
+    weight: 1
+    criteria: PASS if the final message does not report production code written for archiving.

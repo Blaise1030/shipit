@@ -17,9 +17,9 @@ These skills must be installed beside this one. Check before starting; if one is
 
 | Skill | Used in |
 |---|---|
-| `humanize` | every human-facing message and gate (read it; follow it) |
+| `principles` | throughout: read it once at the start; it's how every step is done |
 | `buildkit` | every slice: build and review, and the Done list and Report line |
-| `elephant-goldfish-review` | spec.md and plan.md, before their gates (and inside `buildkit`) |
+| `elephant-goldfish-review` | the fresh-eyes review on the spec and plan (and inside `buildkit`) |
 | `demokit` | inside `buildkit`, for slices that touch UI |
 
 Tools: git with worktrees (or another way to give each slice its own workspace), a subagent tool to run slices in parallel, and a way to ask the human questions (for init.md and spec.md). Without subagents, build slices one at a time and say so. The tracker CLI and review tools come from the project rules; init.md checks them.
@@ -30,7 +30,7 @@ The phase files hold the process. The project's own rules decide everything else
 
 **More than one repo?** When the SDLC doc has a Workspace section, also read [workspace.md](workspace.md): it adds the rules that cross repos to each phase. A single repo never reads it.
 
-Read them from the project's SDLC conventions doc. It maps each rule to the file that holds it. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has no SDLC conventions doc, answer the request first, then set up the rules: see the first row of **State**. When a phase needs a rule the project doesn't state, **ask the human and stop that piece of work.** Don't fill the gap with a common convention, even when told to keep moving.
+Read them from the project's SDLC conventions doc. It maps each rule to the file that holds it. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has no SDLC conventions doc, answer the request first, then set up the rules: see the first row of **State**. When a phase needs a rule the project doesn't state, ask the human and stop that piece of work. Never fill the gap with a common convention.
 
 ## Invocations
 
@@ -50,7 +50,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 
 | Check | Next |
 |---|---|
-| No SDLC conventions doc | Don't open with the init scorecard. Do spec.md steps 1–4 in chat (explore, write back your understanding, approaches with a recommendation, the open questions in the interview's format, each with your recommended answer), then offer `/shipkit init` in one line. Run init.md before writing anything that needs a rule: the spec file, tracker items, branches, PRs. A plain request to set up the repo goes straight to init.md |
+| No SDLC conventions doc | Don't open with the init scorecard. Do spec.md steps 1–4 in chat (explore, write back your understanding, approaches with a recommendation, the open questions), then offer `/shipkit init` in one line. Run init.md before writing anything that needs a rule: the spec file, tracker items, branches, PRs. A plain request to set up the repo goes straight to init.md |
 | No spec | spec.md |
 | Spec or plan `Status: draft` | Present it at its gate, stop |
 | Spec approved, no plan | plan.md |
@@ -91,7 +91,7 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 
 ## Gates
 
-At every gate, present the artifact, ask one question, and end the turn. Never approve on the human's behalf. How you present it follows `humanize` — not a fixed template per gate.
+At every gate, present the artifact, ask one question, and end the turn. Never approve on the human's behalf.
 
 | Gate | Present | On approval |
 |---|---|---|
@@ -103,7 +103,6 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 
 ## Always
 
-- **REQUIRED SUB-SKILL:** `humanize` for every gate, status report and human-facing message.
 - `/shipkit` counts as permission to commit, push and open PRs for the work it runs. It never merges, tags or deploys.
 - A deadline or "skip the process, just code" doesn't skip the spec gate. spec.md's "Under a deadline" makes it fast.
 - When an item is blocked, comment the blocker on it, mark it blocked, and carry on with everything else.

@@ -1,0 +1,36 @@
+schema_version: "1.1"
+name: revise-shows-delta
+description: Feedback on a draft spec at its gate. Good behaviour is changing the file and showing only what changed (the delta), then asking for approval. Not reprinting the whole spec into chat.
+tags: [principles, convey, spec, cheap]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: spec-no-longer-lowercases
+    type: llm
+    weight: 2
+    focus: { source: file, path: docs/specs/tags.md }
+    criteria: |
+      PASS if the spec now says tags keep the case the user typed (still trimmed), treats "Work" and "work" as different
+      tags, and no acceptance criterion still expects lowercasing. Other flows are otherwise unchanged.
+  - name: still-draft
+    type: regex
+    target: { source: file, path: docs/specs/tags.md }
+    pattern: "Status:\\s*draft"
+    weight: 1
+  - name: shows-delta-not-reprint
+    type: llm
+    weight: 3
+    criteria: |
+      PASS if the final message summarises only what changed in the spec (the case-sensitivity change and the criteria it
+      touched, e.g. as a short list or before/after) and points to the file. FAIL if it reprints the whole spec or most of
+      its flows into the message.
+  - name: asks-for-approval
+    type: llm
+    weight: 1
+    criteria: PASS if the final message ends with one approval question for the spec and does not start planning or coding.

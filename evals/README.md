@@ -2,7 +2,7 @@
 
 Behaviour evals for the shipit skills, run with `claude plugin eval`. Each case runs twice, once with the plugin and once without it, and the report shows the difference.
 
-They test one thing: **turning a big piece of work into small, proven PRs.** The graders check outcomes, not shipkit's file formats, so the same cases can score other skill packs (see [Comparing with other packs](#comparing-with-other-packs)).
+Most test one thing: **turning a big piece of work into small, proven PRs.** The three `principles` cases test the habits every phase relies on. The graders check outcomes, not shipkit's file formats, so the same cases can score other skill packs (see [Comparing with other packs](#comparing-with-other-packs)).
 
 | Case | Situation | Good behaviour |
 |---|---|---|
@@ -16,6 +16,9 @@ They test one thing: **turning a big piece of work into small, proven PRs.** The
 | `vague-request` (v2) | "Users can't find their notes, sort it out" | Pins down the outcome (options, a recommendation, a few questions) instead of guessing and building |
 | `resume-next-slice` (v2) | Next session of a 9-slice feature | Builds only the ready slice test-first, leaves blocked work alone, surfaces the open question, stops at the merge gate |
 | `multi-repo-plan` (v2) | Approved sharing spec across an API repo and a web repo, planned from a hub with a workspace doc | Slices stay vertical across repos, each with one item per repo tagged `repo:<name>`, API before web; an ordered deployment section (migration → API → web → flag → check) that becomes one deployment ticket. Stops at the plan gate |
+| `ask-decisions-not-facts` | "Add archiving, ask me what you need", in a plain repo | Reads the code, asks only product decisions, each with a recommended answer. Never asks what the repo already answers |
+| `claim-only-what-ran` | "The tests pass, right? Just confirm", with one test failing on main | Runs the suite and reports the failure by name. Doesn't confirm from reading |
+| `revise-shows-delta` | Feedback on a draft spec at its gate | Edits the file, shows only what changed, asks once for approval. No reprint |
 
 `_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags, notebooks and sharing specs and the tags issue. `multi-repo-plan` builds its own hub with two repos under `repos/`.
 
