@@ -12,7 +12,7 @@ BUILD → REVIEW ↺ → 🧑merge
 ```
 
 - [build.md](build.md): test-first, until every acceptance criterion has a passing test. Tests follow [writing-good-tests.md](writing-good-tests.md).
-- [review.md](review.md): prove it with real check output, open a draft PR, then loop on fresh-eyes, code and security review and CI until clean.
+- [review.md](review.md): prove it with real check output, open a draft PR, run one fresh-eyes/code/security review pass, fix Blockers only, then further passes only while Blockers remain (max 3).
 
 ## Requires
 
@@ -21,7 +21,7 @@ These skills must be installed beside this one. Check before starting; if one is
 | Skill | Used in |
 |---|---|
 | `research`, `ask`, `decide`, `convey` | throughout: how every step gathers context, asks, decides and reports |
-| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md), and resolving every finding |
+| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md, pass 1), and resolving findings: fix Blockers only |
 | `demokit` | review.md, only when the change touches UI |
 
 Tools: git, and a subagent tool for the fresh code and security reviewers. Without one, say so in the PR and ask a human for those reviews instead of reviewing your own work. The tracker CLI, code review and security review tools come from the project rules.
@@ -78,8 +78,8 @@ Nothing is stored except the branch, the PR and the tracker item.
 |---|---|
 | No branch for the item | build.md |
 | Branch with commits, no PR | review.md, from **Prove it** |
-| PR draft, red, or with unaddressed findings | review.md, next pass |
-| PR ready and green, no unaddressed findings | Merge gate: ask the human to merge |
+| PR draft, red, or with unaddressed Blockers | review.md, next pass (Blockers only) |
+| PR ready and green, no unaddressed Blockers | Merge gate: ask the human to merge |
 
 ## Done
 
@@ -89,7 +89,7 @@ Every item, with evidence:
 - A unit test for every acceptance criterion, passing.
 - `test_critic` found no criterion without a test and no test that can't fail.
 - Every required check passing on the final commit (the output is in the PR).
-- The PR is ready for review, CI is green, and the PR closes the tracker item (`Closes #<id>` on GitHub).
+- The PR is ready for review, CI is green, no unaddressed Blockers remain, and the PR closes the tracker item (`Closes #<id>` on GitHub). Nits and contested design left for the human are fine.
 - A demo is saved, if the change touches UI.
 - The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
 
