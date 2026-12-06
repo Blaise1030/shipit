@@ -42,6 +42,8 @@ You invoke three skills. Pick by the size of the work:
 | `/buildkit` | You have one issue, slice or well-defined task that fits in one PR, or a PR in progress to resume or re-review. Confirms the expected outcome, builds test-first, proves it with real check output, then loops on fresh-eyes, code and security review until clean. Sends work bigger than one PR to `/shipkit` | `/buildkit <issue or task>` · `/buildkit` to resume |
 | `/demokit` | You need a demo video, walkthrough clip or GIF of a web app with a visible cursor, clicks, zooms and captions (Playwright) | `/demokit <what to show>` |
 
+`humanize` is required by `/shipkit` and `/buildkit`: progressive disclosure at human gates so specs, plans and PR reviews stay scannable instead of walls of text.
+
 `elephant-goldfish-review` runs for you: `/shipkit` uses it on the spec and plan, and `/buildkit` on the tests and PR. It hands the work to reviewers with no memory of the conversation, then resolves each finding. You can also ask for a "goldfish" or fresh-eyes review of any doc or diff.
 
 A session-start hook tells the agent to route code work through the skills: `/shipkit` for feature work, `/buildkit` for one ready issue, and no feature code before an approved spec. It runs in every git repository and adds about 150 tokens to each session. In repos without an SDLC conventions doc it also says that shipkit will answer first and offer to set one up. Outside git repositories it prints nothing.
