@@ -14,7 +14,7 @@
 ### F1: <name>
 `<actor> does <X> → sees <Y>`
 
-Acceptance criteria:
+Acceptance criteria:   <!-- each one singular, unambiguous and verifiable (ISO/IEC/IEEE 29148) -->
 - F1.1: Given <state>, when <action>, then <observable result>.
 - F1.2: …
 

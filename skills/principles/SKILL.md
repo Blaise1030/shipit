@@ -49,4 +49,4 @@ When the project's own rules (PR template, required pasted output, review proces
 | Research, Ask | mattpocock/skills `grilling` (facts are yours, decisions are theirs; questions asked by frontier, each with a recommended answer); obra/superpowers `brainstorming` ("look before you ask"); github/spec-kit `/clarify` |
 | Decide | obra/superpowers `verification-before-completion` and `systematic-debugging`; Agans, *Debugging: The 9 Indispensable Rules*; ADRs (Nygard) |
 | Review | Google's Elephant-Goldfish Model; obra/superpowers `requesting-code-review` and `receiving-code-review`; Google eng-practices on handling review comments |
-| Convey | BLUF and the Minto pyramid; NN/g progressive disclosure |
+| Convey | ISO 24495-1:2023 plain language (relevant, findable, understandable, usable); ISO 9241-112 presentation of information; BLUF and the Minto pyramid; NN/g progressive disclosure |
