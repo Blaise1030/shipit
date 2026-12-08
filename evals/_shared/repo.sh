@@ -165,6 +165,7 @@ How agent-driven work goes from idea to PR in this repo. This doc holds the rule
 | Plans | `docs/plans/<feature-slug>.md` (same slug as its spec) |
 | Demos | not needed (no UI) |
 | Trial log | `docs/trial-log.md` |
+| Cost recording | on each gate artifact + trial log |
 | Integration: branch names, base, building on unmerged work | [git.md](git.md). Build on an unmerged branch by basing on it |
 | Commit and PR format, requesting review | [git.md](git.md) |
 | Required checks | [verification.md](verification.md) |

@@ -21,4 +21,10 @@
 
 <Findings from the fresh reviews and how each was resolved.>
 
+## Cost
+<!-- Generation cost for this PR's artifacts. Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
+
+- Build: $<… | unknown> · Review: $<… | unknown> · Demo: $<… | n/a | unknown>
+- Total: $<… | unknown> · model(s): <…>
+
 Closes #<id>

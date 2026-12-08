@@ -21,4 +21,5 @@ Approach: <the shapes from the spec's Approach section that this slice builds or
 ## Done and report
 Meet every item of buildkit's Done list, with evidence.
 End with exactly one line from buildkit's Report section: DONE or BLOCKED.
+When Cost recording is on (default when unset), DONE must include `cost $<total|unknown>` so the parent can sum slice spend. When it is off, omit the cost field.
 ```

@@ -34,7 +34,9 @@ Once the slices are planned, write the plan's **Deployment** section: the steps 
 
 **Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), with the project's architecture rules as the rules it must follow. Resolve every finding.
 
-Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and ask for approval. Stop. On approval, set `Status: approved (<date>)`.
+**Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the plan's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | plan | <path> | cost $<n|unknown> | <model> | <note>`.
+
+Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and cost, and ask for approval. Stop. On approval, set `Status: approved (<date>)`.
 
 ## Track
 

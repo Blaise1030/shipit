@@ -59,6 +59,14 @@ ffmpeg -y -ss $FROM -i raw.webm -vf "fps=15,scale=960:-1:flags=lanczos,split[a][
 **Check it before you hand it over:** make a contact sheet and look at it:
 `ffmpeg -i demo.mp4 -vf "fps=2,scale=640:-1,tile=4x5" -frames:v 1 sheet.png`.
 
+**Cost sidecar.** When Cost recording is off, skip this. When on (default when unset), write `<demo-stem>.cost.json` beside the saved demo (same folder the SDLC doc names for demos), for example:
+
+```json
+{ "usd": "unknown", "model": "<model>", "phase": "demo", "at": "<ISO-8601>" }
+```
+
+Prefer host-reported session spend for producing the demo; else the session UI; else `"unknown"`. Never invent a number. When `buildkit` called you, return that same figure so review.md uses it for the PR **Cost** Demo line (do not re-estimate).
+
 ## In a project
 If the project already has a demo or screenshot harness (staged data, a recording context, a trim-and-encode helper), build on it and use `Demo` inside it. The project's SDLC conventions doc says where demos are saved.
 
