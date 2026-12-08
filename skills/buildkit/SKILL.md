@@ -97,15 +97,18 @@ Every item, with evidence:
 - The PR is ready for review, every required check passes (from your own run, as the project's rules say), no unaddressed Blockers remain, and the PR closes the tracker item (`Closes #<id>` on GitHub). Nits and contested design left for the human are fine.
 - A demo is saved, if the change touches UI.
 - The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
+- When Cost recording is on (default when unset): the PR body's **Cost** section is filled, and (if finishing Clean) the Report line includes `cost $<total|unknown>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When Cost recording is off, omit the Cost section fill and omit `cost` from DONE.
 
 ## Report
 
 When called by an orchestrator such as `/shipkit`, end with exactly one line:
 
 ```
-DONE: PR <url>; e2e <path>; review passes <k>; fixed/rejected <n>/<m>; shared seams <list|none>; demo <path|n/a>; deploy <merge only|n steps in the PR>
+DONE: PR <url>; e2e <path>; review passes <k>; fixed/rejected <n>/<m>; shared seams <list|none>; demo <path|n/a>; deploy <merge only|n steps in the PR>; cost $<total|unknown>
 BLOCKED: <what blocks you>; <command output>; <what you need from a human>
 ```
+
+Include `; cost $<total|unknown>` only when Cost recording is on. When it is off, stop after `deploy …`.
 
 When run alone, present the PR in a short brief and ask the human to merge it.
 
@@ -113,4 +116,4 @@ When run alone, present the PR in a short brief and ask the human to merge it.
 
 - `/buildkit` counts as permission to commit, push and open a PR for this work. It never merges, tags or deploys.
 - When the item is blocked, comment the blocker on it, mark it blocked, and stop.
-- Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.
+- Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened. Cost lines for finished PRs are written once in review.md Finish (not again here).

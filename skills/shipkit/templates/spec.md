@@ -4,6 +4,8 @@
 - Tracker: <id> (if any)
 - Areas: <directories or modules touched>
 - Repos: <repos touched>                         # only with more than one repo
+- Cost: $<usd | unknown> · model <model> · generated <YYYY-MM-DD>
+  <!-- Generation cost for this file (writing + fresh-eyes). Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
 
 ## Problem
 <!-- skill: research. Ground this in what the code, tracker and history show; cite what you found -->

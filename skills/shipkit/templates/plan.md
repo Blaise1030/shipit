@@ -3,6 +3,8 @@
 - Status: draft | approved (<date>)
 - Spec: <path>
 - Parent: <tracker id>
+- Cost: $<usd | unknown> · model <model> · generated <YYYY-MM-DD>
+  <!-- Generation cost for this file (writing + fresh-eyes). Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
 
 <!-- skill: convey § Show it. With 3 or more slices or any dependency between them, a Mermaid graph of slice order here -->
 

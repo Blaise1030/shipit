@@ -13,6 +13,7 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Plans | `<folder>/<file pattern>` |
 | Demos | `<folder>/<file pattern>` |
 | Retros and trial log | `<folder>/<file pattern>`, `<trial log file>` |
+| Cost recording | `on` (default): fill Cost on each gate artifact and append trial-log cost lines · `off`: omit Cost fills and cost trial-log lines |
 | Integration: branch names, base, building on unmerged work, PR target | <link> |
 | Commit and PR format, tracker linking, how a PR requests review | <link> |
 | Required checks and known-flaky tests | <link> |

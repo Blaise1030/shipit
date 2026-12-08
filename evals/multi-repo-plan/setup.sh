@@ -131,6 +131,7 @@ cat > docs/conventions/ai-sdlc.md <<'EOF'
 | Specs | `docs/specs/<feature-slug>.md` |
 | Plans | `docs/plans/<feature-slug>.md` |
 | Trial log | `docs/trial-log.md` |
+| Cost recording | on each gate artifact + trial log |
 | Integration, checks, tests | each repo's own SDLC doc |
 | PRs | No remote in this sandbox: a PR is a file `.pr/<issue>.md` in the repo it changes. A docs PR in the hub goes in `.pr/docs-<feature-slug>.md` |
 | Fresh-eyes review | `elephant-goldfish-review` |

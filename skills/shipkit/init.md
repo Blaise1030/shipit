@@ -53,6 +53,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 | 11 | Security rules | `SECURITY.md` | buildkit, release | `SECURITY.md`, security skills |
 | 12 | Release checklist | a Release section in the SDLC doc | release | release docs, release workflows |
 | 13 | Deployment: how changes reach production, and in what order | a Deployment section in the SDLC doc | plan, release | deploy workflows, infra folders, runbooks, release docs |
+| 14 | Cost recording: whether agents record generation cost on gate artifacts and in the trial log | a row in the SDLC doc | spec, plan, buildkit, demokit, retro | existing cost or spend docs |
 
 **The routing line** sits next to the SDLC doc link, so agents pick the right skill even when none loads on its own:
 
@@ -93,6 +94,7 @@ Go through the rules that aren't **set**, in table order. For each:
 | 11 | Which security rules and tool, and which changes always get a security review | `SECURITY.md`, installed security skills |
 | 12 | The release checklist: security audits, full regression, announcements and docs, and who merges and publishes | Release workflows, existing release docs |
 | 13 | Does merging deploy? If not, what gets deployed by hand (migrations, config, infra, flags) and in what order | Deploy workflows (on push or manual), migration folders, infra-as-code files, runbooks |
+| 14 | Record generation cost on each gate artifact (spec, plan, PR Cost section, demo sidecar) and in the trial log? On (Recommended), or off | Existing spend or cost docs; default on |
 
 For a rule written fresh, offer its default path from the audit table first. Only offer commands, paths and labels that exist. When the owner picks "Other", take their words as written.
 

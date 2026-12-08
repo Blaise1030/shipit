@@ -102,7 +102,7 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 |---|---|---|
 | Spec | the spec (brief + file path; not a full dump into chat) | set `Status: approved (<date>)` |
 | Plan | the plan | set `Status: approved (<date>)`, then track it |
-| Merge | table: slice, repo (with more than one), PR, CI, review passes, demo, needs owner review? | nothing; the human merges, then runs `/shipkit` |
+| Merge | table: slice, repo (with more than one), PR, CI, review passes, demo, cost, needs owner review? | nothing; the human merges, then runs `/shipkit` |
 | Release | security and regression results, and the deployment steps in order | nothing; the human merges and deploys, ticking each step |
 | Retro | proposed fixes | apply the approved ones |
 
@@ -113,3 +113,4 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 - When an item is blocked, comment the blocker on it, mark it blocked, and carry on with everything else.
 - After each phase, say in one line what finished and what runs next.
 - Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.
+- When Cost recording is on (default when unset), every phase that writes a gate artifact also appends: `YYYY-MM-DD | <phase> | <artifact or PR> | cost $<n|unknown> | <model> | <note>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When it is off, skip Cost fields and cost trial-log lines. At the merge gate, show each slice's DONE cost in the Cost column; for a feature total, sum only numeric USD values and if any slice is `unknown` or missing cost, show the partial sum as `$<n>+unknown` — never treat `unknown` as 0.

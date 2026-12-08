@@ -5,12 +5,14 @@
 
 ## Numbers
 
-| Phase | Runs | Human interventions | Review passes | Notes |
-|---|---|---|---|---|
-| Spec | | | | |
-| Plan | | | | |
-| Build/Review | | | | |
-| Release | | | | |
+| Phase | Runs | Human interventions | Review passes | Cost | Notes |
+|---|---|---|---|---|---|
+| Spec | | | | | |
+| Plan | | | | | |
+| Build/Review | | | | | |
+| Release | | | | | |
+
+<!-- Cost column: sum numeric USD from the trial log for that phase; if any line is unknown, write $<n>+unknown. When Cost recording is off, leave Cost blank. Never invent a number. -->
 
 ## What went wrong
 
