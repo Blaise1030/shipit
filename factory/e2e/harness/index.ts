@@ -7,7 +7,15 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CLI = resolve(fileURLToPath(import.meta.url), "../../../src/cli.ts");
+const PACKAGE_DIR = resolve(fileURLToPath(import.meta.url), "../../..");
+
+/** The file package.json's `bin` names for shipit-factory: the one `npm link` puts on PATH. */
+function cliFromPackageBin(): string {
+  const pkg = JSON.parse(readFileSync(join(PACKAGE_DIR, "package.json"), "utf8")) as { bin?: Record<string, string> };
+  const target = pkg.bin?.["shipit-factory"];
+  if (!target) throw new Error("package.json has no bin entry for shipit-factory");
+  return resolve(PACKAGE_DIR, target);
+}
 
 export interface Call { argv: string[]; cwd: string }
 export interface RunOutput { code: number | null; stdout: string; stderr: string }
@@ -68,9 +76,17 @@ export function createHarness(): Harness {
     writeFileSync(path, fakeScript(name, callsDir));
     chmodSync(path, 0o755);
   }
-  symlinkSync(CLI, join(binDir, "shipit-factory"));
+  symlinkSync(cliFromPackageBin(), join(binDir, "shipit-factory"));
 
-  const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`, HOME: home };
+  // Only the harness's PATH, HOME and git config: nothing from the developer's gh or git setup.
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GH_") && !key.startsWith("GITHUB_")));
+  const env: NodeJS.ProcessEnv = {
+    ...inherited,
+    PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
+    HOME: home,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
 
   const exec = (cmd: string, args: string[]): RunOutput => {
     const r = spawnSync(cmd, args, { cwd: repo, env, encoding: "utf8" });

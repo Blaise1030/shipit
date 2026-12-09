@@ -6,6 +6,7 @@ describe("shipit-factory smoke", () => {
   beforeEach(() => { h = createHarness(); });
   afterEach(() => h.cleanup());
 
+  // Harness self-checks: they prove the fixtures later slices rely on, not the product.
   it("has a temp repo whose origin is a bare repo holding its main commit", () => {
     const local = h.exec("git", ["rev-parse", "HEAD"]).stdout.trim();
     const remote = h.exec("git", ["ls-remote", "origin", "refs/heads/main"]).stdout.split("\t")[0];
@@ -25,7 +26,10 @@ describe("shipit-factory smoke", () => {
     expect(out.stderr).toBe("");
     expect(out.code).toBe(0);
     for (const command of ["start", "status", "labels"]) {
-      expect(out.stdout).toMatch(new RegExp(`^\\s*shipit-factory ${command}\\b`, "m"));
+      expect(out.stdout).toMatch(new RegExp(`^\\s*shipit-factory ${command}(\\s|$)`, "m"));
     }
+    // --help is pure: it never reaches GitHub or Claude.
+    expect(h.calls("gh")).toEqual([]);
+    expect(h.calls("claude")).toEqual([]);
   });
 });
