@@ -2,7 +2,7 @@
 
 - Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-intake.md](../specs/2026-12-10-factory-intake.md)
-- Parent: <tracker id>
+- Parent: #41
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
 
 ```mermaid
@@ -31,7 +31,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 1: Only collaborators steer the factory
 
-- Tracker: <id>
+- Tracker: #42
 - Depends on: none
 - Flow: Someone without write access adds a factory label → the factory ignores it and says so once
 - Acceptance criteria:
@@ -48,7 +48,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 2: A request becomes an issue and, if small, a PR (walking skeleton)
 
-- Tracker: <id>
+- Tracker: #43
 - Depends on: 1
 - Flow: Owner runs shipit-factory request → sees a new issue with the request label, which the factory picks up · Owner submits a request that fits one PR → it's built like a ready issue
 - Acceptance criteria:
@@ -68,7 +68,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 3: Buildkit reads answered questions as confirmed criteria
 
-- Tracker: <id>
+- Tracker: #44
 - Depends on: none
 - Flow: Owner answers each question in a comment and adds answered → the next poll continues where it stopped
 - Acceptance criteria:
@@ -83,7 +83,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 4: Shipkit runs unattended under an orchestrator
 
-- Tracker: <id>
+- Tracker: #45
 - Depends on: none
 - Flow: The factory runs /shipkit spec or plan → shipkit never asks in the session; it writes questions and drafts to GitHub and ends with one report line
 - Acceptance criteria:
@@ -102,7 +102,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 5: Shipkit leaves slices to the factory in a watched repo
 
-- Tracker: <id>
+- Tracker: #46
 - Depends on: none
 - Flow: Someone runs /shipkit in a repo the factory builds → shipkit labels slices ready but doesn't build them itself
 - Acceptance criteria:
@@ -118,7 +118,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 6: A big request becomes a feature with questions, and answers move it on
 
-- Tracker: <id>
+- Tracker: #47
 - Depends on: 2
 - Flow: Owner submits a request bigger than one PR → the factory opens question issues, each with a recommended answer · Owner answers each question in a comment and adds answered → the next poll continues where it stopped
 - Acceptance criteria:
@@ -140,7 +140,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 7: Waiting slices start when their blockers close
 
-- Tracker: <id>
+- Tracker: #48
 - Depends on: 6
 - Flow: A slice's blockers merge → the slice gets ready and part 1 builds it
 - Acceptance criteria:
@@ -158,7 +158,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 8: See each feature's stage in status
 
-- Tracker: <id>
+- Tracker: #49
 - Depends on: 6
 - Flow: Owner runs shipit-factory status → sees each request and feature with its stage and what it waits for
 - Acceptance criteria:
@@ -173,7 +173,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 9: Approvals move a feature to plan and sub-issues; changes revise it
 
-- Tracker: <id>
+- Tracker: #50
 - Depends on: 6
 - Flow: Owner adds approved at each gate → the factory writes the plan, then creates the sub-issues, and the ready ones start building · Owner comments what to change and adds changes-requested → the factory revises the spec or plan and asks for approval again
 - Acceptance criteria:
@@ -195,7 +195,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Slice 10: A failed stage can be retried
 
-- Tracker: <id>
+- Tracker: #51
 - Depends on: 9
 - Flow: A stage run fails → the issue is blocked; the owner removes blocked → the same stage runs again
 - Acceptance criteria:
@@ -216,7 +216,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Deployment
 
-- Tracker: <id> · Blocked by: every slice item · Deployed by: the owner, ticking each step
+- Tracker: #52 · Blocked by: every slice item · Deployed by: the owner, ticking each step
 
 1. [ ] After slice 1 merges: `git pull`, `npm install` in `factory/`, restart the factory (repo: shipit; slice 1) — the trust check must be live before any new label exists.
 2. [ ] After slice 2 merges, before restarting: `shipit-factory labels` (slice 2) — slice 2 makes every new label role required, so repos show `missing labels` and stop claiming until they exist.
