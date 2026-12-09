@@ -37,6 +37,8 @@ function memoryGitHub(issues: FakeIssue[]) {
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
     async comment() {},
+    linkedPr: async () => null,
+    hasCommentWithMarker: async () => false,
   };
   return { github, issues, lists };
 }
