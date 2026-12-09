@@ -1,0 +1,24 @@
+{
+  "name": "shipit-factory",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local loop that builds GitHub issues labelled ready into PRs with /buildkit",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "shipit-factory": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=24.3.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit --passWithNoTests",
+    "e2e": "vitest run --project e2e"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

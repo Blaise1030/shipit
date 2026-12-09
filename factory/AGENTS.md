@@ -1,0 +1,25 @@
+# shipit factory
+
+`shipit-factory` is a local Node (TypeScript) loop that builds GitHub issues labelled ready into PRs with `/buildkit`. Spec: `docs/specs/2026-12-10-factory-loop.md`. Plan: `docs/plans/2026-12-10-factory-loop.md`.
+
+## Build and run
+
+- Node 24.3 or later. Node runs the `.ts` sources directly (type stripping, without a warning from 24.3); there is no build step.
+- Install: `npm install`. Put the CLI on `PATH`: `npm link` from this clone. That is the only supported install: Node won't strip types in files under `node_modules`, so installing from git or a tarball doesn't work.
+- Typecheck: `npm run typecheck`
+- Unit tests: `npm test` (Vitest, `src/**/*.test.ts`)
+- End-to-end tests: `npm run e2e` (Vitest, `e2e/**/*.e2e.test.ts`)
+
+## Layout
+
+- `src/cli.ts`: the `shipit-factory` entry point (`start`, `status`, `labels`).
+- `src/*.ts`: one module per concern. Planned (later slices): only `src/github.ts` runs `gh`; only `src/runner.ts` spawns `claude`.
+- `src/*.test.ts`: unit tests, beside the code.
+- `e2e/*.e2e.test.ts`: end-to-end tests that drive the real CLI.
+- `e2e/harness/`: `createHarness()` makes a temp git repo with a bare `origin`, an isolated `HOME`, fake `gh` and `claude` first on `PATH`, and `shipit-factory` linked onto `PATH`. Each fake records its calls (`argv`, `cwd`), read back with `calls("gh")`.
+
+## Rules
+
+- Write code that Node can strip: no `enum`, `namespace` or parameter properties (`erasableSyntaxOnly`), and import local files with their `.ts` extension.
+- End-to-end tests never call the real `gh` or `claude`, and never read or write the real `~/.shipit`. Extend the fakes in `e2e/harness/` instead.
+- Project rules (tracker, commits, checks): `docs/conventions/ai-sdlc.md`.
