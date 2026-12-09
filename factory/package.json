@@ -13,12 +13,15 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --project unit --passWithNoTests",
+    "test": "vitest run --project unit",
     "e2e": "vitest run --project e2e"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
   }
 }

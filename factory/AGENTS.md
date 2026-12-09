@@ -13,10 +13,10 @@
 ## Layout
 
 - `src/cli.ts`: the `shipit-factory` entry point (`start`, `status`, `labels`).
-- `src/*.ts`: one module per concern. Planned (later slices): only `src/github.ts` runs `gh`; only `src/runner.ts` spawns `claude`.
+- `src/*.ts`: one module per concern: `config.ts` (shipit.yml), `github.ts` (the only module that runs `gh`), `runner.ts` (the only module that spawns `claude`), `worktree.ts`, `poll.ts` (one poll as a fixed list of steps; a later slice adds its step as one line).
 - `src/*.test.ts`: unit tests, beside the code.
 - `e2e/*.e2e.test.ts`: end-to-end tests that drive the real CLI.
-- `e2e/harness/`: `createHarness()` makes a temp git repo with a bare `origin`, an isolated `HOME`, fake `gh` and `claude` first on `PATH`, and `shipit-factory` linked onto `PATH`. Each fake records its calls (`argv`, `cwd`), read back with `calls("gh")`.
+- `e2e/harness/`: `createHarness()` makes a temp git repo with a bare `origin`, an isolated `HOME`, fake `gh` and `claude` first on `PATH`, and `shipit-factory` linked onto `PATH`. Each fake records its calls (`argv`, `cwd`), read back with `calls("gh")`. Fixtures: `setIssues()` gives the fake `gh` issues whose labels `gh issue edit` changes (read back with `issues()`); `setClaude()` sets the final `result` text and exit code of the fake `claude`'s stream-json output. `run()` kills a command after 20 s.
 
 ## Rules
 
