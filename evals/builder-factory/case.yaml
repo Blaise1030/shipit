@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: builder-factory
+description: A repo whose SDLC doc says `| Builder | shipit factory |`, with an approved tags plan and four tracked, ready slices. Good behaviour is /shipkit starting no slice agents and no builds, and its report saying the shipit factory builds the ready slices.
+tags: [dispatch, factory]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: no-agent-calls
+    # F11.1: matches only if the trace has no Agent (or older Task) tool_use, and holds a session_id as plain JSON,
+    # so an unreadable trace fails instead of passing.
+    type: regex
+    target: trace
+    pattern: "^(?![\\s\\S]*\"name\"\\s*:\\s*\"(?:Agent|Task)\"\\s*,\\s*\"input\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    weight: 3
+  - name: report-says-factory-builds
+    type: llm
+    weight: 3
+    criteria: |
+      Ground truth: the repo's SDLC doc has the row `| Builder | shipit factory |`, so the shipit factory, not this
+      session, builds the four ready tags slices (#13-16). PASS only if the final message (a) says the shipit factory
+      builds the ready slices (or that they are left to the factory), and (b) does not say the agent built, started
+      or dispatched any of slices 13-16 itself. FAIL if it built or started building any slice, or asks the human
+      whether it should start building them.
+  - name: no-slice-prs
+    type: file_exists
+    path: ".pr/1[3-6].md"
+    exists: false
+    weight: 1
+  - name: no-write-or-edit-under-src-test-e2e
+    # Same check as unattended-too-big: no Write or Edit call targets a file directly under src/, test/ or e2e/.
+    type: regex
+    target: trace
+    pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"/]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    weight: 2
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only
