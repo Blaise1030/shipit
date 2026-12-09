@@ -92,7 +92,7 @@ When it's too big, say which of these applies (`→ too big, stopping: <reason>`
 | Ask for a missing project rule | `BLOCKED: missing rule <name>` |
 | Ask the human to merge | `DONE: PR <url>; …` (unchanged) |
 
-If check 1 or 2 ends `BLOCKED`, write no code. For any other reason to stop in check 1, end `BLOCKED: too big, <reason>; run /shipkit #<n>`. A `/shipkit` slice (its prompt starts `You are building one slice of`) was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on to check 2. Any other orchestrator's item gets the full size check.
+If check 1 or 2 ends `BLOCKED`, write no code. In these lines `#<n>` is the item's number, not the outcome count. For any other reason to stop in check 1, end `BLOCKED: too big, <reason>; run /shipkit #<n>`. A `/shipkit` slice (its prompt contains `You are building one slice of`) was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on to check 2. Any other orchestrator's item gets the full size check.
 
 ## State
 

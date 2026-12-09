@@ -46,6 +46,8 @@ test("F7.1: too big under an orchestrator ends BLOCKED with the outcomes and /sh
   assert.match(o, /no stop waits for a human/i);
   assert.equal(row(/too big/i), "`BLOCKED: too big, <n> outcomes (<list>); run /shipkit #<n>`");
   assert.match(o, /if check 1 or 2 ends `BLOCKED`, write no code/i);
+  // the table's `<n>` outcomes and `#<n>` are different numbers
+  assert.match(o, /`#<n>` is the item's number, not the outcome count/);
   // the size check's other three reasons get a parseable form too, not free text
   assert.match(o, /any other reason to stop[^\n]*`BLOCKED: too big, <reason>; run \/shipkit #<n>`/i);
 });
@@ -73,7 +75,7 @@ test("F7.4: a /shipkit slice still prints the shipkit size line; other orchestra
   assert.match(o, /`\/shipkit` slice[^\n]*print `Size check: shipkit slice → OK, one PR`/);
   // buildkit tells a /shipkit slice apart by a signal only shipkit's slice prompt sends
   const signal = "You are building one slice of";
-  assert.match(o, new RegExp("`/shipkit` slice \\(its prompt starts `" + signal + "`\\)"));
+  assert.match(o, new RegExp("`/shipkit` slice \\(its prompt contains `" + signal + "`\\)"));
   assert.match(readFileSync(join(root, "skills/shipkit/templates/slice-prompt.md"), "utf8"), new RegExp("```\\n" + signal));
   assert.match(o, /any other orchestrator's item gets the full size check/i);
 });
