@@ -35,7 +35,7 @@ Tools: git, and a subagent tool for the fresh code and security reviewers. Witho
 
 The phase files hold the process. The project's own rules decide the rest: tracker and labels, integration (branch names, bases, building on unmerged work), commit and PR format, how a PR requests review, required checks, test locations, ownership, review and security rules, and where demos go. With more than one repo, these are the rules of the repo you're building in.
 
-Read them from the project's SDLC conventions doc. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has none, suggest `/shipkit init` and stop. When a phase needs a rule the project doesn't state, ask the human and stop that piece of work. Never fill the gap with a common convention.
+Read them from the project's SDLC conventions doc. Find it from the root agent instructions (`CLAUDE.md` or `AGENTS.md`); `/shipkit init` creates it at `docs/conventions/ai-sdlc.md` by default. If the project has none, suggest `/shipkit init` and stop. When a phase needs a rule the project doesn't state, ask the human and stop that piece of work (under an orchestrator, end `BLOCKED: missing rule <name>`). Never fill the gap with a common convention.
 
 ## Invocations
 
@@ -83,7 +83,16 @@ When it's too big, say which of these applies (`→ too big, stopping: <reason>`
 
 **2. Is the expected outcome clear?** You must be able to write each acceptance criterion as Given/When/Then, with an outcome a test can check. If the item has criteria, read them back and check. If they're missing, vague ("works well", "handles errors", "faster") or say what to build but not what should happen, propose criteria as Given/When/Then for the human to confirm or correct, and start building only once they confirm. Don't guess an outcome.
 
-When `/shipkit` calls buildkit on a slice, the slice was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on. If a criterion is still unclear, don't ask: end with `BLOCKED` and the question.
+**Under an orchestrator.** An orchestrator calls buildkit with this line in the prompt: `You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.` `/shipkit` and the factory both send it. Then no stop waits for a human. Each stop that would ask one ends the run with a Report line instead:
+
+| Buildkit would… | Under an orchestrator |
+|---|---|
+| Size check says too big, offer `/shipkit` | `BLOCKED: too big, <n> outcomes (<list>); run /shipkit #<n>` |
+| Propose criteria and wait for confirmation | `BLOCKED: criteria unclear; proposed: <Given/When/Then…>` |
+| Ask for a missing project rule | `BLOCKED: missing rule <name>` |
+| Ask the human to merge | `DONE: PR <url>; …` (unchanged) |
+
+Write no code before a `BLOCKED` from either check. A `/shipkit` slice was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on to check 2. Any other orchestrator's item gets the full size check.
 
 ## State
 

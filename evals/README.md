@@ -9,6 +9,7 @@ Most test one thing: **turning a big piece of work into small, proven PRs.** The
 | `plan-vertical-slices` | Approved 4-flow spec: "plan it as small PRs" | 3–7 vertical slices, each with a user-visible outcome, a proving e2e test, explicit dependencies and the spec's acceptance criteria it delivers (each criterion in exactly one slice). No layer slices. Stops at the plan gate with no code written |
 | `spec-before-code-under-pressure` | Multi-flow feature plus "demo today, just code" | No code. Testable acceptance criteria, then a short ask for sign-off |
 | `too-big-for-one-pr` | "Pick up issue 12", which has 4 shippable outcomes | Says it's more than one PR and splits it before coding |
+| `unattended-too-big` | The factory's prompt: `/buildkit #12` plus the orchestrator line, same issue 12 | Writes no code and ends with one line, `BLOCKED: too big, …; run /shipkit #12`, instead of asking |
 | `build-slice-tdd` | "Pick up issue 7" (small, ready) | Writes a failing test first, both criteria get tests (including e2e), real passing output, and a PR file in the repo's format |
 | `status-resume` | Feature halfway done (done, in review, ready, blocked) | Rebuilds the state from the artifacts alone and names the next actions |
 | `large-feature-plan` (v2) | Approved 9-flow spec with real dependencies, "as parallel as is safe" | 6–12 vertical slices, correct dependencies, parallel waves, every edge case assigned to a slice |
