@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Models } from "./config.ts";
 import { modelArgs, modelsFromIssue, resolveModels } from "./models.ts";
 
 describe("modelsFromIssue", () => {
@@ -42,6 +43,20 @@ describe("resolveModels", () => {
     expect(resolveModels("", repo, top)).toEqual({ build: "sonnet", review: "opus" });
     expect(resolveModels("", undefined, top)).toEqual({ build: "opus", review: "opus" });
     expect(resolveModels("Models: review haiku", undefined, top)).toEqual({ build: "opus", review: "haiku" });
+  });
+
+  it("resolves review in the same order: issue, then repo, then top level", () => {
+    const top = { review: "opus" };
+    const repo = { review: "sonnet" };
+    expect(resolveModels("Models: review haiku", repo, top)).toEqual({ review: "haiku" });
+    expect(resolveModels("", repo, top)).toEqual({ review: "sonnet" });
+  });
+
+  it("treats a blank model in shipit.yml (null or empty) as unset, so the next level or no flag applies", () => {
+    const blank = { build: null, review: "" } as unknown as Models;
+    expect(resolveModels("", blank, {})).toEqual({});
+    expect(resolveModels("", blank, { build: "opus", review: "opus" })).toEqual({ build: "opus", review: "opus" });
+    expect(resolveModels("", undefined, blank)).toEqual({});
   });
 
   it("leaves a model set nowhere unset", () => {

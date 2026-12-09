@@ -137,6 +137,28 @@ describe("poll", () => {
       [8, { build: "sonnet", review: "opus" }],
     ]);
   });
+
+  it("applies a repo's models only to that repo's issues", async () => {
+    const issues = [{ ...issue(7, [LABELS.ready]), repo: "acme/widget" }, { ...issue(9, [LABELS.ready]), repo: "acme/gadget" }];
+    const github: GitHub = {
+      async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
+      async setLabels() {},
+    };
+    const { d, requests } = deps(github);
+    const cfg = config({
+      concurrency: 2,
+      models: { build: "opus", review: "opus" },
+      repos: [
+        { github: "acme/widget", path: "/src/widget", models: { build: "sonnet", review: "haiku" } },
+        { github: "acme/gadget", path: "/src/gadget" },
+      ],
+    });
+    await poll(createFactory(cfg, d));
+    expect(requests.map((r) => [r.repo, r.issue, r.models])).toEqual([
+      ["acme/widget", 7, { build: "sonnet", review: "haiku" }],
+      ["acme/gadget", 9, { build: "opus", review: "opus" }],
+    ]);
+  });
 });
 
 describe("start", () => {

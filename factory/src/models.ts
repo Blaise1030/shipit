@@ -16,12 +16,13 @@ export function modelsFromIssue(body: string): Models {
 }
 
 export function resolveModels(body: string, repo: Models | undefined, top: Models): Models {
-  const issue = modelsFromIssue(body);
+  const levels = [modelsFromIssue(body), repo ?? {}, top];
   const models: Models = {};
-  const build = issue.build ?? repo?.build ?? top.build;
-  const review = issue.review ?? repo?.review ?? top.review;
-  if (build !== undefined) models.build = build;
-  if (review !== undefined) models.review = review;
+  for (const role of ["build", "review"] as const) {
+    // A blank YAML value (`build:` → null, or "") sets nothing, so the next level applies.
+    const name = levels.map((m) => m[role]).find((n) => n != null && n !== "");
+    if (name !== undefined) models[role] = name;
+  }
   return models;
 }
 
