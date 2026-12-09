@@ -72,6 +72,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 Report it before continuing, and again as the last message of every turn that built or dispatched anything:
 ```
 Feature: <name> (<spec>)  ·  Slices: <n> (<merged>, <in review>, <building>, <blocked>)
+Models: build <m|session> · review <m|session>  (this run; buildkit SKILL.md § Models)
 This session: <per slice: committed on <branch>, PR <link> or "no PR yet">. Nothing merged: merging is yours
 Open questions: <per blocked item: the question, the item, who must answer it, or "none">
 Waiting on you: <gates to approve and PRs to review and merge, or "nothing">
@@ -113,4 +114,4 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 - When an item is blocked, comment the blocker on it, mark it blocked, and carry on with everything else.
 - After each phase, say in one line what finished and what runs next.
 - Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.
-- When Cost recording is on (default when unset), every phase that writes a gate artifact also appends: `YYYY-MM-DD | <phase> | <artifact or PR> | cost $<n|unknown> | <model> | <note>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When it is off, skip Cost fields and cost trial-log lines. At the merge gate, show each slice's DONE cost in the Cost column; for a feature total, sum only numeric USD values and if any slice is `unknown` or missing cost, show the partial sum as `$<n>+unknown` — never treat `unknown` as 0.
+- When Cost recording is on (default when unset), every phase that writes a gate artifact also appends: `YYYY-MM-DD | <phase> | <artifact or PR> | cost $<n|unknown> | <model> · review <model> | <note>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When it is off, skip Cost fields and cost trial-log lines. At the merge gate, show each slice's DONE cost in the Cost column; for a feature total, sum only numeric USD values and if any slice is `unknown` or missing cost, show the partial sum as `$<n>+unknown` — never treat `unknown` as 0.

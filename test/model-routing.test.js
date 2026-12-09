@@ -87,3 +87,30 @@ test("M9: an unknown model name stops before building and lists the valid values
   assert.match(m, /`haiku`, `sonnet`, `opus`, `fable`/);
   assert.match(m, /any other name[^\n]*stop before building[^\n]*valid values/i);
 });
+
+test("review findings: flags on every invocation, one-invocation scope, start-of-run check", () => {
+  const m = models();
+  assert.match(m, /Every `\/buildkit` and `\/shipkit` invocation accepts them, resume included/);
+  assert.match(m, /last for that one invocation/);
+  assert.match(m, /check both values \(flag or rule\) before any work/);
+  assert.match(shipkit, /^Models: build <m\|session> · review <m\|session>/m);
+});
+
+test("review findings: spec and plan cost records name both models", () => {
+  for (const p of ["skills/shipkit/spec.md", "skills/shipkit/plan.md", "skills/shipkit/SKILL.md"]) {
+    assert.match(read(p), /\| <model> · review <model> \|/, p);
+    assert.doesNotMatch(read(p), /\| cost \$<n\|unknown> \| <model> \| <note>/, p);
+  }
+  for (const p of ["skills/shipkit/templates/spec.md", "skills/shipkit/templates/plan.md"]) {
+    assert.match(read(p), /· model <model> · review <model> ·/, p);
+  }
+});
+
+test("review findings: init never asks for Models, and the model list lives in one place", () => {
+  const init = read("skills/shipkit/init.md");
+  assert.match(init, /\| 15 \| Models[^\n]*counts it \*\*set\*\* even when absent[^\n]*never asks/);
+  assert.doesNotMatch(init, /^\| 15 \| Optional: a build model/m);
+  for (const p of ["skills/shipkit/templates/sdlc-conventions.md", "skills/shipkit/templates/slice-prompt.md"]) {
+    assert.doesNotMatch(read(p), /haiku/, p);
+  }
+});

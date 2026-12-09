@@ -18,7 +18,7 @@ No code, scaffolding or dependency installs before the spec is approved, even un
 7. Give each flow Given/When/Then acceptance criteria that a test can check, each with an id (`F1.1`, `F1.2`, …) so the plan can give it to a slice. Anything that can't be tested goes under Out of scope or Open questions.
 8. If the work started from a tracker item, link the spec on it.
 9. **Fresh eyes:** `elephant-goldfish-review` on the spec (`comprehension`, `zoom_out`), each goldfish on the review model (`buildkit` SKILL.md § Models). Resolve every finding.
-10. **Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the spec's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | spec | <path> | cost $<n|unknown> | <model> | <note>`.
+10. **Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the spec's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | spec | <path> | cost $<n|unknown> | <model> · review <model> | <note>`.
 11. Present the spec at its gate: the file's path and a short brief (what it does, what's open, the review's resolutions, and cost). Ask: "Approve this spec, or what should change?" Stop. Approving the idea in chat isn't approving the spec: only a reply to the written spec is.
 
 ## Under a deadline

@@ -11,7 +11,7 @@ You are building one slice of <feature>, end to end, as one PR.
 Tracker: <id>   Spec: <path>   Plan: <path>
 Repo: <name, from the item's repo label; omit with one repo>   Workspace: <path to the isolated checkout>
 Branch: <name>   Base: <base>   PR target: <target>
-Models: build <haiku|sonnet|opus|fable|session> · review <haiku|sonnet|opus|fable|session>
+Models: build <model|session> · review <model|session>
 
 ## How
 Run the `buildkit` skill on this slice (/buildkit <id>, plus `--build-model`/`--review-model` for each model above that isn't `session`), exactly as written.

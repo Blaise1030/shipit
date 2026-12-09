@@ -48,12 +48,13 @@ Read them from the project's SDLC conventions doc. Find it from the root agent i
 
 ## Models
 
-Two models can be set: the **build model** (build.md's builder subagent) and the **review model** (every fresh-eyes, code and security reviewer). For each, the first that's set wins: the flag for this run, then the project's `Models` rule, then the session's model.
+Two models can be set: the **build model** (build.md's builder subagent) and the **review model** (every fresh-eyes, code and security reviewer, and `test_critic`). For each, the first that's set wins: the flag for this run, then the project's `Models` rule, then the session's model.
 
-- Flags: `--build-model <m>` and `--review-model <m>`, on `/buildkit` or `/shipkit` (which passes both into each slice prompt).
-- Values are the subagent tool's model names: `haiku`, `sonnet`, `opus`, `fable`. Any other name: stop before building, and name the valid values. Don't fall back to the session model.
+- Flags: `--build-model <m>` and `--review-model <m>`. Every `/buildkit` and `/shipkit` invocation accepts them, resume included. They last for that one invocation: to keep a model across sessions, put it in the `Models` rule. `/shipkit` passes both into each slice prompt.
+- Values are the subagent tool's model names: `haiku`, `sonnet`, `opus`, `fable`. This is the one list; other files point here. When the run starts, check both values (flag or rule) before any work. Any other name: stop before building or reviewing anything, and name the valid values. Don't fall back to the session model.
 - Unset everywhere is not a missing rule: use the session's model and don't ask.
 - You, the runner, stay on the session's model: you size the work, sort review findings and meet the merge gate.
+- Say the models in use in your first status line and in the PR's Cost section: `Models: build <m|session> · review <m|session>`.
 
 ## Before building
 
