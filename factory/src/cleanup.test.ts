@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, WORKTREE_KEPT_MARKER } from "./cleanup.ts";
 import type { FactoryConfig } from "./config.ts";
 import type { GitHub, LinkedPr } from "./github.ts";
+import type { Factory } from "./poll.ts";
+
+type Claim = Factory["claimed"][number];
 
 const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 
@@ -65,7 +68,22 @@ describe("cleanup", () => {
   function factory(issues: MemoryIssue[], repos = [{ github: "acme/widget", path: clone }]) {
     const warnings: string[] = [];
     const config = { worktreeRoot, labels: LABELS, repos } as unknown as FactoryConfig;
-    return { f: { config, github: memoryGitHub(issues), log: () => {}, warn: (l: string) => { warnings.push(l); } }, warnings };
+    const f = { config, github: memoryGitHub(issues), log: () => {}, warn: (l: string) => { warnings.push(l); }, claimed: [] as Claim[], active: [] as Claim[] };
+    return { f, warnings };
+  }
+
+  // A kept worktree's issue stays in review; the owner can add ready to it again, and the
+  // new run works in that same worktree while the old PR still reads merged or closed.
+  for (const busy of ["claimed", "active"] as const) {
+    it(`leaves the worktree of an issue that is ${busy} for a new run alone`, async () => {
+      addWorktree(7);
+      const issues = [{ number: 7, labels: [LABELS.building, LABELS.inReview], pr: merged(8), comments: [] }];
+      const { f } = factory(issues);
+      f[busy].push({ repo: "acme/widget", clone, issue: 7, models: {} });
+      await cleanup(f);
+      expect(listed()).toEqual([clone, wt(7)]);
+      expect(issues[0]!.labels).toEqual([LABELS.building, LABELS.inReview]);
+    });
   }
 
   it("with two repos, removes and prunes in the clone of the issue's own repo only", async () => {
@@ -170,7 +188,7 @@ describe("cleanup", () => {
     const cases: [string, (path: string) => void][] = [
       ["a changed tracked file", (p) => writeFileSync(join(p, "a"), "edited")],
       ["an untracked file", (p) => writeFileSync(join(p, "notes"), "new")],
-      ["a commit on no remote", (p) => { writeFileSync(join(p, "b"), "b"); git(p, ["add", "b"]); git(p, ["commit", "-q", "-m", "b"]); }],
+      ["a commit on a local branch on no remote", (p) => { git(p, ["switch", "-q", "-c", "issue-7"]); writeFileSync(join(p, "b"), "b"); git(p, ["add", "b"]); git(p, ["commit", "-q", "-m", "b"]); }],
     ];
     for (const [what, dirty] of cases) for (const pr of [merged(8), closed(8)]) {
       it(`with ${what} and a ${pr.state.toLowerCase()} PR: keeps it, stays in review, and comments the path once with the marker`, async () => {

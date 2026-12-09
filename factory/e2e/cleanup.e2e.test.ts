@@ -54,14 +54,14 @@ describe("worktrees go away after the PR is done", () => {
     expect(dirty!.comments![0]).toContain(MARKER);
   });
 
-  it("goes by an issue's open PR, then its merged one, when an earlier PR was closed (a retry)", () => {
+  it("goes by an issue's open PR, then its merged one, whatever order GitHub lists them in, when an earlier PR was closed (a retry)", () => {
     mkdirSync(join(h.home, ".shipit"));
     writeFileSync(join(h.home, ".shipit", "shipit.yml"), `repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     const wt = (n: number) => join(h.home, ".shipit", "worktrees", "acme-widget", `issue-${n}`);
     for (const n of [14, 15]) expect(h.exec("git", ["worktree", "add", "-q", "--detach", wt(n), "main"]).code).toBe(0);
     const url = (n: number) => `https://github.com/acme/widget/pull/${n}`;
     h.setIssues([
-      { repo: "acme/widget", number: 14, title: "retry in review", labels: ["factory:in-review"], prs: [{ url: url(24), state: "CLOSED" }, { url: url(34), state: "OPEN" }] },
+      { repo: "acme/widget", number: 14, title: "retry in review", labels: ["factory:in-review"], prs: [{ url: url(34), state: "OPEN" }, { url: url(24), state: "CLOSED" }] },
       { repo: "acme/widget", number: 15, title: "retry merged", state: "CLOSED", labels: ["factory:in-review"], prs: [{ url: url(25), state: "CLOSED" }, { url: url(35), state: "MERGED" }] },
     ]);
 

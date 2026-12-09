@@ -7,12 +7,15 @@ import { existsSync } from "node:fs";
 
 export const WORKTREE_KEPT_MARKER = "<!-- shipit-factory:worktree-kept -->";
 
-type CleanupFactory = Pick<Factory, "config" | "github" | "log" | "warn">;
+type Busy = { repo: string; issue: number }[];
+type CleanupFactory = Pick<Factory, "config" | "github" | "log" | "warn"> & { claimed: Busy; active: Busy };
 
 /** Every watched repo's in-review issues, open or closed (a merged PR closes its issue). */
 export async function cleanup(f: CleanupFactory): Promise<void> {
   for (const repo of f.config.repos) {
     for (const issue of await f.github.issuesWithLabel(repo.github, f.config.labels.inReview, "all")) {
+      // Ready again (say after a kept worktree): a new run works in that worktree, and the old PR still reads done.
+      if ([...f.claimed, ...f.active].some((c) => c.repo === repo.github && c.issue === issue.number)) continue;
       try {
         await cleanupIssue(f, repo.github, repo.path, issue.number);
       } catch (err) {
