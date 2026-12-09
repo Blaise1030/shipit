@@ -144,6 +144,7 @@ describe("poll", () => {
     const github: GitHub = {
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
+      async comment() {},
     };
     const { d, requests } = deps(github);
     const cfg = config({
