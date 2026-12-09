@@ -23,8 +23,8 @@ A build model is **set** when a flag or the project's `Models` rule names one (S
 
 1. Run steps 1–3 yourself: read, claim, and set up the workspace and branch.
 2. Dispatch one builder subagent with `model: <build model>`, briefed with [templates/builder-prompt.md](templates/builder-prompt.md), never the session's history. It runs steps 4–7 and ends with `DONE` or `BLOCKED`.
-3. On `DONE`, run step 8 yourself: `test_critic`, on the review model. Send its findings back to the builder to fix through the cycle.
-4. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and your `test_critic` findings resolved. If any is missing, send it back once, naming what's missing; if it's missing again, take over.
+3. On `DONE`, run step 8 yourself: `test_critic`, on the review model. Send its findings back by starting a fresh builder from the same template, with `## Findings to fix` filled and the branch as it is now.
+4. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and your `test_critic` findings resolved. If any is missing, send it back once the same way, naming what's missing in `## Findings to fix`; if it's missing again, take over.
 5. **Take over** on `BLOCKED` (including 3 failed fixes on one problem) or on missing evidence the second time: finish the build yourself, on your own model, from its commits. First delete any production code in them that has no red run. A problem it reported as 3 failed fixes gets one fresh budget of 3 from you; if that fails too, **When something breaks** applies: stop and mark the item blocked.
 6. Log every takeover in the trial log: `YYYY-MM-DD | build | <item> | takeover | build <model> | <reason>`.
 
