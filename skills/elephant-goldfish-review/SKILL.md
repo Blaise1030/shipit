@@ -22,7 +22,9 @@ Each persona is a file in [personas/](personas/). Pick by what's being reviewed:
 | Spec | `comprehension`, `zoom_out` | `REVIEW` |
 | Slice plan or design doc | `zoom_out`, `design_critic` | `REVIEW` |
 | A change's tests, before the PR | `test_critic` | `REVIEW` |
-| PR (its description and diff) | `comprehension`, `design_critic`, `test_critic` | `REVIEW` |
+| PR (its description and diff) | `comprehension`* | `REVIEW` |
+
+\* On a PR, buildkit folds `design_critic` into its code reviewer and doesn't rerun `test_critic`, which already ran on the tests (buildkit's review.md § One pass).
 
 - `comprehension`: a new team member with no project knowledge. Flags undefined terms, parts that don't connect, and prose that a tired human-gate reviewer would skim past or that hides the behaviour change.
 - `zoom_out`: the simplest solution to the root problem. Flags over-building, YAGNI and missed reuse (with `zoom-out-standard.md`).
@@ -46,6 +48,7 @@ When the artifact is headed to a **human gate** (spec, plan, PR description): tr
    - **Contest:** the goldfish misread it. Cite evidence it could have seen in the artifact or the rules it was given. "It was intentional" is not evidence: if the intent isn't in the artifact, write it in, which makes it a Fix.
    - **Escalate:** a real trade-off only the human can decide. Ask in one message, at the next gate. Not for wordiness.
    - **Decline:** a nit not worth changing. Note it.
+   When called from buildkit's review.md, its **PR findings** and **Stop** rules replace this step and step 4.
 4. **One round**, plus one re-check by a fresh goldfish only if a Blocker changed the artifact's structure. A goldfish never reviews the same artifact twice: a second look is a new subagent.
 
 **No subagent tool?** Do a cold read yourself: open the artifact file only, read the persona and answer it literally. Say it was a self-review, not an independent one, or ask a human for the review. Never present a self-review as independent.
