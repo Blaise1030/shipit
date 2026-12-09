@@ -1,0 +1,29 @@
+// Resume after a restart (F3.4). An issue still labelled building when the factory starts
+// lost its run with the last process. The first poll lists them; each takes a free slot,
+// oldest first and ahead of ready issues, and runs again in its existing worktree, where
+// buildkit's State table picks up the branch or PR already there. Only that first list is
+// resumed: an issue labelled building later is this process's own claim, never an orphan.
+import { freeSlots, oldestFirst } from "./queue.ts";
+import type { Factory } from "./poll.ts";
+
+/** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
+const leftovers = new WeakMap<Factory, Set<string>>();
+
+const key = (c: { repo: string; issue: number }) => `${c.repo}#${c.issue}`;
+
+/** Claims leftover building issues into the free slots; their labels stay as they are. */
+export async function resumeLeftovers(f: Factory): Promise<void> {
+  let left = leftovers.get(f);
+  if (left !== undefined && (left.size === 0 || freeSlots(f) <= 0)) return;
+  // Re-read while some wait, so one the owner relabelled meanwhile isn't run.
+  const building = await oldestFirst(f, f.config.labels.building);
+  if (left === undefined) leftovers.set(f, (left = new Set(building.map(key))));
+  const still = new Set(building.map(key));
+  for (const k of left) if (!still.has(k)) left.delete(k);
+  for (const w of building) {
+    if (freeSlots(f) <= 0) return;
+    if (!left.delete(key(w))) continue;
+    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models });
+    f.log(`${key(w)} resuming: building with no run`);
+  }
+}

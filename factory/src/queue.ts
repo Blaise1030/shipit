@@ -12,11 +12,11 @@ export function freeSlots(f: Factory): number {
   return f.config.concurrency - f.active.length - f.claimed.length;
 }
 
-/** Ready issues across every watched repo, oldest first; ties keep config and list order. */
-export async function readyOldestFirst(f: Factory): Promise<Waiting[]> {
+/** Open issues with `label` across every watched repo, oldest first; ties keep config and list order. */
+export async function oldestFirst(f: Factory, label: string): Promise<Waiting[]> {
   const waiting: Waiting[] = [];
   for (const repo of f.config.repos) {
-    for (const i of await f.github.issuesWithLabel(repo.github, f.config.labels.ready)) {
+    for (const i of await f.github.issuesWithLabel(repo.github, label)) {
       // An unreadable time sorts last rather than jumping the queue.
       const at = Date.parse(i.createdAt);
       waiting.push({
@@ -33,7 +33,7 @@ export async function claimOldest(f: Factory): Promise<void> {
   const { ready, blocked, building } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
-  for (const w of await readyOldestFirst(f)) {
+  for (const w of await oldestFirst(f, ready)) {
     if (freeSlots(f) <= 0) return;
     if (taken.has(`${w.repo}#${w.issue}`)) continue;
     await f.github.setLabels(w.repo, w.issue, [building], [ready, blocked]);

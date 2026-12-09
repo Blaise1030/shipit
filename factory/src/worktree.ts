@@ -1,6 +1,6 @@
 // Git worktrees for runs: one per issue, under <worktreeRoot>/<owner>-<repo>/issue-<n>.
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { promisify } from "node:util";
 
@@ -37,9 +37,23 @@ export async function fetchDefaultTip(clone: string): Promise<string> {
   return git(clone, ["rev-parse", "--verify", `refs/remotes/origin/${branch}^{commit}`]);
 }
 
-/** Adds a worktree at `path` detached at `commit`, unless one is already there. */
+/** Something other than this clone's worktree is at a run's worktree path: running there could lose or leak work. */
+export class NotAWorktreeError extends Error {
+  constructor(path: string, clone: string) {
+    super(`${path} exists but isn't a git worktree of ${clone}`);
+    this.name = "NotAWorktreeError";
+  }
+}
+
+/**
+ * Adds a worktree at `path` detached at `commit`, unless one of `clone`'s worktrees is
+ * already there. Anything else at `path` throws NotAWorktreeError.
+ */
 export async function ensureWorktree(clone: string, path: string, commit: string): Promise<"created" | "reused"> {
-  if (existsSync(path)) return "reused";
+  if (existsSync(path)) {
+    if (await isLinkedWorktreeOf(clone, path)) return "reused";
+    throw new NotAWorktreeError(path, clone);
+  }
   mkdirSync(dirname(path), { recursive: true });
   await git(clone, ["worktree", "add", "--quiet", "--detach", path, commit]);
   return "created";
@@ -55,4 +69,15 @@ export async function hasUnsavedWork(path: string): Promise<boolean> {
 export async function removeWorktree(clone: string, path: string): Promise<void> {
   if (existsSync(path)) await git(clone, ["worktree", "remove", path]);
   await git(clone, ["worktree", "prune"]);
+}
+
+/** Whether `path` is one of the worktrees `git worktree add` made from `clone` (not its main checkout). */
+async function isLinkedWorktreeOf(clone: string, path: string): Promise<boolean> {
+  // Porcelain lists the main checkout first, then each linked worktree as "worktree <path>".
+  const listed = (await git(clone, ["worktree", "list", "--porcelain", "-z"])).split("\0")
+    .filter((field) => field.startsWith("worktree "))
+    .map((field) => field.slice("worktree ".length))
+    .slice(1);
+  const real = realpathSync(path);
+  return listed.some((p) => existsSync(p) && realpathSync(p) === real);
 }

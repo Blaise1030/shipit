@@ -3,6 +3,7 @@ import type { FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, runLoop, startupReport, type PollDeps } from "./poll.ts";
 import type { RunRequest, RunResult } from "./runner.ts";
+import { NotAWorktreeError } from "./worktree.ts";
 
 const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 
@@ -163,6 +164,49 @@ describe("poll", () => {
       ["acme/widget", 7, { build: "sonnet", review: "haiku" }],
       ["acme/gadget", 9, { build: "opus", review: "opus" }],
     ]);
+  });
+
+  it("blocks with a comment, and doesn't run or retry, an issue whose worktree path isn't a worktree of the repo", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready])]);
+    const comments: string[] = [];
+    gh.github.comment = async (_repo, _n, body) => { comments.push(body); };
+    const { d, requests } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    let tries = 0;
+    d.ensureWorktree = async (clone, path) => { tries++; throw new NotAWorktreeError(path, clone); };
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests).toEqual([]);
+    expect(tries).toBe(1);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.blocked]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain("/wt/acme-widget/issue-7 exists but isn't a git worktree of /src/widget");
+    expect(warnings.join("\n")).toMatch(/acme\/widget#7.*isn't a git worktree.*marked q:blocked/);
+  });
+
+  it("when gh fails to block an issue whose path isn't a worktree, still starts the others and blocks it next poll", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready]), issue(8, [LABELS.ready])]);
+    const { d, requests } = deps(gh.github);
+    d.warn = () => {};
+    const setLabels = gh.github.setLabels;
+    d.github = { ...gh.github, setLabels: async (repo, n, add, remove) => {
+      if (add.includes(LABELS.blocked) && !failedOnce) { failedOnce = true; throw new Error("gh: network down"); }
+      return setLabels(repo, n, add, remove);
+    } };
+    let failedOnce = false;
+    d.ensureWorktree = async (clone, path) => {
+      if (path.endsWith("issue-7")) throw new NotAWorktreeError(path, clone);
+      return "created";
+    };
+    const factory = createFactory(config({ concurrency: 2 }), d);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([8]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.blocked]);
+    expect(requests.map((r) => r.issue)).toEqual([8]);
   });
 });
 

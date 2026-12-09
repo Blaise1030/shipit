@@ -5,8 +5,10 @@ import { cleanup } from "./cleanup.ts";
 import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
-import { settleUnfinished } from "./blocked.ts";
+import { resumeLeftovers } from "./resume.ts";
+import { blockUnstartable, settleUnfinished } from "./blocked.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
+import { NotAWorktreeError } from "./worktree.ts";
 
 export interface PollDeps {
   github: GitHub;
@@ -36,6 +38,7 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 export async function poll(f: Factory): Promise<void> {
   await finish(f);
   await cleanup(f);
+  await resumeLeftovers(f);
   await claimOldest(f);
   await run(f);
 }
@@ -87,6 +90,11 @@ async function run(f: Factory): Promise<void> {
       f.active.push({ ...c, run });
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);
     } catch (err) {
+      // A path holding something else won't fix itself: block the issue instead of retrying.
+      if (err instanceof NotAWorktreeError && await blockUnstartable(f, c, err.message)) {
+        f.claimed.splice(f.claimed.indexOf(c), 1);
+        continue;
+      }
       f.warn(`${c.repo}#${c.issue} couldn't start, retrying next poll: ${(err as Error).message}`);
     }
   }

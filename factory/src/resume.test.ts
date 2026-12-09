@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, poll, type PollDeps } from "./poll.ts";
+import type { RunRequest, RunResult } from "./runner.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+
+type FakeIssue = Issue & { labels: string[] };
+
+const issue = (number: number, labels: string[], createdAt = `2026-12-0${number % 9 + 1}T00:00:00Z`): FakeIssue =>
+  ({ number, title: `#${number}`, body: "", createdAt, labels });
+
+function config(concurrency: number): FactoryConfig {
+  return {
+    pollIntervalSeconds: 60,
+    concurrency,
+    runTimeoutMinutes: 90,
+    worktreeRoot: "/wt",
+    logDir: "/logs",
+    models: { build: "sonnet" },
+    labels: LABELS,
+    allowedTools: ["Read"],
+    repos: [{ github: "acme/widget", path: "/src/widget" }],
+  };
+}
+
+function memoryGitHub(issues: FakeIssue[]) {
+  const lists: string[] = [];
+  const github: GitHub = {
+    async issuesWithLabel(repo, label) {
+      lists.push(label);
+      return issues.filter((i) => repo === "acme/widget" && i.labels.includes(label));
+    },
+    async setLabels(_repo, number, add, remove) {
+      const i = issues.find((x) => x.number === number)!;
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
+    },
+    async comment() {},
+  };
+  return { github, issues, lists };
+}
+
+/** Deps with no git or claude; each run ends when the test calls `end(<n>)`. */
+function deps(github: GitHub) {
+  const requests: RunRequest[] = [];
+  const worktrees: string[] = [];
+  const enders = new Map<number, (r: RunResult) => void>();
+  const d: PollDeps = {
+    github,
+    fetchDefaultTip: async () => "abc123",
+    ensureWorktree: async (_clone, path) => { worktrees.push(path); return "reused"; },
+    startRun: (req) => {
+      requests.push(req);
+      return { result: new Promise<RunResult>((r) => enders.set(req.issue, r)), logFile: "/logs/x.jsonl", stop() {} };
+    },
+    log: () => {},
+    warn: (line) => { throw new Error(line); },
+  };
+  const end = (n: number) => enders.get(n)!({ kind: "done", prUrl: `https://github.com/acme/widget/pull/${n}` });
+  return { d, requests, worktrees, end };
+}
+
+describe("resume after a restart (F3.4)", () => {
+  it("on the first poll, runs each issue left building in its existing worktree, labels unchanged", async () => {
+    const gh = memoryGitHub([issue(4, ["bug", LABELS.building])]);
+    const { d, requests, worktrees } = deps(gh.github);
+    await poll(createFactory(config(2), d));
+    expect(worktrees).toEqual(["/wt/acme-widget/issue-4"]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", models: { build: "sonnet" } }]);
+    expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
+  });
+
+  it("counts resumed runs against the limit: the rest wait, oldest first, ahead of ready issues", async () => {
+    const gh = memoryGitHub([
+      issue(5, [LABELS.building], "2026-12-05T00:00:00Z"),
+      issue(3, [LABELS.building], "2026-12-03T00:00:00Z"),
+      issue(1, [LABELS.ready], "2026-12-01T00:00:00Z"),
+    ]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(1), d);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([3]);
+    // The ready issue waits untouched while the limit is taken.
+    expect(gh.issues[2]!.labels).toEqual([LABELS.ready]);
+    end(3);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([3, 5]);
+    end(5);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([3, 5, 1]);
+  });
+
+  it("drops a waiting leftover that is no longer building by the time a slot frees", async () => {
+    const gh = memoryGitHub([issue(3, [LABELS.building], "2026-12-03T00:00:00Z"), issue(5, [LABELS.building], "2026-12-05T00:00:00Z")]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(1), d);
+    await poll(factory);
+    gh.issues[1]!.labels = []; // the owner took #5 off the board meanwhile
+    end(3);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([3]);
+  });
+
+  it("only resumes what was building at start: an issue labelled building later is not run by the scan", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready])]);
+    const { d, requests } = deps(gh.github);
+    const factory = createFactory(config(3), d);
+    await poll(factory);
+    gh.issues.push(issue(8, [LABELS.building]));
+    await poll(factory);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([7]);
+  });
+
+  it("stops reading building issues once every leftover has been resumed or dropped", async () => {
+    const gh = memoryGitHub([issue(3, [LABELS.building])]);
+    const { d } = deps(gh.github);
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    await poll(factory);
+    expect(gh.lists.filter((l) => l === LABELS.building)).toHaveLength(1);
+  });
+});
+
+describe("retry a blocked issue (F2.4)", () => {
+  it("claims a blocked issue given ready again and runs it in the worktree it already has", async () => {
+    const gh = memoryGitHub([issue(6, [LABELS.blocked, LABELS.ready])]);
+    const { d, requests, worktrees } = deps(gh.github);
+    await poll(createFactory(config(1), d));
+    expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
+    expect(worktrees).toEqual(["/wt/acme-widget/issue-6"]);
+    expect(requests.map((r) => r.worktree)).toEqual(["/wt/acme-widget/issue-6"]);
+  });
+});

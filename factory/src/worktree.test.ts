@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ensureWorktree, fetchDefaultTip, oneAtATimeIn } from "./worktree.ts";
+import { NotAWorktreeError, ensureWorktree, fetchDefaultTip, oneAtATimeIn } from "./worktree.ts";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
@@ -78,5 +78,23 @@ describe("worktrees", () => {
     expect(await adding).toBe("created");
     expect(await fetching).toBe(tip);
     expect(settled).toEqual(["add", "fetch"]);
+  });
+
+  it("refuses to reuse a directory at the path that isn't a git worktree of the clone", async () => {
+    const tip = git(clone, ["rev-parse", "HEAD"]);
+    const plain = join(root, "worktrees", "acme-widget", "issue-9");
+    mkdirSync(plain, { recursive: true });
+    await expect(ensureWorktree(clone, plain, tip)).rejects.toThrow(NotAWorktreeError);
+    await expect(ensureWorktree(clone, plain, tip)).rejects.toThrow(`${plain} exists but isn't a git worktree of ${clone}`);
+
+    // A worktree, but of another clone, is refused too; one of this clone is still reused.
+    const foreign = join(root, "worktrees", "acme-widget", "issue-10");
+    git(other, ["worktree", "add", "-q", "--detach", foreign]);
+    await expect(ensureWorktree(clone, foreign, tip)).rejects.toThrow(NotAWorktreeError);
+    // The clone's own checkout is listed by `git worktree list`, but it's no run's worktree.
+    await expect(ensureWorktree(clone, clone, tip)).rejects.toThrow(NotAWorktreeError);
+    const mine = join(root, "worktrees", "acme-widget", "issue-11");
+    expect(await ensureWorktree(clone, mine, tip)).toBe("created");
+    expect(await ensureWorktree(clone, mine, tip)).toBe("reused");
   });
 });
