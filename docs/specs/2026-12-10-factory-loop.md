@@ -1,6 +1,6 @@
 # Factory loop and queue
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Tracker: none yet (the parent issue is created at plan time)
 - Areas: `factory/` (NEW, with its own `factory/AGENTS.md`), `skills/buildkit/SKILL.md`, `docs/conventions/ai-sdlc.md`, `docs/conventions/verification.md`, `docs/conventions/testing.md`, `README.md` (a short Factory section: what it does, setup, `start`, `status`)
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
@@ -32,8 +32,8 @@ Every flow is observable through GitHub (labels, comments, PRs), the `shipit-fac
 Acceptance criteria:
 - F1.1: Given a watched repo with an open issue labelled `ready` and a free slot, when a poll runs, then the issue has the `building` label and no longer has `ready` or `blocked`.
 - F1.2: Given a claimed issue with no worktree yet, when its run starts, then a git worktree exists at `<worktreeRoot>/<owner>-<repo>/issue-<n>`, detached at the tip of the repo's default branch as fetched in that poll. If the worktree already exists, the run reuses it unchanged.
-- F1.3: Given a claimed issue, when its run starts, then `claude -p --output-format stream-json` runs in the worktree with the prompt `/buildkit #<n>`, the model flags from F1.4, and the orchestrator line from § Approach. It also gets `--allowedTools` with the configured list, plus `--max-budget-usd` when `budgetUsd` is set.
-- F1.4: Given a claimed issue, when its run starts, then each model flag comes from the first that sets it: a `Models:` line in the issue body (`Models: build <b> · review <r>`, either half optional), then the repo's `models` in `shipit.yml`, then the top-level `models`. A model set nowhere gets no flag, so buildkit falls back to the repo's `Models` rule and then the session model. The factory passes names through as written, and buildkit rejects unknown ones (the run ends `BLOCKED`).
+- F1.3: Given a claimed issue, when its run starts, then `claude -p --output-format stream-json` runs in the worktree with the prompt `/buildkit #<n>` followed by the orchestrator line from § Approach. It also gets `--allowedTools` with the configured list, plus `--max-budget-usd` when `budgetUsd` is set.
+- F1.4: Given a claimed issue, when its run starts, then the prompt carries buildkit's `--build-model <b>` and `--review-model <r>` arguments (inside the prompt, after `/buildkit #<n>`; they aren't `claude` CLI flags), each from the first that sets it: a `Models:` line in the issue body (`Models: build <b> · review <r>`, either half optional), then the repo's `models` in `shipit.yml`, then the top-level `models`. A model set nowhere gets no flag, so buildkit falls back to the repo's `Models` rule and then the session model. The factory passes names through as written, and buildkit rejects unknown ones (the run ends `BLOCKED`).
 - F1.5: Given a running build, when the stream's final result ends with a line starting `DONE: PR <url>`, then the issue has `inReview` and no longer has `building`.
 - F1.6: Given any run, when it ends, then its full stream is in `<logDir>/<owner>-<repo>/issue-<n>-<UTC timestamp>.jsonl`.
 
@@ -67,7 +67,8 @@ Acceptance criteria:
 `Owner edits shipit.yml and starts the factory → it watches the listed repos with those labels, models and limits, or refuses to start and says why`
 
 Acceptance criteria:
-- F5.1: Given a valid `shipit.yml`, when `shipit-factory start` runs, then it prints each watched repo with its state (`watching`, `needs /shipkit init`, `missing labels`, `label mismatch`), the labels, the concurrency limit and the poll interval, then polls every `pollIntervalSeconds`.
+- F5.1: Given a valid `shipit.yml`, when `shipit-factory start` runs, then it prints each watched repo with the state `watching`, the labels, the concurrency limit and the poll interval, then polls every `pollIntervalSeconds`.
+- F5.7 (added at planning): Given a watched repo that is `needs /shipkit init` (F5.5), `missing labels` (F5.6) or `label mismatch` (F5.4), when `shipit-factory start` runs, then it prints that state for the repo instead of `watching`.
 - F5.2: Given a `shipit.yml` with an unknown key, a wrong type, or a missing required field, when `shipit-factory start` runs, then it exits non-zero, names each bad field with its path (for example `repos[1].path: required`), and starts nothing.
 - F5.3: Given custom label names in `labels:`, when the factory runs, then every label it reads or writes uses those names, and no `factory:*` default appears.
 - F5.4: Given a watched repo whose SDLC conventions doc (on the fetched default branch) names a ready or blocked label different from `shipit.yml`, when the factory starts, then that repo is `label mismatch`, showing both names, and none of its issues are claimed. Buildkit reads those two labels from the repo's own doc, so they must agree.
@@ -80,6 +81,16 @@ Acceptance criteria:
 Acceptance criteria:
 - F6.1: Given a running factory, when `shipit-factory status` runs, then it prints per repo its state and the issues that are running (with elapsed time and log path), queued (in order), blocked and in review, each with its number and title.
 - F6.2: Given no factory process is running (no `~/.shipit/status.json`, or its `pid` isn't alive), when `shipit-factory status` runs, then it says the factory isn't running and exits non-zero.
+- F6.3 (added at planning): Given a factory is already running (`~/.shipit/status.json` holds a live `pid`), when `shipit-factory start` runs, then it says so, exits non-zero, and claims nothing.
+
+### F7: Buildkit never waits for a human under an orchestrator
+`The factory runs /buildkit with the orchestrator line → every stop that would ask a human ends the run with a BLOCKED report instead`
+
+Acceptance criteria (added at planning, 2026-12-10, from the Buildkit change table in § Approach):
+- F7.1: Given buildkit is run with the orchestrator line on an item with more than one independently shippable outcome, when the size check runs, then the run writes no code and ends `BLOCKED: too big, <n> outcomes (<list>); run /shipkit #<n>`.
+- F7.2: Given buildkit is run with the orchestrator line on an item whose criteria are missing or vague, when the outcome check runs, then the run writes no code and ends `BLOCKED: criteria unclear; proposed: <Given/When/Then…>`.
+- F7.3: Given buildkit is run with the orchestrator line in a repo whose SDLC doc lacks a rule the run needs, when it reaches that rule, then the run ends `BLOCKED: missing rule <name>`.
+- F7.4: Given `/shipkit` calls buildkit on a slice, when the size check runs, then it prints `Size check: shipkit slice → OK, one PR` as before.
 
 ## Approach
 
@@ -141,7 +152,7 @@ interface Models { build?: string; review?: string }   // names pass through; bu
 interface FactoryConfig {
   pollIntervalSeconds: number;
   concurrency: number;
-  runTimeoutMinutes: number;
+  runTimeoutMinutes: number;      // fractions allowed (tests use 0.02)
   budgetUsd?: number;
   worktreeRoot: string;
   logDir: string;
@@ -177,12 +188,12 @@ function startRun(req: RunRequest, cfg: FactoryConfig): { result: Promise<RunRes
 // { pid, startedAt, lastPollAt, repos: [{ github, state, running[], queued[], blocked[], inReview[] }] }
 
 // factory/src/cli.ts (NEW)
-// shipit-factory start [--config <path>]
+// shipit-factory start [--config <path>] [--max-polls <n>]   (--max-polls: stop after n polls; for tests, and for a one-shot run)
 // shipit-factory status
 // shipit-factory labels [--config <path>]
 ```
 
-**Conventions, updated by the first slice:** `verification.md` gains the factory's typecheck, unit and end-to-end commands. `ai-sdlc.md`'s Labels row gains `building` and `in-review`, and its Area conventions row points at `factory/AGENTS.md`. `testing.md` follows the answer to open question 1.
+**Conventions, updated by the first slice:** `verification.md` gains the factory's typecheck, unit and end-to-end commands. `ai-sdlc.md`'s Labels row gains `building` and `in-review`, and its Area conventions row points at `factory/AGENTS.md`. `testing.md` gains decision 1.
 
 ## Out of scope
 
@@ -192,11 +203,11 @@ function startRun(req: RunRequest, cfg: FactoryConfig): { result: Promise<RunRes
 - Merging. The factory never merges, and pushes nothing itself.
 - Repos without a local clone. The factory doesn't clone.
 
-## Open questions
+## Decisions (from the open questions, 2026-12-10)
 
-1. **End-to-end tests for a CLI.** Part 1 has no UI, so its end-to-end tests would drive `shipit-factory` against a fake `gh` and a fake `claude` on `PATH` and a real local git repo, using Vitest in `factory/e2e/`. Today `testing.md` says Playwright for factory e2e. **Recommend:** Vitest for CLI e2e in `factory/e2e/`, with Playwright kept for part 3's UI. Update `testing.md` to say so.
-2. **`/shipkit` and the factory on the same label.** This repo's ready label (`factory:ready`) is also what `/shipkit` uses to mark slices ready. In a watched repo, the factory would claim a slice before or while `/shipkit` dispatches it locally. **Recommend:** in a watched repo, the factory is the builder. Part 2 has `/shipkit` leave ready slices to the factory, and until then don't run `/shipkit` dispatch in a watched repo.
-3. **Default allowlist.** The list above lets runs use git, gh, node and npm, edit files, and start subagents and skills. As § Approach says, node and npx mean it isn't a hard boundary. **Recommend:** use it as the default, and widen it in `shipit.yml` when a repo needs more (for example `Bash(pnpm:*)`).
+1. **End-to-end tests for a CLI:** Vitest drives `shipit-factory` against a fake `gh` and a fake `claude` on `PATH` and a real local git repo, in `factory/e2e/`. Playwright stays for part 3's UI. `testing.md` says so.
+2. **`/shipkit` and the factory on the same label:** in a watched repo, the factory is the builder. Part 2 has `/shipkit` leave ready slices to it. Until then, don't run `/shipkit` dispatch in a watched repo.
+3. **Default allowlist:** the list in § Approach, widened per repo in `shipit.yml` when needed.
 
 ## Release notes
 
