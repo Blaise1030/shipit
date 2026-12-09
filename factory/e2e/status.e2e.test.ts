@@ -94,4 +94,19 @@ describe("shipit-factory status shows what a running factory is doing", () => {
     expect(crashed.stdout).toBe("");
     expect(crashed.stderr).toMatch(/isn't running/);
   }, 40_000);
+
+  // Ctrl-C (SIGINT) is how a factory in a terminal is usually stopped, and SIGTERM how a shutdown
+  // stops it. A file left behind would name a pid the OS can later give to another process.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    it(`removes its status file when stopped with ${signal}`, async () => {
+      h.setIssues([]);
+      const statusFile = join(h.home, ".shipit", "status.json");
+      const factory = h.start(["start"], { timeoutMs: 30_000 });
+      await until("a poll", () => existsSync(statusFile) && readFileSync(statusFile, "utf8").includes('"lastPollAt":"'));
+      process.kill((JSON.parse(readFileSync(statusFile, "utf8")) as { pid: number }).pid, signal);
+      const out = await factory;
+      expect(out.code).not.toBe(0);
+      expect(existsSync(statusFile)).toBe(false);
+    });
+  }
 });

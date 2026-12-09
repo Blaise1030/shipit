@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // shipit-factory: the CLI (docs/specs/2026-12-10-factory-loop.md).
+import { constants } from "node:os";
 import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.ts";
 import { createGitHub } from "./github.ts";
 import { createFactory, runLoop, startupReport } from "./poll.ts";
@@ -51,6 +52,12 @@ async function start(args: string[]): Promise<number> {
     process.stderr.write(`shipit-factory is already running (pid ${claim.pid}); see shipit-factory status\n`);
     return 1;
   }
+  // Ctrl-C and SIGTERM skip `finally`: release the file first, or it names a pid the OS can reuse.
+  const onSignal = (signal: NodeJS.Signals) => {
+    releaseStatus(claim.holder);
+    process.exit(128 + constants.signals[signal]);
+  };
+  process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
   try {
     const factory = createFactory(loaded.config, {
       github: createGitHub(),
@@ -66,6 +73,7 @@ async function start(args: string[]): Promise<number> {
     await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
     return 0;
   } finally {
+    process.off("SIGINT", onSignal).off("SIGTERM", onSignal);
     releaseStatus(claim.holder);
   }
 }
