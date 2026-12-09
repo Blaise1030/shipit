@@ -48,14 +48,14 @@ repos:
     path: /src/widget
     models:
       build: haiku
-      review: claude-opus-4-1[1m]
+      review: claude-opus-4-1
   - github: acme/gadget
     path: /src/gadget
 `);
     const loaded = loadConfig(file);
     if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
     expect(loaded.config.models).toEqual({ build: "sonnet", review: "opus" });
-    expect(loaded.config.repos.map((r) => r.models)).toEqual([{ build: "haiku", review: "claude-opus-4-1[1m]" }, undefined]);
+    expect(loaded.config.repos.map((r) => r.models)).toEqual([{ build: "haiku", review: "claude-opus-4-1" }, undefined]);
   });
 
   function errorsFor(yaml: string): string[] {
@@ -125,6 +125,23 @@ ${repos}`)).toEqual([
     ]);
     // inReview left at its default; building takes the default ready name.
     expect(errorsFor(`labels:\n  building: factory:ready\n${repos}`)).toEqual(["labels.building: same name as labels.ready"]);
+  });
+
+  it("F1.4d: refuses a model name outside [A-Za-z0-9._-]{1,64}, naming each field's path", () => {
+    expect(errorsFor(`models:
+  build: claude-sonnet-4-5[1m]
+  review: opus --x
+repos:
+  - github: acme/widget
+    path: /src/widget
+    models:
+      build: ${"x".repeat(65)}
+      review: claude-opus-4-1
+`)).toEqual([
+      "models.build: must be 1 to 64 letters, digits, '.', '_' or '-'",
+      "models.review: must be 1 to 64 letters, digits, '.', '_' or '-'",
+      "repos[0].models.build: must be 1 to 64 letters, digits, '.', '_' or '-'",
+    ]);
   });
 
   it("keeps a blank model (null or empty) as valid, so the next level applies", () => {
