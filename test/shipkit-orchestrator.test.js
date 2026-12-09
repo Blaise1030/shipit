@@ -68,6 +68,8 @@ test("F10.2: a spec run with no open decisions writes a draft spec to one draft 
   assert.match(s, /`Status: draft`/);
   assert.match(s, /open one draft PR for the feature, or update it if it exists/i);
   assert.match(s, /body says `Refs #<n>`, never a closing keyword/i);
+  // every run writes to the same PR: a plan run must not put a closing keyword back
+  assert.match(para("The feature's PR."), /every run that writes to it[^\n]*`Refs #<n>`, never a closing keyword/i);
   assert.match(s, /end `AWAITING_APPROVAL: spec <path>; PR <url>`/i);
   // with Answers:, the answers come from the question sub-issues' comments, not from a new round
   assert.match(para("Answers."), /`Answers: #a, #b`[^\n]*read each one's comments as the owner's answer/i);
@@ -97,6 +99,13 @@ test("F10.4: a plan run with the plan approval tracks slices once, marked and la
   assert.match(p, /already has a sub-issue with the same title[^\n]*skip/i);
   assert.ok(p.includes("<!-- shipit-factory:slice -->"), "each slice body carries the factory's marker");
   assert.match(p, /ready label named in the prompt's `Labels:` line/i);
+  // the prompt's label doesn't widen plan.md's rule: blocked slices still don't get it, and a reused item is labelled too
+  assert.match(p, /still only on slices with no open blockers/i);
+  assert.match(p, /a reused slice item gets the same/i);
+  // rule 7: create and link before labelling, so a crash never leaves a ready issue outside #<n>
+  assert.match(p, /create each item without a label, link it to `#<n>`, then label it/i);
+  // F8.1 makes a waiting slice ready only with no factory label and a `Blocked by: #a` line
+  assert.match(p, /waiting slices get no factory label[^\n]*`Blocked by:` lists issue numbers/i);
   // the deployment item must not look like a slice, or the factory would mark it ready
   assert.match(p, /deployment item gets no marker/i);
   assert.match(p, /end `TRACKED: #a, #b, …`/i);

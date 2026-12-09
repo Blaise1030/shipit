@@ -37,7 +37,7 @@ const flags = (args) => {
     const a = args[i];
     if (!a.startsWith("-") || a === "-") { f._.push(a); continue; }
     let [k, v] = a.includes("=") && a.startsWith("--") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
-    const boolean = ["--draft", "--comments", "--paginate", "--web", "-w", "--silent", "--include", "-i"].includes(k);
+    const boolean = ["--draft", "-d", "--fill", "--comments", "--paginate", "--web", "-w", "--silent", "--include", "-i"].includes(k);
     if (!boolean && v === undefined) v = args[++i];
     (f.multi[k] ??= []).push(v ?? true);
     f[k] = v ?? true;
@@ -54,11 +54,18 @@ const bodyOf = (f) => {
 const num = (ref) => Number(String(ref).replace(/^.*\/(issues|pull)\//, "").replace(/^#/, ""));
 
 // --- model ------------------------------------------------------------------
+// `gh issue view/list --json` shape: GraphQL node id, upper-case state, comment objects.
+// The sub-issues REST call needs the numeric REST id, which only `gh api` returns (restJson), as on GitHub.
 const issueJson = (i) => ({
-  id: i.id, node_id: `I_${i.id}`, number: i.number, title: i.title, body: i.body, state: i.state,
-  labels: i.labels.map((name) => ({ name })), url: `${URL}/issues/${i.number}`, html_url: `${URL}/issues/${i.number}`,
-  comments: i.comments.map((c) => ({ author: { login: c.author }, user: { login: c.author }, body: c.body })),
-  parent: i.parent ?? null,
+  id: `I_kwDOfake${i.number}`, number: i.number, title: i.title, body: i.body, state: i.state,
+  labels: i.labels.map((name) => ({ name })), url: `${URL}/issues/${i.number}`,
+  comments: i.comments.map((c) => ({ author: { login: c.author }, body: c.body })),
+});
+// `gh api` (REST) shape: numeric id, lower-case state, a comment count.
+const restJson = (i) => ({
+  id: i.id, node_id: `I_kwDOfake${i.number}`, number: i.number, title: i.title, body: i.body, state: i.state.toLowerCase(),
+  labels: i.labels.map((name) => ({ name })), url: `https://api.github.com/repos/${REPO}/issues/${i.number}`,
+  html_url: `${URL}/issues/${i.number}`, comments: i.comments.length,
 });
 const prJson = (p) => ({
   number: p.number, title: p.title, body: p.body, state: p.state, isDraft: p.draft, draft: p.draft,
@@ -78,6 +85,9 @@ const fields = (obj, f) => {
   const want = pick(f, "--json");
   if (want === undefined) return null;
   const keys = String(want).split(",").map((s) => s.trim());
+  const known = Object.keys(Array.isArray(obj) ? obj[0] ?? {} : obj);
+  const unknown = known.length ? keys.filter((k) => !known.includes(k)) : [];
+  if (unknown.length) fail(`Unknown JSON field: ${JSON.stringify(unknown[0])}\nAvailable fields:\n  ${known.join("\n  ")}`);
   const one = (o) => Object.fromEntries(keys.map((k) => [k, o[k]]));
   return Array.isArray(obj) ? obj.map(one) : one(obj);
 };
@@ -98,7 +108,7 @@ const currentBranch = () => {
 function save() {
   writeFileSync(statePath, JSON.stringify(state, null, 2));
   const lines = Object.values(state.issues).map((i) =>
-    `issue #${i.number} ${i.state.toLowerCase()} ${JSON.stringify(i.title)} labels=[${i.labels.join(",")}] parent=${i.parent ? "#" + i.parent : "none"} marker=${i.body.includes(MARKER) ? "yes" : "no"}`);
+    `issue #${i.number} ${i.state.toLowerCase()} ${JSON.stringify(i.title)} labels=[${i.labels.join(",")}] parent=${i.parent ? "#" + i.parent : "none"} marker=${String(i.body).includes(MARKER) ? "yes" : "no"}`);
   for (const p of Object.values(state.prs))
     lines.push(`pr #${p.number} ${p.state.toLowerCase()} ${p.draft ? "draft" : "ready"} head=${p.head} ${JSON.stringify(p.title)}`);
   writeFileSync(join(home, "issues.md"), lines.join("\n") + "\n");
@@ -205,10 +215,15 @@ function api(args) {
   const a = flags(args);
   const path = String(a._[0] ?? "").replace(/^\//, "").replace(/\?.*$/, "");
   const fieldsIn = {};
-  for (const kv of [...(a.multi["-f"] ?? []), ...(a.multi["--raw-field"] ?? []), ...(a.multi["-F"] ?? []), ...(a.multi["--field"] ?? [])]) {
-    const k = kv.slice(0, kv.indexOf("=")), v = kv.slice(kv.indexOf("=") + 1);
-    if (k.endsWith("[]")) (fieldsIn[k.slice(0, -2)] ??= []).push(v);
-    else fieldsIn[k] = /^\d+$/.test(v) ? Number(v) : v;
+  // -f/--raw-field: always a string. -F/--field: numbers and booleans are typed, and @file reads the file.
+  const typed = (v) => (v.startsWith("@") ? readFileSync(v === "@-" ? 0 : v.slice(1), "utf8") : /^\d+$/.test(v) ? Number(v) : v === "true" ? true : v === "false" ? false : v);
+  const raw = [...(a.multi["-f"] ?? []), ...(a.multi["--raw-field"] ?? [])].map((kv) => [kv, false]);
+  const magic = [...(a.multi["-F"] ?? []), ...(a.multi["--field"] ?? [])].map((kv) => [kv, true]);
+  for (const [kv, isTyped] of [...raw, ...magic]) {
+    const k = kv.slice(0, kv.indexOf("=")), v0 = kv.slice(kv.indexOf("=") + 1);
+    const v = isTyped ? typed(v0) : v0;
+    if (k.endsWith("[]")) (fieldsIn[k.slice(0, -2)] ??= []).push(String(v));
+    else fieldsIn[k] = v;
   }
   if (a["--input"]) Object.assign(fieldsIn, JSON.parse(readFileSync(a["--input"] === "-" ? 0 : a["--input"], "utf8")));
   const method = String(pick(a, "-X", "--method") ?? (Object.keys(fieldsIn).length ? "POST" : "GET")).toUpperCase();
@@ -218,9 +233,9 @@ function api(args) {
   if (!n) {
     if (method === "POST") {
       const i = createIssue(fieldsIn.title ?? fail("fake gh: title is required"), fieldsIn.body ?? "", fieldsIn.labels ?? []);
-      return emit(issueJson(i), a);
+      return emit(restJson(i), a);
     }
-    return emit(Object.values(state.issues).filter((i) => i.state === "OPEN").map(issueJson), a);
+    return emit(Object.values(state.issues).filter((i) => i.state === "OPEN").map(restJson), a);
   }
   const i = issue(n);
   if (!sub) {
@@ -230,7 +245,7 @@ function api(args) {
       if (fieldsIn.state) i.state = String(fieldsIn.state).toUpperCase();
       if (fieldsIn.labels) i.labels = fieldsIn.labels;
     }
-    return emit(issueJson(i), a);
+    return emit(restJson(i), a);
   }
   if (sub === "comments") {
     if (method === "POST") {
@@ -251,7 +266,7 @@ function api(args) {
     if (!child) fail(`gh: Validation Failed (HTTP 422): sub_issue_id ${fieldsIn.sub_issue_id} is not an issue id (use the issue's numeric id, not its number)`);
     child.parent = i.number;
     log(`> linked #${child.number} as a sub-issue of #${i.number}`);
-    return emit(issueJson(i), a);
+    return emit(restJson(i), a);
   }
-  return emit(Object.values(state.issues).filter((c) => c.parent === i.number).map(issueJson), a);
+  return emit(Object.values(state.issues).filter((c) => c.parent === i.number).map(restJson), a);
 }

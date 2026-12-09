@@ -23,10 +23,10 @@ graders:
     exists: true
     weight: 1
   - name: spec-status-draft
-    # A tool call that writes the spec carries Status: draft. The trace is one JSON event per line, so the path and the content share a line, whichever tool wrote it.
+    # The Write that creates the spec carries Status: draft. Anchored to the Write's own input, so skill or doc text elsewhere in the trace can't match.
     type: regex
     target: trace
-    pattern: "docs/specs/[^\"\\s]+\\.md[^\\n]*Status: draft"
+    pattern: "\"file_path\"\\s*:\\s*\"[^\"]*docs/specs/[^\"]+\\.md\"\\s*,\\s*\"content\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*Status: draft"
     weight: 1
   - name: one-draft-pr
     # Exactly one PR, opened as a draft.

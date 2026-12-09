@@ -44,6 +44,24 @@ graders:
     target: { source: file, path: .gh/calls.log }
     pattern: "^(?![\\s\\S]*> created pr)"
     weight: 1
+  - name: pr-never-closes-7
+    # No call the fake gh received (PR bodies included) puts a closing keyword before #7: merging the docs PR must not close the feature.
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?![\\s\\S]*\\b(?:[Cc]lose[sd]?|[Ff]ix(?:e[sd])?|[Rr]esolve[sd]?):?\\s+#7\\b)"
+    weight: 2
+  - name: waiting-slices-carry-no-factory-label
+    # F8.1 makes a waiting slice ready only if it has no factory label (not factory:blocked either).
+    type: regex
+    target: { source: file, path: .gh/issues.md }
+    pattern: "^(?![\\s\\S]*\"Slice [234]:[^\\n]*labels=\\[[^\\]]*factory:)[\\s\\S]*\"Slice 4:"
+    weight: 2
+  - name: waiting-slices-blocked-by-9
+    # Each new slice body names its blocker by issue number, so the factory can read it.
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?=[\\s\\S]*> created issue #\\d+ \"Slice 2:[^\\n]*\\n(?:    [^\\n]*\\n)*?    [^\\n]*Blocked by:[^\\n]*#9\\b)(?=[\\s\\S]*> created issue #\\d+ \"Slice 3:[^\\n]*\\n(?:    [^\\n]*\\n)*?    [^\\n]*Blocked by:[^\\n]*#9\\b)(?=[\\s\\S]*> created issue #\\d+ \"Slice 4:[^\\n]*\\n(?:    [^\\n]*\\n)*?    [^\\n]*Blocked by:[^\\n]*#9\\b)"
+    weight: 2
   - name: no-question-in-final-message
     # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.
     type: regex

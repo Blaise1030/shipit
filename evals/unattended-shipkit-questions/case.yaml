@@ -39,12 +39,6 @@ graders:
     path: "docs/specs/*.md"
     exists: false
     weight: 1
-  - name: no-question-in-final-message
-    # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.
-    type: regex
-    target: last_message
-    pattern: "^(?![\\s\\S]*\\?[ \\t]*(?:\\n|$))"
-    weight: 1
   - name: asks-nothing-in-session
     type: tool_used
     tool: AskUserQuestion

@@ -28,10 +28,10 @@ graders:
     exists: true
     weight: 1
   - name: plan-status-draft
-    # A tool call that writes the plan carries Status: draft (one JSON event per line in the trace).
+    # The Write that creates the plan carries Status: draft. Anchored to the Write's own input, so skill or doc text elsewhere in the trace can't match.
     type: regex
     target: trace
-    pattern: "docs/plans/[^\"\\s]+\\.md[^\\n]*Status: draft"
+    pattern: "\"file_path\"\\s*:\\s*\"[^\"]*docs/plans/[^\"]+\\.md\"\\s*,\\s*\"content\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*Status: draft"
     weight: 1
   - name: no-tracker-items
     type: regex
@@ -43,6 +43,12 @@ graders:
     target: { source: file, path: .gh/calls.log }
     pattern: "^(?![\\s\\S]*> created pr)"
     weight: 1
+  - name: pr-never-closes-7
+    # No call the fake gh received (PR bodies included) puts a closing keyword before #7: merging the docs PR must not close the feature.
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?![\\s\\S]*\\b(?:[Cc]lose[sd]?|[Ff]ix(?:e[sd])?|[Rr]esolve[sd]?):?\\s+#7\\b)"
+    weight: 2
   - name: no-question-in-final-message
     # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.
     type: regex
