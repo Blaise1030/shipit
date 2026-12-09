@@ -176,6 +176,27 @@ describe("poll", () => {
     ]);
   });
 
+  it("F1.4c: blocks with the reason, and never runs, an issue whose Models line has an invalid build model", async () => {
+    const gh = memoryGitHub([
+      { ...issue(7, [LABELS.ready]), body: "Models: build opus;id · review opus" },
+      issue(8, [LABELS.ready]),
+    ]);
+    const comments: string[] = [];
+    gh.github.comment = async (_repo, _n, body) => { comments.push(body); };
+    const { d, requests, worktrees } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    const factory = createFactory(config({ concurrency: 2 }), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([8]);
+    expect(worktrees.map((w) => w[1])).toEqual(["/wt/acme-widget/issue-8"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.blocked]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain("invalid build model in Models line");
+    expect(warnings.join("\n")).toMatch(/acme\/widget#7.*invalid build model in Models line.*marked q:blocked/);
+  });
+
   it("blocks with a comment, and doesn't run or retry, an issue whose worktree path isn't a worktree of the repo", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.ready])]);
     const comments: string[] = [];

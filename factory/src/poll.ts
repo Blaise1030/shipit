@@ -25,7 +25,8 @@ export interface PollDeps {
   warn(line: string): void;
 }
 
-interface Claim { repo: string; clone: string; issue: number; models: Models }
+/** `invalid`: why the issue's models can't be used (F1.4c); it's blocked instead of run. */
+interface Claim { repo: string; clone: string; issue: number; models: Models; invalid?: string }
 interface ActiveRun extends Claim { run: Run }
 
 export interface Factory extends PollDeps {
@@ -86,6 +87,11 @@ async function finish(f: Factory): Promise<void> {
 async function run(f: Factory): Promise<void> {
   const tips = new Map<string, string>();
   for (const c of [...f.claimed]) {
+    // An invalid model name never reaches a prompt; the owner fixes the issue and readies it again.
+    if (c.invalid !== undefined) {
+      if (await blockUnstartable(f, c, c.invalid, "Fix the Models line")) f.claimed.splice(f.claimed.indexOf(c), 1);
+      continue;
+    }
     try {
       let tip = tips.get(c.clone);
       if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
@@ -97,7 +103,7 @@ async function run(f: Factory): Promise<void> {
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);
     } catch (err) {
       // A path holding something else won't fix itself: block the issue instead of retrying.
-      if (err instanceof NotAWorktreeError && await blockUnstartable(f, c, err.message)) {
+      if (err instanceof NotAWorktreeError && await blockUnstartable(f, c, err.message, "Move it out of the way")) {
         f.claimed.splice(f.claimed.indexOf(c), 1);
         continue;
       }

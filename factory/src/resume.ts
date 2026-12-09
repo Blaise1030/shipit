@@ -26,7 +26,7 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
     if (!left.delete(key(w))) continue;
-    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models });
+    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models, invalid: w.invalid });
     f.log(`${key(w)} resuming: building with no run`);
   }
 }
