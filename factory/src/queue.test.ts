@@ -253,19 +253,33 @@ describe("queue: only collaborators ready an issue", () => {
     expect(gh.comments).toEqual([]);
   });
 
-  it("F9.1: claims nothing when it can't read who added ready, and claims it once it can", async () => {
-    for (const read of ["labelActor", "permission"] as const) {
-      const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
-      const working = gh.github[read];
-      gh.github[read] = async () => { throw new Error("gh: HTTP 502"); };
+  it("F9.1/F9.3: an issue whose check can't be read isn't claimed, and doesn't stop the others; it's claimed once it can be read", async () => {
+    for (const read of ["labelActor", "permission", "hasCommentWithMarker"] as const) {
+      // #1 is oldest and readied by mallory (so a failed comment read matters too); #2 is the owner's.
+      const gh = memoryGitHub(
+        [issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/alpha", 2, "2026-12-02T00:00:00Z")],
+        { "acme/alpha#1": "mallory" },
+      );
+      const working = gh.github[read] as (...args: unknown[]) => Promise<unknown>;
+      (gh.github as unknown as Record<string, unknown>)[read] = async (...args: unknown[]) => {
+        // labelActor and hasCommentWithMarker get the issue second; permission gets #1's user.
+        if (args[1] === 1 || args[1] === "mallory") throw new Error("gh: HTTP 502");
+        return working(...args);
+      };
       const q = deps(gh.github);
-      const factory = createFactory(config(1), q.d);
-      await expect(poll(factory), read).rejects.toThrow("HTTP 502");
-      expect(gh.edits, read).toEqual([]);
-      expect(gh.comments, read).toEqual([]);
-      (gh.github as unknown as Record<string, unknown>)[read] = working;
+      const warnings: string[] = [];
+      q.d.warn = (line) => { warnings.push(line); };
+      const factory = createFactory(config(2), q.d);
       await poll(factory);
-      expect(q.started, read).toEqual(["acme/alpha#1"]);
+      expect(q.started, read).toEqual(["acme/alpha#2"]);
+      expect(gh.edits, read).toEqual(["acme/alpha#2"]);
+      expect(gh.comments, read).toEqual([]);
+      expect(warnings, read).toEqual([expect.stringMatching(/^acme\/alpha#1 .*HTTP 502/)]);
+      // Readable again, and readied by the owner this time: claimed.
+      (gh.github as unknown as Record<string, unknown>)[read] = working;
+      gh.github.labelActor = async () => "owner";
+      await poll(factory);
+      expect(q.started, read).toEqual(["acme/alpha#2", "acme/alpha#1"]);
     }
   });
 
