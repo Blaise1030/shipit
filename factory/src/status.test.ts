@@ -1,0 +1,318 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, poll, type PollDeps } from "./poll.ts";
+import type { RunResult } from "./runner.ts";
+import { attachStatus, claimStatus, releaseStatus, renderStatus, statusCommand, type StatusFile } from "./status.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const HEALTHY_FILES: Record<string, string> = {
+  "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+  "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+};
+
+type Fixture = Issue & { repo: string; labels: string[] };
+const issue = (repo: string, number: number, title: string, createdAt: string, labels: string[]): Fixture =>
+  ({ repo, number, title, body: "", createdAt, labels });
+
+function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
+  return {
+    pollIntervalSeconds: 45, concurrency: 1, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs",
+    models: {}, labels: LABELS, allowedTools: ["Read"],
+    repos: [{ github: "acme/alpha", path: "/src/alpha" }, { github: "acme/beta", path: "/src/beta" }],
+    ...over,
+  };
+}
+
+/** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. */
+function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
+  return {
+    async issuesWithLabel(repo, label) {
+      if (failing.includes(`${repo} ${label}`)) throw new Error(`gh: can't reach ${repo}`);
+      return issues.filter((i) => i.repo === repo && i.labels.includes(label));
+    },
+    async setLabels(repo, number, add, remove) {
+      const i = issues.find((x) => x.repo === repo && x.number === number)!;
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
+    },
+    linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
+    missingLabels: async () => [], createLabels: async () => {},
+  };
+}
+
+function deps(github: GitHub): PollDeps {
+  return {
+    github,
+    fetchDefaultTip: async () => "abc123",
+    readAtCommit: async (_c, _commit, path) => HEALTHY_FILES[path] ?? null,
+    ensureWorktree: async () => "created",
+    startRun: (req) => ({ result: new Promise<RunResult>(() => {}), logFile: `/logs/issue-${req.issue}.jsonl`, stop() {} }),
+    log: () => {},
+    warn: () => {},
+  };
+}
+
+let dir: string;
+let path: string;
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), "shipit-status-")));
+  path = join(dir, ".shipit", "status.json");
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const read = () => JSON.parse(readFileSync(path, "utf8")) as StatusFile;
+const alive = (live: number[]) => (pid: number) => live.includes(pid);
+
+describe("F6.1: each poll writes what the factory is doing, and status prints it", () => {
+  it("lists per repo its state and its running, queued (oldest first), blocked and in-review issues", async () => {
+    const github = memoryGitHub([
+      issue("acme/beta", 9, "Oldest ready", "2026-12-01T00:00:00Z", [LABELS.ready]),
+      issue("acme/alpha", 5, "Later ready", "2026-12-04T00:00:00Z", [LABELS.ready]),
+      issue("acme/alpha", 3, "Earlier ready", "2026-12-03T00:00:00Z", [LABELS.ready]),
+      issue("acme/beta", 8, "Newest ready", "2026-12-05T00:00:00Z", [LABELS.ready]),
+      issue("acme/alpha", 6, "Needs an answer", "2026-12-01T00:00:00Z", [LABELS.blocked]),
+      issue("acme/beta", 7, "Has a PR", "2026-12-01T00:00:00Z", [LABELS.inReview]),
+    ]);
+    const f = createFactory(config(), deps(github));
+    const claim = claimStatus(path, { pid: 4242, now: new Date("2026-12-10T10:00:00Z"), alive: alive([]) });
+    expect(claim.ok).toBe(true);
+    if (!claim.ok) return;
+    attachStatus(f, claim.holder);
+
+    await poll(f);
+
+    const s = read();
+    expect(s.pid).toBe(4242);
+    expect(s.startedAt).toBe("2026-12-10T10:00:00.000Z");
+    expect(Date.parse(s.lastPollAt!)).not.toBeNaN();
+    expect(s.repos.map((r) => [r.github, r.state])).toEqual([["acme/alpha", "watching"], ["acme/beta", "watching"]]);
+    const [alpha, beta] = s.repos;
+    // The one slot went to the oldest ready issue across repos: beta#9.
+    expect(beta!.running.map((r) => [r.number, r.title, r.logFile])).toEqual([[9, "Oldest ready", "/logs/issue-9.jsonl"]]);
+    expect(Date.parse(beta!.running[0]!.startedAt!)).not.toBeNaN();
+    expect(alpha!.running).toEqual([]);
+    expect(alpha!.queued).toEqual([{ number: 3, title: "Earlier ready" }, { number: 5, title: "Later ready" }]);
+    expect(beta!.queued).toEqual([{ number: 8, title: "Newest ready" }]);
+    expect(alpha!.blocked).toEqual([{ number: 6, title: "Needs an answer" }]);
+    expect(beta!.blocked).toEqual([]);
+    expect(beta!.inReview).toEqual([{ number: 7, title: "Has a PR" }]);
+    expect(alpha!.inReview).toEqual([]);
+  });
+
+  it("keeps a run's start time across polls, so its elapsed time grows", async () => {
+    const github = memoryGitHub([issue("acme/alpha", 1, "Long run", "2026-12-01T00:00:00Z", [LABELS.ready])]);
+    const f = createFactory(config(), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await poll(f);
+    const first = read().repos[0]!.running[0]!.startedAt;
+    await new Promise((r) => setTimeout(r, 15));
+    await poll(f);
+    expect(read().repos[0]!.running[0]!.startedAt).toBe(first);
+    expect(read().lastPollAt).not.toBe(first);
+  });
+
+  it("shows an issue labelled both blocked and ready only as queued: it is waiting to be retried", async () => {
+    const github = memoryGitHub([
+      issue("acme/alpha", 1, "Running", "2026-12-01T00:00:00Z", [LABELS.ready]),
+      issue("acme/alpha", 2, "Retry me", "2026-12-02T00:00:00Z", [LABELS.blocked, LABELS.ready]),
+    ]);
+    const f = createFactory(config({ repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await poll(f);
+    const [alpha] = read().repos;
+    expect(alpha!.queued).toEqual([{ number: 2, title: "Retry me" }]);
+    expect(alpha!.blocked).toEqual([]);
+  });
+
+  it("still lists the other repos when one repo's issues can't be listed, and says why for that one", async () => {
+    const github = memoryGitHub([issue("acme/alpha", 4, "Fine", "2026-12-01T00:00:00Z", [LABELS.inReview])], [`acme/beta ${LABELS.blocked}`]);
+    const f = createFactory(config(), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await poll(f);
+    const [alpha, beta] = read().repos;
+    expect(alpha!.inReview).toEqual([{ number: 4, title: "Fine" }]);
+    expect(beta!.error).toMatch(/can't reach acme\/beta/);
+  });
+
+  it("prints each repo's state and its issues under Running (elapsed, log), Queued, Blocked and In review", () => {
+    const file: StatusFile = {
+      pid: 77, startedAt: "2026-12-10T09:00:00.000Z", lastPollAt: "2026-12-10T09:59:50.000Z",
+      repos: [
+        {
+          github: "acme/alpha", state: "watching",
+          running: [
+            { number: 1, title: "Build it", startedAt: "2026-12-10T08:58:30.000Z", logFile: "/logs/acme-alpha/issue-1.jsonl" },
+            { number: 2, title: "Left building", startedAt: null, logFile: null },
+          ],
+          queued: [{ number: 3, title: "First up" }, { number: 4, title: "Second" }],
+          blocked: [{ number: 5, title: "Stuck" }],
+          inReview: [],
+        },
+        { github: "acme/beta", state: "can't check: fetch failed", running: [], queued: [], blocked: [], inReview: [], error: "gh: down" },
+      ],
+    };
+    expect(renderStatus(file, new Date("2026-12-10T10:00:00.000Z"))).toBe(
+      [
+        "shipit-factory running (pid 77) since 2026-12-10T09:00:00.000Z; last poll 10s ago",
+        "",
+        "acme/alpha  watching",
+        "  Running:",
+        "    #1 Build it (1h 1m 30s), log /logs/acme-alpha/issue-1.jsonl",
+        "    #2 Left building (not started)",
+        "  Queued:",
+        "    #3 First up",
+        "    #4 Second",
+        "  Blocked:",
+        "    #5 Stuck",
+        "  In review: none",
+        "",
+        "acme/beta  can't check: fetch failed",
+        "  can't list issues: gh: down",
+        "  Running: none",
+        "  Queued: none",
+        "  Blocked: none",
+        "  In review: none",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says no poll has run yet before the first poll", () => {
+    const file: StatusFile = { pid: 77, startedAt: "2026-12-10T09:59:58.000Z", lastPollAt: null, repos: [] };
+    expect(renderStatus(file, new Date("2026-12-10T10:00:00.000Z"))).toBe(
+      "shipit-factory running (pid 77) since 2026-12-10T09:59:58.000Z; no poll yet\n",
+    );
+  });
+});
+
+describe("F6.2: status when no factory is running", () => {
+  it("says it isn't running and exits non-zero when there is no status file", () => {
+    const out = statusCommand(path, new Date(), alive([]));
+    expect(out.code).not.toBe(0);
+    expect(out.stdout).toBe("");
+    expect(out.stderr).toMatch(/isn't running/);
+  });
+
+  it("says it isn't running and exits non-zero when the file's pid is dead", () => {
+    const claim = claimStatus(path, { pid: 31337, now: new Date(), alive: alive([]) });
+    expect(claim.ok).toBe(true);
+    const out = statusCommand(path, new Date(), alive([]));
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toMatch(/isn't running/);
+  });
+
+  it("prints the status and exits 0 when the file's pid is alive", () => {
+    claimStatus(path, { pid: 31337, now: new Date("2026-12-10T09:00:00Z"), alive: alive([]) });
+    const out = statusCommand(path, new Date("2026-12-10T10:00:00Z"), alive([31337]));
+    expect(out).toEqual({ code: 0, stdout: "shipit-factory running (pid 31337) since 2026-12-10T09:00:00.000Z; no poll yet\n", stderr: "" });
+  });
+
+  it("says it isn't running when the status file isn't readable JSON", () => {
+    claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    writeFileSync(path, "{ not json");
+    const out = statusCommand(path, new Date(), () => true);
+    expect(out.code).not.toBe(0);
+    expect(out.stderr).toMatch(/isn't running/);
+  });
+});
+
+describe("F6.3: one factory at a time", () => {
+  it("refuses a second claim while the holder's pid is alive, and leaves its file alone", () => {
+    expect(claimStatus(path, { pid: 100, now: new Date(), alive: alive([]) }).ok).toBe(true);
+    const before = readFileSync(path, "utf8");
+    const second = claimStatus(path, { pid: 200, now: new Date(), alive: alive([100]) });
+    expect(second).toEqual({ ok: false, pid: 100 });
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("takes over a status file whose pid is dead", () => {
+    claimStatus(path, { pid: 100, now: new Date(), alive: alive([]) });
+    const second = claimStatus(path, { pid: 200, now: new Date(), alive: alive([]) });
+    expect(second.ok).toBe(true);
+    expect(read().pid).toBe(200);
+  });
+
+  it("takes over a status file that isn't readable JSON", () => {
+    claimStatus(path, { pid: 100, now: new Date(), alive: alive([]) });
+    writeFileSync(path, "");
+    expect(claimStatus(path, { pid: 200, now: new Date(), alive: () => true }).ok).toBe(true);
+    expect(read().pid).toBe(200);
+  });
+
+  it("removes the file on release only while it is still the holder's", () => {
+    const first = claimStatus(path, { pid: 100, now: new Date(), alive: alive([]) });
+    if (!first.ok) throw new Error("claim failed");
+    claimStatus(path, { pid: 200, now: new Date(), alive: alive([]) }); // 100 died; 200 took over
+    releaseStatus(first.holder);
+    expect(read().pid).toBe(200);
+    const second = claimStatus(path, { pid: 300, now: new Date(), alive: alive([200]) });
+    expect(second.ok).toBe(false);
+  });
+
+  it("removes the holder's own file on release", () => {
+    const claim = claimStatus(path, { pid: 100, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    releaseStatus(claim.holder);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  // Real processes, real pids: several starts racing for the same file.
+  const STATUS_TS = fileURLToPath(new URL("./status.ts", import.meta.url));
+  const CONTENDER = `
+    import { existsSync } from "node:fs";
+    const { claimStatus, isAlive } = await import(${JSON.stringify(STATUS_TS)});
+    const [path, go] = process.argv.slice(1);
+    while (!existsSync(go)) await new Promise((r) => setTimeout(r, 2));
+    // A slow liveness check holds the gap between reading the file and acting on it open,
+    // so the contenders really overlap there.
+    const slowAlive = (pid) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); return isAlive(pid); };
+    const claim = claimStatus(path, { alive: slowAlive });
+    process.stdout.write(claim.ok ? "won" : "lost");
+    // Stay alive, so a later contender sees a live holder rather than a dead one.
+    await new Promise((r) => setTimeout(r, 1500));
+  `;
+  async function race(n: number): Promise<string[]> {
+    const go = join(dir, "go");
+    const runs = Array.from({ length: n }, () => new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", CONTENDER, path, go], { stdio: ["ignore", "pipe", "inherit"] });
+      let out = "";
+      child.stdout.setEncoding("utf8").on("data", (c: string) => { out += c; });
+      child.on("error", reject);
+      child.on("close", () => resolve(out));
+    }));
+    await new Promise((r) => setTimeout(r, 400)); // let every contender reach the barrier
+    writeFileSync(go, "");
+    return Promise.all(runs);
+  }
+  /** A pid that was alive and has now exited. */
+  async function deadPid(): Promise<number> {
+    const child = spawn(process.execPath, ["-e", ""]);
+    await new Promise((r) => child.on("close", r));
+    return child.pid!;
+  }
+
+  it("lets exactly one of several racing starts claim a fresh status file", async () => {
+    const results = await race(6);
+    expect(results.filter((r) => r === "won")).toHaveLength(1);
+    expect(results.filter((r) => r === "lost")).toHaveLength(5);
+  }, 15_000);
+
+  it("lets exactly one of several racing starts take over a stale status file", async () => {
+    const pid = await deadPid();
+    claimStatus(path, { pid, now: new Date(), alive: alive([]) });
+    const results = await race(6);
+    expect(results.filter((r) => r === "won")).toHaveLength(1);
+    expect(results.filter((r) => r === "lost")).toHaveLength(5);
+  }, 15_000);
+});
