@@ -42,11 +42,12 @@ const issue = (number: number, labels: string[]) => ({ number, title: `#${number
 /** Deps with no git or claude: runs end when `finishRun` is called. */
 function deps(github: GitHub) {
   const requests: RunRequest[] = [];
+  const worktrees: string[][] = [];
   let finishRun: (r: RunResult) => void = () => {};
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
-    ensureWorktree: async () => "created",
+    ensureWorktree: async (clone, path, commit) => { worktrees.push([clone, path, commit]); return "created"; },
     startRun: (req) => {
       requests.push(req);
       return { result: new Promise<RunResult>((resolve) => { finishRun = resolve; }), logFile: "/logs/x.jsonl", stop() {} };
@@ -54,15 +55,17 @@ function deps(github: GitHub) {
     log: () => {},
     warn: (line) => { throw new Error(line); },
   };
-  return { d, requests, finish: (r: RunResult) => finishRun(r) };
+  return { d, requests, worktrees, finish: (r: RunResult) => finishRun(r) };
 }
 
 describe("poll", () => {
   it("claims a ready issue when a slot is free: adds building, removes ready and blocked", async () => {
     const gh = memoryGitHub([issue(7, ["bug", LABELS.ready, LABELS.blocked])]);
-    const { d, requests } = deps(gh.github);
+    const { d, requests, worktrees } = deps(gh.github);
     await poll(createFactory(config(), d));
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
+    // The worktree comes from the configured clone, at the tip fetched in this poll.
+    expect(worktrees).toEqual([["/src/widget", "/wt/acme-widget/issue-7", "abc123"]]);
     expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", models: {} }]);
   });
 

@@ -35,6 +35,15 @@ repos:
     );
     h.setIssues([{ repo: "acme/widget", number: 7, title: "Add a widget", labels: ["factory:ready"] }]);
     h.setClaude({ result: `Built it.\nDONE: PR ${PR_URL}; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only` });
+    // origin moves ahead of the local clone: the worktree must start from what the poll fetches.
+    const other = join(h.root, "other");
+    h.exec("git", ["clone", "-q", h.origin, other]);
+    writeFileSync(join(other, "new.md"), "new\n");
+    h.exec("git", ["-C", other, "add", "new.md"]);
+    h.exec("git", ["-C", other, "-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", "commit", "-q", "-m", "ahead"]);
+    expect(h.exec("git", ["-C", other, "push", "-q", "origin", "main"]).code).toBe(0);
+    const originTip = h.exec("git", ["--git-dir", h.origin, "rev-parse", "main"]).stdout.trim();
+    expect(originTip).not.toBe(h.exec("git", ["rev-parse", "HEAD"]).stdout.trim());
 
     const out = h.run(["start", "--max-polls", "1"]);
     expect(out.stderr).toBe("");
@@ -48,10 +57,9 @@ repos:
     ]);
     expect(h.issues()[0]!.labels).toEqual(["factory:in-review"]);
 
-    // The worktree is detached at origin's main.
+    // The worktree is detached at origin's main as fetched by the poll.
     const worktree = join(h.home, ".shipit", "worktrees", "acme-widget", "issue-7");
     expect(existsSync(worktree)).toBe(true);
-    const originTip = h.exec("git", ["--git-dir", h.origin, "rev-parse", "main"]).stdout.trim();
     expect(h.exec("git", ["-C", worktree, "rev-parse", "HEAD"]).stdout.trim()).toBe(originTip);
 
     // claude ran once, in the worktree, with /buildkit #7, the orchestrator line and the allowlist.

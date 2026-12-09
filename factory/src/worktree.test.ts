@@ -9,7 +9,7 @@ function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_DIR: undefined, GIT_WORK_TREE: undefined },
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
   }).trim();
 }
 
@@ -49,12 +49,15 @@ describe("worktrees", () => {
     expect(git(path, ["rev-parse", "HEAD"])).toBe(tip);
     expect(() => git(path, ["symbolic-ref", "-q", "HEAD"])).toThrow(); // detached
 
-    // Work in the worktree survives a later run, even after origin moves again.
+    // Work in the worktree, committed or not, survives a later run, even after origin moves again.
     const local = commit(path, "work-in-progress");
+    writeFileSync(join(path, "a"), "edited");
+    writeFileSync(join(path, "untracked"), "new");
     commit(other, "c");
     git(other, ["push", "-q", "origin", "trunk"]);
     expect(await ensureWorktree(clone, path, await fetchDefaultTip(clone))).toBe("reused");
     expect(git(path, ["rev-parse", "HEAD"])).toBe(local);
     expect(existsSync(join(path, "work-in-progress"))).toBe(true);
+    expect(git(path, ["status", "--porcelain"]).split("\n").map((l) => l.trim()).sort()).toEqual(["?? untracked", "M a"]);
   });
 });

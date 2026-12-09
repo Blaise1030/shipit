@@ -3,7 +3,17 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FactoryConfig } from "./config.ts";
-import { ORCHESTRATOR_LINE, startRun } from "./runner.ts";
+import { startRun, toRunResult } from "./runner.ts";
+
+// A zone far from UTC, so a log name stamped in local time can't pass.
+process.env.TZ = "Asia/Kolkata";
+
+// Spec § Approach, "Orchestrator line", copied literally.
+const SPEC_ORCHESTRATOR_LINE =
+  "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
+  "You are in an isolated worktree for this item. Use buildkit's State table to pick up any branch or PR that already exists; " +
+  "otherwise create the item's branch here under the project's rules. A tool you need being refused is a blocker. " +
+  "End with exactly one Report line.";
 
 const STREAM = [
   { type: "system", subtype: "init" },
@@ -53,13 +63,11 @@ process.stdout.write(${JSON.stringify(STREAM)});
     const call = JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[]; cwd: string };
     expect(call.cwd).toBe(worktree);
     expect(call.argv).toEqual([
-      "-p", `/buildkit #7\n\n${ORCHESTRATOR_LINE}`,
+      "-p", `/buildkit #7\n\n${SPEC_ORCHESTRATOR_LINE}`,
       "--output-format", "stream-json", "--verbose",
       "--allowedTools", "Read", "Bash(git:*)",
       "--max-budget-usd", "10",
     ]);
-    expect(ORCHESTRATOR_LINE).toMatch(/^You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human\. You are in an isolated worktree for this item\./);
-    expect(ORCHESTRATOR_LINE).toMatch(/End with exactly one Report line\.$/);
 
     // No budget set: no --max-budget-usd.
     await startRun(request(), config()).result;
@@ -81,5 +89,11 @@ process.stdout.write(${JSON.stringify(STREAM)});
 
   it("reads DONE: PR <url> off the last line of the final result", async () => {
     expect(await startRun(request(), config()).result).toEqual({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    // DONE not on the last line, or only in an assistant message, is not a DONE result.
+    const notLast = line({ type: "result", result: "DONE: PR https://x/pull/1\nthen something else" });
+    expect(toRunResult(notLast, 0).kind).not.toBe("done");
+    const onlyAssistant = line({ type: "assistant", message: { content: [{ type: "text", text: "DONE: PR https://x/pull/1" }] } }) + line({ type: "result", result: "stopped" });
+    expect(toRunResult(onlyAssistant, 0).kind).not.toBe("done");
   });
 });
