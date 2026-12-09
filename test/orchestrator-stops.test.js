@@ -81,7 +81,12 @@ test("F7.4: a /shipkit slice still prints the shipkit size line; other orchestra
 });
 
 test("F4.3: with `Answers: #a`, the criteria confirmed or corrected in #a's comments are the confirmed criteria", () => {
-  const o = orchestrator().block;
+  const block = orchestrator().block;
+  // the rule is its own paragraph in the orchestrator block, so each phrase below belongs to it, not to a later rule
+  const start = block.indexOf("**Answers.**");
+  assert.ok(start >= 0, "missing **Answers.** paragraph in the orchestrator block");
+  const end = block.indexOf("\n\n", start);
+  const o = block.slice(start, end === -1 ? undefined : end);
   // the factory's rerun line, in the form it sends (spec F4.2: `Answers: #a, #b`)
   assert.match(o, /`Answers: #a, #b`/);
   // the answers live in those question sub-issues' comments, and only there
