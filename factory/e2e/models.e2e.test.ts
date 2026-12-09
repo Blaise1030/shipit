@@ -16,7 +16,7 @@ describe("models per issue or per repo", () => {
     writeFileSync(
       join(h.home, ".shipit", "shipit.yml"),
       `pollIntervalSeconds: 60
-concurrency: 2
+concurrency: 3
 ${extra.topLevel ?? ""}
 repos:
   - github: acme/widget
@@ -80,6 +80,7 @@ ${extra.repo ?? ""}
     h.setIssues([
       { repo: "acme/widget", number: 10, title: "Ten", body: "Models: build haiku · review haiku\n", labels: ["factory:ready"] },
       { repo: "acme/widget", number: 11, title: "Eleven", body: "Models: review haiku\n", labels: ["factory:ready"] },
+      { repo: "acme/widget", number: 15, title: "Fifteen", body: "Models: build haiku · review $(id)\n", labels: ["factory:ready"] },
     ]);
     h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
 
@@ -89,6 +90,9 @@ ${extra.repo ?? ""}
     const p = prompts();
     expect(p.get(10)!.split("\n")[0]).toBe("/buildkit #10 --build-model haiku --review-model opus");
     expect(p.get(11)!.split("\n")[0]).toBe("/buildkit #11 --build-model sonnet --review-model opus");
+    // An unusable review half is ignored too: the issue runs, and the name never reaches the prompt.
+    expect(p.get(15)!.split("\n")[0]).toBe("/buildkit #15 --build-model haiku --review-model opus");
+    expect(p.get(15)).not.toContain("$(id)");
   });
 
   it("F1.4c: an issue with an invalid build model is blocked with the reason, and no claude starts for it", () => {
@@ -103,6 +107,7 @@ ${extra.repo ?? ""}
     expect(out.code).toBe(0);
 
     // Only the valid issue ran.
+    expect(h.calls("claude")).toHaveLength(1);
     expect([...prompts().keys()]).toEqual([13]);
     const twelve = h.issues().find((i) => i.number === 12)!;
     expect(twelve.labels).toEqual(["factory:blocked"]);
@@ -120,5 +125,6 @@ ${extra.repo ?? ""}
     expect(out.stderr).toMatch(/^models\.review: /m);
     expect(out.stderr).toMatch(/^repos\[0\]\.models\.build: /m);
     expect(h.calls("claude")).toHaveLength(0);
+    expect(h.issues()[0]!.labels).toEqual(["factory:ready"]);
   });
 });

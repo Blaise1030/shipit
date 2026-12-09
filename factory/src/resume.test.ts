@@ -73,12 +73,16 @@ function deps(github: GitHub) {
 describe("resume after a restart (F3.4)", () => {
   it("F1.4c: blocks, and doesn't run, a leftover building issue whose Models line now has an invalid build model", async () => {
     const gh = memoryGitHub([{ ...issue(4, [LABELS.building]), body: "Models: build `id`" }]);
+    const comments: string[] = [];
+    gh.github.comment = async (_repo, _n, body) => { comments.push(body); };
     const { d, requests, worktrees } = deps(gh.github);
     d.warn = () => {};
     await poll(createFactory(config(2), d));
     expect(requests).toEqual([]);
     expect(worktrees).toEqual([]);
     expect(gh.issues[0]!.labels).toEqual([LABELS.blocked]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain("invalid build model in Models line");
   });
   it("on the first poll, runs each issue left building in its existing worktree, labels unchanged", async () => {
     const gh = memoryGitHub([issue(4, ["bug", LABELS.building])]);

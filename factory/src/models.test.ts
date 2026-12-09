@@ -48,6 +48,11 @@ describe("resolveModels", () => {
     expect(resolveModels("Models: review haiku", undefined, {})).toEqual({ models: {} });
   });
 
+  it("F1.4a: ignores the issue's review half even when it isn't a model name, so it can't block the issue", () => {
+    expect(resolveModels("Models: build haiku · review $(id)", undefined, { review: "opus" })).toEqual({ models: { build: "haiku", review: "opus" } });
+    expect(resolveModels("Models: review opus;rm", { build: "sonnet" }, {})).toEqual({ models: { build: "sonnet" } });
+  });
+
   it("F1.4b: with only a review half on the issue, build comes from shipit.yml exactly as if the line were absent", () => {
     const top = { build: "opus", review: "opus" };
     const repo = { build: "sonnet" };
