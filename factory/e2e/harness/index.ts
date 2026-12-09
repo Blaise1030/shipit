@@ -56,6 +56,10 @@ export interface FakeIssue {
   body?: string;
   createdAt?: string;
   labels: string[];
+  /** Defaults to OPEN; `gh issue list --state open` skips CLOSED ones. */
+  state?: "OPEN" | "CLOSED";
+  /** PRs linked to the issue (closing references), as `gh api graphql` returns them. */
+  prs?: { url: string; state: "OPEN" | "MERGED" | "CLOSED" }[];
   /** Bodies `gh issue comment` posted, in order. */
   comments?: string[];
 }
@@ -84,7 +88,8 @@ const repo = values("-R")[0] ?? values("--repo")[0];
 if (args[0] === "issue" && args[1] === "list") {
   const fields = list("--json");
   const wanted = list("--label");
-  const hits = state.issues.filter((i) => (!repo || i.repo === repo) && wanted.every((l) => i.labels.includes(l)));
+  const wantedState = (values("--state")[0] ?? "open").toUpperCase();
+  const hits = state.issues.filter((i) => (!repo || i.repo === repo) && wanted.every((l) => i.labels.includes(l)) && (wantedState === "ALL" || (i.state ?? "OPEN") === wantedState));
   if (fields.length) {
     const pick = (i) => Object.fromEntries(fields.map((f) => [f, f === "labels" ? i.labels.map((name) => ({ name })) : i[f] ?? ""]));
     process.stdout.write(JSON.stringify(hits.map(pick)) + "\\n");
@@ -102,6 +107,28 @@ if (args[0] === "issue" && args[1] === "list") {
   if (body === undefined) { process.stderr.write("fake gh: issue comment without --body\\n"); process.exit(1); }
   issue.comments = [...(issue.comments ?? []), body];
   fs.writeFileSync(${state}, JSON.stringify(state));
+} else if (args[0] === "issue" && args[1] === "view") {
+  const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
+  if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
+  const fields = list("--json");
+  const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body) => ({ body })) : issue[f] ?? ""]));
+  process.stdout.write(JSON.stringify(out) + "\\n");
+} else if (args[0] === "api" && args[1] === "graphql") {
+  // Only the linked-PR query, answered the way GitHub would: the issue named by owner/name/number,
+  // its closing PRs (closed ones only with includeClosedPrs: true), with just the node fields asked for.
+  const field = (flag, name) => values(flag).find((v) => v.startsWith(name + "="))?.slice(name.length + 1);
+  const query = field("-f", "query") ?? "";
+  const fail = (why) => { process.stderr.write("fake gh: graphql: " + why + "\\n"); process.exit(1); };
+  const refs = /closedByPullRequestsReferences\\(([^)]*)\\)\\s*\\{\\s*nodes\\s*\\{([^}]*)\\}/.exec(query);
+  if (!refs) fail("not the linked-PR query");
+  if (!/\\bfirst:\\s*\\d+/.test(refs[1])) fail("a connection needs first or last");
+  // -f sends a string, which GitHub rejects for $number: Int!.
+  if (field("-F", "number") === undefined) fail("number must be sent with -F");
+  const picked = refs[2].split(/\\s+/).filter(Boolean);
+  const withClosed = /\\bincludeClosedPrs:\\s*true\\b/.test(refs[1]);
+  const issue = state.issues.find((i) => i.repo === field("-F", "owner") + "/" + field("-F", "name") && i.number === Number(field("-F", "number")));
+  const nodes = (issue?.prs ?? []).filter((p) => withClosed || p.state !== "CLOSED").map((p) => Object.fromEntries(picked.map((k) => [k, p[k]])));
+  process.stdout.write(JSON.stringify({ data: { repository: { issue: issue ? { closedByPullRequestsReferences: { nodes } } : null } } }) + "\\n");
 }
 `;
 }

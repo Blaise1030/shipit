@@ -33,10 +33,13 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
       const issue = issues.find((i) => repo === "acme/widget" && i.number === number)!;
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
     },
-    async comment() {},
+    ...noPrs,
   };
   return { github, issues, listCalls };
 }
+
+// No issue here has a linked PR, so cleanup (cleanup.test.ts) leaves every one alone.
+const noPrs = { linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false };
 
 const issue = (number: number, labels: string[]) => ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels });
 
@@ -144,7 +147,7 @@ describe("poll", () => {
     const github: GitHub = {
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
-      async comment() {},
+      ...noPrs,
     };
     const { d, requests } = deps(github);
     const cfg = config({
@@ -177,7 +180,8 @@ describe("start", () => {
     const gh = memoryGitHub([]);
     const sleeps: number[] = [];
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
-    expect(gh.listCalls).toHaveLength(3);
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

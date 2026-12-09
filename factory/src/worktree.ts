@@ -44,3 +44,15 @@ export async function ensureWorktree(clone: string, path: string, commit: string
   await git(clone, ["worktree", "add", "--quiet", "--detach", path, commit]);
   return "created";
 }
+
+/** Whether the worktree at `path` has uncommitted changes (untracked files count) or commits on no remote. */
+export async function hasUnsavedWork(path: string): Promise<boolean> {
+  if ((await git(path, ["status", "--porcelain"])) !== "") return true;
+  return (await git(path, ["rev-list", "--max-count=1", "HEAD", "--not", "--remotes"])) !== "";
+}
+
+/** Removes the worktree at `path`, if it's there, then prunes `clone`'s stale worktree entries. */
+export async function removeWorktree(clone: string, path: string): Promise<void> {
+  if (existsSync(path)) await git(clone, ["worktree", "remove", path]);
+  await git(clone, ["worktree", "prune"]);
+}
