@@ -88,11 +88,20 @@ export function startRun(req: RunRequest, cfg: FactoryConfig): Run {
   const logged = new Promise<void>((resolve) => log.on("close", () => resolve()));
 
   // F2.3: each run gets the full runTimeoutMinutes from its own start. SIGTERM first, then
-  // SIGKILL if the run hasn't ended KILL_AFTER_MS later.
+  // SIGKILL if the run hasn't ended KILL_AFTER_MS later. A process claude started can outlive
+  // it and hold stdout open, so once claude itself has exited, stop waiting for its output.
   let timedOut = false;
   let killer: NodeJS.Timeout | undefined;
+  const release = () => {
+    child.stdout.unpipe(log);
+    child.stdout.destroy();
+    log.end();
+  };
+  const hasExited = () => child.exitCode !== null || child.signalCode !== null;
   const timer = setTimeout(() => {
     timedOut = true;
+    if (hasExited()) return release();
+    child.once("exit", release);
     child.kill("SIGTERM");
     killer = setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS);
   }, cfg.runTimeoutMinutes * 60_000);

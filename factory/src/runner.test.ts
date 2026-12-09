@@ -111,6 +111,9 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect(toRunResult(stream, 0)).toEqual({ kind: "blocked", line: "BLOCKED: too big, 2 outcomes; run /shipkit #7" });
     // BLOCKED anywhere but the last line is not a report.
     expect(toRunResult(line({ type: "result", result: "BLOCKED: x\nthen more" }), 0).kind).toBe("failed");
+    // Only a line that starts with BLOCKED: is the report.
+    expect(toRunResult(line({ type: "result", result: "Not BLOCKED: x" }), 0).kind).toBe("failed");
+    expect(toRunResult(line({ type: "result", result: "  BLOCKED: x" }), 0).kind).toBe("failed");
   });
 
   it("F2.2: a non-zero exit, or no DONE/BLOCKED last line (a budget stop too), fails with the exit code and the last 20 lines", () => {
@@ -155,5 +158,32 @@ setTimeout(() => {}, 60_000);
     const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
     expect(result).toEqual({ kind: "timedOut", minutes: 0.02 });
     expect(alive(Number(readFileSync(join(root, "pid"), "utf8")))).toBe(false);
+  }, 15_000);
+
+  it("F2.3: ends a timed-out run even when a process it started still holds its output open", async () => {
+    // claude's tools run as its children; one left behind keeps stdout's pipe open after claude dies.
+    writeFileSync(join(root, "bin", "claude"), `#!/usr/bin/env node
+const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: ["ignore", "inherit", "inherit"] });
+require("node:fs").writeFileSync(${JSON.stringify(join(root, "pid"))}, String(child.pid));
+setTimeout(() => {}, 60_000);
+`);
+    const started = Date.now();
+    const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
+    expect(result).toEqual({ kind: "timedOut", minutes: 0.02 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    process.kill(Number(readFileSync(join(root, "pid"), "utf8")), "SIGKILL");
+  }, 15_000);
+
+  it("F2.3: ends at the timeout a run whose claude exited but left a process holding its output open", async () => {
+    writeFileSync(join(root, "bin", "claude"), `#!/usr/bin/env node
+const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: ["ignore", "inherit", "inherit"], detached: true });
+require("node:fs").writeFileSync(${JSON.stringify(join(root, "pid"))}, String(child.pid));
+child.unref();
+`);
+    const started = Date.now();
+    const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
+    expect(result).toEqual({ kind: "timedOut", minutes: 0.02 });
+    expect(Date.now() - started).toBeLessThan(5_000);
+    process.kill(Number(readFileSync(join(root, "pid"), "utf8")), "SIGKILL");
   }, 15_000);
 });

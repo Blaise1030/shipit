@@ -20,7 +20,7 @@ const config: FactoryConfig = {
 };
 
 /** Issue #7 of acme/widget, claimed by one poll, whose run then ends with `result`; then a second poll. */
-async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> = () => ({})) {
+async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> = () => ({}), during?: (gh: GitHub) => Promise<void>) {
   const issue = { number: 7, title: "#7", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [LABELS.ready], comments: [] as string[] };
   const memory: GitHub = {
     async issuesWithLabel(_repo, label) { return issue.labels.includes(label) ? [issue] : []; },
@@ -40,6 +40,7 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
   };
   const factory = createFactory(config, deps);
   await poll(factory);
+  await during?.(gh);
   end(result);
   await poll(factory).catch((err: Error) => warnings.push(err.message));
   return { issue, factory, warnings };
@@ -47,19 +48,23 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
 
 describe("a run that can't finish", () => {
   it("F2.1: ends BLOCKED → only building is removed; buildkit writes the label and comment", async () => {
-    const { issue, factory } = await endRun({ kind: "blocked", line: "BLOCKED: x" });
-    expect(issue.labels).toEqual([]);
-    expect(issue.comments).toEqual([]);
+    // Buildkit blocks the issue and says why before it reports.
+    const { issue, factory } = await endRun({ kind: "blocked", line: "BLOCKED: x" }, undefined, async (gh) => {
+      await gh.setLabels("acme/widget", 7, [LABELS.blocked], []);
+      await gh.comment("acme/widget", 7, "buildkit: blocked on x");
+    });
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments).toEqual(["buildkit: blocked on x"]);
     expect(factory.active).toEqual([]);
   });
 
   it("F2.2: fails → blocked instead of building, one comment with the exit code, the result's last lines and the log", async () => {
-    const tail = ["Tried.", "```", "Still trying."];
-    const { issue, factory } = await endRun({ kind: "failed", exitCode: 1, tail });
+    const tail = ["Tried.", "```", ...Array.from({ length: 17 }, (_, i) => `step ${i + 1}`), "Still trying."];
+    const { issue, factory } = await endRun({ kind: "failed", exitCode: 137, tail });
     expect(issue.labels).toEqual([LABELS.blocked]);
     expect(issue.comments).toHaveLength(1);
     const [body] = issue.comments;
-    expect(body).toContain("exit 1");
+    expect(body).toMatch(/exit 137\b/);
     expect(body).toContain(tail.join("\n"));
     expect(body).toContain(LOG);
     // A fence in the tail can't close the block it is quoted in.
@@ -70,6 +75,7 @@ describe("a run that can't finish", () => {
   it("F2.2: says so when the run printed no final result, or was killed (no exit code)", async () => {
     const { issue } = await endRun({ kind: "failed", exitCode: null, tail: [] });
     expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments).toHaveLength(1);
     expect(issue.comments[0]).toContain("no exit code");
     expect(issue.comments[0]).toContain("no final result");
     expect(issue.comments[0]).toContain(LOG);

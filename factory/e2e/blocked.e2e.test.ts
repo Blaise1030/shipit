@@ -21,7 +21,7 @@ repos:
     );
     h.setIssues([1, 2, 3].map((number) => ({ repo: "acme/widget", number, title: `Issue ${number}`, labels: ["factory:ready"] })));
     h.setClaude({ result: "Couldn't build it.\nBLOCKED: x; no output; a human" }, 1);
-    h.setClaude({ result: "Tried.\nStill trying.", exitCode: 1 }, 2);
+    h.setClaude({ result: "Tried.\nStill trying.", exitCode: 3 }, 2);
     // Held on a file nobody makes: it outlives the timeout.
     h.setClaude({ result: "DONE: PR https://github.com/acme/widget/pull/9", holdUntil: join(h.root, "never") }, 3);
 
@@ -35,14 +35,21 @@ repos:
     const logOf = (n: number) => join(logDir, readdirSync(logDir).find((f) => f.startsWith(`issue-${n}-`))!);
     const [first, second, third] = h.issues();
 
-    // BLOCKED: buildkit labels and comments itself; the factory only frees the issue.
+    // BLOCKED: buildkit labels and comments itself; the factory only takes building off.
+    const factoryWrites = h.calls("gh")
+      .filter((c) => c.argv[0] === "issue" && c.argv[1] !== "list" && c.argv[2] === "1")
+      .map((c) => c.argv.slice(1));
+    expect(factoryWrites).toEqual([
+      ["edit", "1", "-R", "acme/widget", "--add-label", "factory:building", "--remove-label", "factory:ready,factory:blocked"],
+      ["edit", "1", "-R", "acme/widget", "--remove-label", "factory:building"],
+    ]);
     expect(first!.labels).toEqual([]);
     expect(first!.comments ?? []).toEqual([]);
 
-    // Exit 1: blocked, with one comment carrying the exit code, the result's last lines and the log.
+    // Exit 3: blocked, with one comment carrying the exit code, the result's last lines and the log.
     expect(second!.labels).toEqual(["factory:blocked"]);
     expect(second!.comments).toHaveLength(1);
-    expect(second!.comments![0]).toContain("exit 1");
+    expect(second!.comments![0]).toMatch(/exit 3\b/);
     expect(second!.comments![0]).toContain("Tried.\nStill trying.");
     expect(second!.comments![0]).toContain(logOf(2));
 
