@@ -65,7 +65,7 @@ describe("a blocked issue made ready again, and a restart, resume in the same wo
     const out = h.run(["start", "--max-polls", "1"]);
     expect(out.code, out.stderr).toBe(0);
 
-    expect(claudeRunsFor(3)).toEqual([]);
+    expect(h.calls("claude")).toEqual([]);
     const [issue] = h.issues();
     expect(issue!.labels).toEqual(["factory:blocked"]);
     expect(issue!.comments).toHaveLength(1);

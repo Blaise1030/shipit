@@ -196,8 +196,11 @@ describe("poll", () => {
       return setLabels(repo, n, add, remove);
     } };
     let failedOnce = false;
+    let tries = 0;
+    const comments: string[] = [];
+    d.github.comment = async (_repo, _n, body) => { comments.push(body); };
     d.ensureWorktree = async (clone, path) => {
-      if (path.endsWith("issue-7")) throw new NotAWorktreeError(path, clone);
+      if (path.endsWith("issue-7")) { tries++; throw new NotAWorktreeError(path, clone); }
       return "created";
     };
     const factory = createFactory(config({ concurrency: 2 }), d);
@@ -205,8 +208,12 @@ describe("poll", () => {
     expect(requests.map((r) => r.issue)).toEqual([8]);
     expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
     await poll(factory);
+    await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.blocked]);
     expect(requests.map((r) => r.issue)).toEqual([8]);
+    // One comment, whichever poll managed the relabel; no retries after it's blocked.
+    expect(comments).toHaveLength(1);
+    expect(tries).toBe(2);
   });
 });
 
@@ -226,6 +233,9 @@ describe("start", () => {
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
+    // Plus the one start-up scan for leftover building issues, and nothing else.
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
+    expect(gh.listCalls).toHaveLength(7);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });
