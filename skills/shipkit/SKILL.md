@@ -61,7 +61,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 | Spec approved, no plan | plan.md |
 | Plan approved, slices have no tracker id | plan.md, "Track" section |
 | A slice is ready and not running | Dispatch (below) |
-| A slice PR is draft, red, or has unaddressed Blockers | `/buildkit review` on it (Blockers only; nits wait for the human) |
+| A slice PR is draft, red, or has unaddressed Blockers | `/buildkit review` on it (pass 1 if it has no review summary yet; otherwise fix the open Blockers and re-check them; contested items wait for the human) |
 | Slice PRs ready, not merged | Merge gate |
 | A slice PR merged, its item still open | Close the item, naming the PR (the closing keyword doesn't fire when the PR targets a branch other than the default) |
 | Only blocked slices left (the deployment item isn't a slice) | List the blockers, stop |

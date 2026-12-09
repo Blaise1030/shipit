@@ -12,7 +12,7 @@ BUILD → REVIEW ↺ → 🧑merge
 ```
 
 - [build.md](build.md): test-first, until every acceptance criterion has a passing test. Tests follow [writing-good-tests.md](writing-good-tests.md).
-- [review.md](review.md): prove it with real check output, open a draft PR, run one fresh-eyes/code/security review pass, fix Blockers only, then further passes only while Blockers remain (max 3).
+- [review.md](review.md): prove it with real check output, open a draft PR, run one review pass (code+design, comprehension, security if needed) and fix every Blocker, Major and Nit in it; only a fixed Blocker earns a re-check of the fix commits (max 3 passes).
 
 ## Requires
 
@@ -26,7 +26,7 @@ These skills must be installed beside this one. Check they're listed before star
 | `ask` | you have a question for the human, or a project rule is missing |
 | `decide` | you choose between options, claim something passes, or something breaks |
 | `convey` | you write the PR description or a report the human reads |
-| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md, pass 1), and resolving findings: fix Blockers only |
+| `elephant-goldfish-review` | fresh eyes on the tests (build.md) and the PR (review.md, pass 1), and resolving findings (review.md § PR findings) |
 | `demokit` | review.md, only when the change touches UI |
 
 Tools: git, and a subagent tool for the fresh code and security reviewers. Without one, say so in the PR and ask a human for those reviews instead of reviewing your own work. The tracker CLI, code review and security review tools come from the project rules.
@@ -83,7 +83,8 @@ Nothing is stored except the branch, the PR and the tracker item.
 |---|---|
 | No branch for the item | build.md |
 | Branch with commits, no PR | review.md, from **Prove it** |
-| PR draft, red, or with unaddressed Blockers | review.md, next pass (Blockers only) |
+| PR with no review summary comment yet | review.md, pass 1 |
+| PR draft, red, or with unaddressed Blockers | review.md: fix the open Blockers, then re-check them (§ Stop) |
 | PR ready, every required check passing, no unaddressed Blockers | Merge gate: ask the human to merge |
 
 ## Done
@@ -94,7 +95,7 @@ Every item, with evidence:
 - A unit test for every acceptance criterion, passing.
 - `test_critic` found no criterion without a test and no test that can't fail.
 - Every required check passing on the final commit (the output is in the PR).
-- The PR is ready for review, every required check passes (from your own run, as the project's rules say), no unaddressed Blockers remain, and the PR closes the tracker item (`Closes #<id>` on GitHub). Nits and contested design left for the human are fine.
+- The PR is ready for review, every required check passes (from your own run, as the project's rules say), no unaddressed Blockers remain, and the PR closes the tracker item (`Closes #<id>` on GitHub). Contested items, and Majors or Nits a re-check reported, left for the human are fine.
 - A demo is saved, if the change touches UI.
 - The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
 - When Cost recording is on (default when unset): the PR body's **Cost** section is filled, and (if finishing Clean) the Report line includes `cost $<total|unknown>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When Cost recording is off, omit the Cost section fill and omit `cost` from DONE.
