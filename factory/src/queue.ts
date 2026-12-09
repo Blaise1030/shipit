@@ -31,8 +31,11 @@ export async function readyOldestFirst(f: Factory): Promise<Waiting[]> {
 /** Takes the oldest ready issues into the free slots: building on, ready and blocked off. */
 export async function claimOldest(f: Factory): Promise<void> {
   const { ready, blocked, building } = f.config.labels;
+  // An issue already claimed or running keeps its one slot, even if it gets ready back.
+  const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
   for (const w of await readyOldestFirst(f)) {
     if (freeSlots(f) <= 0) return;
+    if (taken.has(`${w.repo}#${w.issue}`)) continue;
     await f.github.setLabels(w.repo, w.issue, [building], [ready, blocked]);
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models });
     f.log(`${w.repo}#${w.issue} claimed`);
