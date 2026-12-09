@@ -32,7 +32,7 @@ Once the slices are planned, write the plan's **Deployment** section: the steps 
 - **No Deployment rule?** Don't stop the plan for it. If the spec needs no manual step, write `Merge only (⚠️ confirm the Deployment rule)`. Otherwise write the steps it needs with `⚠️ confirm <owner>` on the order. Either way, ask for the rule at the plan gate, next to the approval question.
 - **After tracking, the deployment item is the live copy.** Don't edit the plan's section again.
 
-**Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), with the project's architecture rules as the rules it must follow. Resolve every finding.
+**Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), each goldfish on the review model (`buildkit` SKILL.md § Models), with the project's architecture rules as the rules it must follow. Resolve every finding.
 
 **Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the plan's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | plan | <path> | cost $<n|unknown> | <model> | <note>`.
 

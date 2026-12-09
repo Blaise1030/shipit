@@ -17,6 +17,14 @@
 7. Make small commits in the project's commit format.
 8. **Fresh eyes on the tests, before review.md:** `elephant-goldfish-review` with `test_critic`, given the acceptance criteria and the changed test files only, never the production code. Fix every criterion with no test and every test that couldn't fail, through the cycle below: the test must fail first.
 
+## Builder subagent
+
+With no build model set (SKILL.md § Models), build in this session, as above. With one set:
+
+1. Run steps 3–8 in one builder subagent with `model: <build model>`. Brief it with the item, its acceptance criteria, its branch and workspace, the project rules' path, and build.md. Never the session's history. It ends with `DONE` and its evidence, or `BLOCKED` and why.
+2. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and the test_critic result with its findings resolved. If any is missing, send it back once, naming what's missing; if it's missing again, take over.
+3. If it reports `BLOCKED`, or 3 failed fixes on one problem, finish the build yourself, on your own model, from its commits. Append one trial log line: the item, the build model, and why you took over.
+
 ## The rule
 
 **No production code without a failing test first.** Code written before its test gets deleted, not kept as a reference or adapted: you'd be testing after. Exploring first is fine; throw the exploration away, then start the cycle.

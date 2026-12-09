@@ -41,7 +41,7 @@ Read them from the project's SDLC conventions doc. It maps each rule to the file
 
 | Invocation | Does |
 |---|---|
-| `/shipkit <idea or issue>` | Starts at SPEC, then keeps going until a gate |
+| `/shipkit <idea or issue> [--build-model <m>] [--review-model <m>]` | Starts at SPEC, then keeps going until a gate. The flags set the models for this run (`buildkit` SKILL.md § Models): the review model for every review, spec and plan included; both are passed to each slice |
 | `/shipkit` | Resume: works out the state (below), reports it, continues |
 | `/shipkit status` | Reports the state only |
 | `/shipkit init [report]` | Audits the project's rules and sets up the missing ones (init.md). `report` stops after the audit |
@@ -83,7 +83,7 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 
 1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
 2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
-3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it.
+3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it. Copy this run's build and review models into the prompt (flag, then the `Models` rule, else `session`).
 4. **Accept** a slice only when every item of `buildkit`'s **Done** list has evidence. If it's short, send it back once, naming the missing item. If it's short again, mark it blocked.
 5. Mark a `BLOCKED` report blocked in the tracker and carry on with the other slices.
 6. When nothing is ready or running, go to the merge gate.

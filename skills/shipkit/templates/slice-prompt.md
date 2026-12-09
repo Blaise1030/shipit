@@ -11,9 +11,10 @@ You are building one slice of <feature>, end to end, as one PR.
 Tracker: <id>   Spec: <path>   Plan: <path>
 Repo: <name, from the item's repo label; omit with one repo>   Workspace: <path to the isolated checkout>
 Branch: <name>   Base: <base>   PR target: <target>
+Models: build <haiku|sonnet|opus|fable|session> · review <haiku|sonnet|opus|fable|session>
 
 ## How
-Run the `buildkit` skill on this slice (/buildkit <id>), exactly as written.
+Run the `buildkit` skill on this slice (/buildkit <id>, plus `--build-model`/`--review-model` for each model above that isn't `session`), exactly as written.
 You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.
 Project rules: <path to this repo's SDLC conventions doc>. They win over any skill.
 Approach: <the shapes from the spec's Approach section that this slice builds or uses, verbatim>. Build against them; don't change them.

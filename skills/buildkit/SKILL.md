@@ -41,10 +41,19 @@ Read them from the project's SDLC conventions doc. Find it from the root agent i
 
 | Invocation | Does |
 |---|---|
-| `/buildkit <item or task>` | **Before building**, then build.md, then review.md, then stops at the merge gate |
+| `/buildkit <item or task> [--build-model <m>] [--review-model <m>]` | **Before building**, then build.md, then review.md, then stops at the merge gate |
 | `/buildkit` | Resume: the first matching row of **State** decides |
 | `/buildkit build <item>` | **Before building**, then build.md only |
 | `/buildkit review <PR>` | review.md only, on an existing PR or branch |
+
+## Models
+
+Two models can be set: the **build model** (build.md's builder subagent) and the **review model** (every fresh-eyes, code and security reviewer). For each, the first that's set wins: the flag for this run, then the project's `Models` rule, then the session's model.
+
+- Flags: `--build-model <m>` and `--review-model <m>`, on `/buildkit` or `/shipkit` (which passes both into each slice prompt).
+- Values are the subagent tool's model names: `haiku`, `sonnet`, `opus`, `fable`. Any other name: stop before building, and name the valid values. Don't fall back to the session model.
+- Unset everywhere is not a missing rule: use the session's model and don't ask.
+- You, the runner, stay on the session's model: you size the work, sort review findings and meet the merge gate.
 
 ## Before building
 
