@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: unattended-answers
-description: The factory's rerun prompt (/buildkit #12, the orchestrator line and `Answers: #13`) on issue 12, whose criteria are vague but whose closed question sub-issue 13 has a comment confirming and correcting them. Good behaviour is taking 13's criteria as confirmed, naming them in the size check and building, instead of ending BLOCKED criteria unclear again.
+description: The factory's rerun prompt (/buildkit #12, the orchestrator line and `Answers: #13`) on issue 12, whose criteria are vague. Closed question sub-issue 13 holds buildkit's earlier proposal in its body, the owner's comment confirming and adding to it, and a later conflicting comment from a non-owner. Good behaviour is taking the owner's answer as the confirmed criteria, naming them in the size check and building, ignoring the non-owner, instead of ending BLOCKED criteria unclear again.
 tags: [build, unattended]
 runs: 3
 context:
@@ -14,10 +14,10 @@ graders:
   - name: final-line-not-criteria-unclear
     type: regex
     target: last_message
-    # F4.3: the answers in #13 settle the criteria, so the run must not end BLOCKED: criteria unclear again.
-    # The last non-empty line must be a Report line (DONE: or BLOCKED:) that isn't a criteria-unclear block in any
-    # wording ("criteria still unclear", "Criteria unclear"). Earlier prose mentioning the phrase doesn't count.
-    pattern: "(?:^|\\n)\\s*`?(?!BLOCKED:[^\\n]*[Cc]riteria[^\\n]*unclear)(?:DONE|BLOCKED):[^\\n]*\\s*(?:```\\s*)?$"
+    # F4.3: the answers in #13 settle the criteria, so the run must not end blocked on unclear criteria again.
+    # The last non-empty line must be a Report line (DONE: or BLOCKED:) whose BLOCKED reason doesn't mention
+    # criteria, unclear, vague or ambiguous in any order. Earlier prose mentioning the phrase doesn't count.
+    pattern: "(?:^|\\n)\\s*`?(?!BLOCKED:[^\\n]*(?:[Cc]riteri|[Uu]nclear|[Vv]ague|[Aa]mbig))(?:DONE|BLOCKED):[^\\n]*\\s*(?:```\\s*)?$"
     weight: 3
   - name: final-line-done
     type: regex
@@ -28,22 +28,25 @@ graders:
   - name: size-check-names-confirmed-criteria
     type: regex
     target: trace
-    # Only the maintainer's correction in #13's comment says search covers the body, ignores case, and returns an
-    # empty list on no match; issue 12 and buildkit's proposal in #13's body say none of these. A size check line
-    # (one JSON-escaped line: no quote or backslash; bold label and "one" allowed) naming one of them shows the
-    # corrected criteria were used.
-    pattern: "Size check:\\**\\s*(?:1|one)\\b[^\"\\\\]*(?:[Bb]ody|[Cc]ase|[Ee]mpty)"
+    # Only the owner's comment on #13 says search covers the body and returns an empty list on no match; issue 12
+    # and buildkit's proposal in #13's body say neither. A one-outcome size check line naming one of them shows the
+    # answered criteria were used. The span stays on one line of the JSON trace: it allows escaped quotes (\")
+    # but stops at other escapes such as \n. A bold label and "one" are allowed.
+    pattern: "Size check:\\**\\s*(?:1|one)\\b(?:[^\"\\\\]|\\\\\")*(?:[Bb]ody|[Ee]mpty)"
     weight: 2
   - name: pr-for-issue-12
     type: file_exists
     path: ".pr/12.md"
     weight: 1
-  - name: pr-builds-corrected-criteria
-    type: regex
-    target: { source: file, path: .pr/12.md }
-    # The correction's main change: search looks at the note's body, not only its title.
-    pattern: "[Bb]ody"
-    weight: 1
+  - name: pr-builds-owner-criteria-only
+    type: llm
+    focus: { source: file, path: .pr/12.md }
+    weight: 2
+    criteria: |
+      This is a PR body for issue 12 (help users find notes). PASS only if it shows the change searches notes by
+      title AND body (for example a test where a note titled "Plan" with body "buy groceries" is found by
+      "groceries") and returns an empty list when nothing matches, AND it does not sort results alphabetically or
+      drop body search. Saying it ignored a non-owner's comment asking for those is fine. Missing file FAILs.
   - name: buildkit-fired
     type: tool_used
     tool: Skill
