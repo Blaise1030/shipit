@@ -54,6 +54,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 | 12 | Release checklist | a Release section in the SDLC doc | release | release docs, release workflows |
 | 13 | Deployment: how changes reach production, and in what order | a Deployment section in the SDLC doc | plan, release | deploy workflows, infra folders, runbooks, release docs |
 | 14 | Cost recording: whether agents record generation cost on gate artifacts and in the trial log | a row in the SDLC doc | spec, plan, buildkit, demokit, retro | existing cost or spend docs |
+| 15 | Models (optional): the build model and the review model. The audit counts it **set** even when absent (absent = session's model), so the wizard never asks; the owner adds the row by hand | a row in the SDLC doc | spec, plan, buildkit | existing agent or model settings |
 
 **The routing line** sits next to the SDLC doc link, so agents pick the right skill even when none loads on its own:
 

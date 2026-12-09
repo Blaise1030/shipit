@@ -41,7 +41,7 @@ Read them from the project's SDLC conventions doc. It maps each rule to the file
 
 | Invocation | Does |
 |---|---|
-| `/shipkit <idea or issue>` | Starts at SPEC, then keeps going until a gate |
+| `/shipkit <idea or issue> [--build-model <m>] [--review-model <m>]` | Starts at SPEC, then keeps going until a gate. The flags set the models for this run (`buildkit` SKILL.md § Models): the review model for every review, spec and plan included; both are passed to each slice |
 | `/shipkit` | Resume: works out the state (below), reports it, continues |
 | `/shipkit status` | Reports the state only |
 | `/shipkit init [report]` | Audits the project's rules and sets up the missing ones (init.md). `report` stops after the audit |
@@ -72,6 +72,7 @@ Nothing is stored except the artifacts: the spec, the plan, tracker items and PR
 Report it before continuing, and again as the last message of every turn that built or dispatched anything:
 ```
 Feature: <name> (<spec>)  ·  Slices: <n> (<merged>, <in review>, <building>, <blocked>)
+Models: build <m|session> · review <m|session>  (this run; buildkit SKILL.md § Models)
 This session: <per slice: committed on <branch>, PR <link> or "no PR yet">. Nothing merged: merging is yours
 Open questions: <per blocked item: the question, the item, who must answer it, or "none">
 Waiting on you: <gates to approve and PRs to review and merge, or "nothing">
@@ -83,7 +84,7 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 
 1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
 2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
-3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it.
+3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it. Copy this run's build and review models into the prompt (flag, then the `Models` rule, else `session`).
 4. **Accept** a slice only when every item of `buildkit`'s **Done** list has evidence. If it's short, send it back once, naming the missing item. If it's short again, mark it blocked.
 5. Mark a `BLOCKED` report blocked in the tracker and carry on with the other slices.
 6. When nothing is ready or running, go to the merge gate.
@@ -113,4 +114,4 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 - When an item is blocked, comment the blocker on it, mark it blocked, and carry on with everything else.
 - After each phase, say in one line what finished and what runs next.
 - Append one line to the project's trial log for anything that needed a human, failed or was slow: date, phase, item, what happened.
-- When Cost recording is on (default when unset), every phase that writes a gate artifact also appends: `YYYY-MM-DD | <phase> | <artifact or PR> | cost $<n|unknown> | <model> | <note>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When it is off, skip Cost fields and cost trial-log lines. At the merge gate, show each slice's DONE cost in the Cost column; for a feature total, sum only numeric USD values and if any slice is `unknown` or missing cost, show the partial sum as `$<n>+unknown` — never treat `unknown` as 0.
+- When Cost recording is on (default when unset), every phase that writes a gate artifact also appends: `YYYY-MM-DD | <phase> | <artifact or PR> | cost $<n|unknown> | <model> · review <model> | <note>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When it is off, skip Cost fields and cost trial-log lines. At the merge gate, show each slice's DONE cost in the Cost column; for a feature total, sum only numeric USD values and if any slice is `unknown` or missing cost, show the partial sum as `$<n>+unknown` — never treat `unknown` as 0.

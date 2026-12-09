@@ -25,6 +25,6 @@
 <!-- Generation cost for this PR's artifacts. Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
 
 - Build: $<… | unknown> · Review: $<… | unknown> · Demo: $<… | n/a | unknown>
-- Total: $<… | unknown> · model(s): <…>
+- Total: $<… | unknown> (say if it excludes subagent spend) · model(s): build <…> · review <…>
 
 Closes #<id>
