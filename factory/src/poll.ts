@@ -1,8 +1,9 @@
 // One poll is a fixed list of steps (finish, claim, run). A later slice adds its step as
 // one line in poll(), so parallel slices touch this file by a line each.
 import { join } from "node:path";
-import type { FactoryConfig } from "./config.ts";
+import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
+import { resolveModels } from "./models.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 
 export interface PollDeps {
@@ -16,7 +17,7 @@ export interface PollDeps {
   warn(line: string): void;
 }
 
-interface Claim { repo: string; clone: string; issue: number }
+interface Claim { repo: string; clone: string; issue: number; models: Models }
 interface ActiveRun extends Claim { run: Run }
 
 export interface Factory extends PollDeps {
@@ -73,7 +74,7 @@ async function claim(f: Factory): Promise<void> {
     for (const issue of await f.github.issuesWithLabel(repo.github, ready)) {
       if (f.active.length + f.claimed.length >= f.config.concurrency) return;
       await f.github.setLabels(repo.github, issue.number, [building], [ready, blocked]);
-      f.claimed.push({ repo: repo.github, clone: repo.path, issue: issue.number });
+      f.claimed.push({ repo: repo.github, clone: repo.path, issue: issue.number, models: resolveModels(issue.body, repo.models, f.config.models) });
       f.log(`${repo.github}#${issue.number} claimed`);
     }
   }
@@ -91,7 +92,7 @@ async function run(f: Factory): Promise<void> {
       if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
       const worktree = worktreePath(f.config, c.repo, c.issue);
       await f.ensureWorktree(c.clone, worktree, tip);
-      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, models: {} }, f.config);
+      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, models: c.models }, f.config);
       f.claimed.splice(f.claimed.indexOf(c), 1);
       f.active.push({ ...c, run });
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);

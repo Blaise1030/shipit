@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FactoryConfig, Models } from "./config.ts";
+import { modelArgs } from "./models.ts";
 
 // Spec § Approach: the line /shipkit gives a slice, then what a factory run needs to know.
 export const ORCHESTRATOR_LINE =
@@ -30,7 +31,7 @@ function utcStamp(at: Date): string {
 }
 
 export function claudeArgs(req: RunRequest, cfg: FactoryConfig): string[] {
-  const args = ["-p", `/buildkit #${req.issue}\n\n${ORCHESTRATOR_LINE}`, "--output-format", "stream-json", "--verbose"];
+  const args = ["-p", `/buildkit #${req.issue}${modelArgs(req.models)}\n\n${ORCHESTRATOR_LINE}`, "--output-format", "stream-json", "--verbose"];
   args.push("--allowedTools", ...cfg.allowedTools);
   if (cfg.budgetUsd !== undefined) args.push("--max-budget-usd", String(cfg.budgetUsd));
   return args;

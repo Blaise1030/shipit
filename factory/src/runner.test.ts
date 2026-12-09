@@ -74,6 +74,14 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect((JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[] }).argv).not.toContain("--max-budget-usd");
   });
 
+  it("puts the run's models inside the prompt after /buildkit #<n>, not as claude flags", async () => {
+    await startRun({ ...request(), models: { build: "haiku", review: "opus" } }, config({ models: { build: "ignored" } })).result;
+    const { argv } = JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[] };
+    expect(argv[0]).toBe("-p");
+    expect(argv[1]).toBe(`/buildkit #7 --build-model haiku --review-model opus\n\n${SPEC_ORCHESTRATOR_LINE}`);
+    expect(argv.slice(2)).toEqual(["--output-format", "stream-json", "--verbose", "--allowedTools", "Read", "Bash(git:*)"]);
+  });
+
   it("writes the full stream to <logDir>/<owner>-<repo>/issue-<n>-<UTC timestamp>.jsonl", async () => {
     const before = new Date();
     const run = startRun(request(), config());

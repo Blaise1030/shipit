@@ -118,6 +118,24 @@ describe("poll", () => {
     await poll(factory);
     expect(requests.map((r) => r.issue)).toEqual([8, 7]);
   });
+
+  it("starts each run with its models from the issue's Models: line, then the repo, then the top level", async () => {
+    const gh = memoryGitHub([
+      { ...issue(7, [LABELS.ready]), body: "Fix it.\nModels: build haiku" },
+      issue(8, [LABELS.ready]),
+    ]);
+    const { d, requests } = deps(gh.github);
+    const cfg = config({
+      concurrency: 2,
+      models: { review: "opus" },
+      repos: [{ github: "acme/widget", path: "/src/widget", models: { build: "sonnet" } }],
+    });
+    await poll(createFactory(cfg, d));
+    expect(requests.map((r) => [r.issue, r.models])).toEqual([
+      [7, { build: "haiku", review: "opus" }],
+      [8, { build: "sonnet", review: "opus" }],
+    ]);
+  });
 });
 
 describe("start", () => {
