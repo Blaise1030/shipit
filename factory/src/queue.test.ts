@@ -56,6 +56,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
       return actors[`${repo}#${number}`] ?? "owner";
     },
     permission: async (_repo, user) => permissions[user] ?? "none",
+    viewer: async () => "factory",
   };
   return { github, issues, edits, comments, actorReads };
 }

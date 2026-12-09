@@ -165,7 +165,10 @@ if (args[0] === "issue" && args[1] === "list") {
   const q = new URLSearchParams(search);
   const notFound = () => { process.stderr.write("gh: Not Found (HTTP 404)\\n"); process.exit(1); };
   let m;
-  if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)\\/events$/.exec(path))) {
+  if (path === "user") {
+    // The account gh is logged in as: the factory's own user, not a collaborator by default.
+    process.stdout.write(JSON.stringify({ login: "factory-bot" }) + "\\n");
+  } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)\\/events$/.exec(path))) {
     const issue = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
     if (!issue) notFound();
     const events = (issue.labelEvents ?? issue.labels.map((label) => ({ event: "labeled", label, actor: "owner" })))

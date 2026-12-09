@@ -29,6 +29,8 @@ export interface GitHub {
   labelActor(repo: string, issue: number, label: string, change?: "added" | "removed"): Promise<string | null>;
   /** `user`'s permission on `repo`; "none" for a user GitHub doesn't know. */
   permission(repo: string, user: string): Promise<Permission>;
+  /** The login `gh` is authenticated as: the account the factory labels with. */
+  viewer(): Promise<string>;
 }
 
 export type Permission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
@@ -120,6 +122,9 @@ export function createGitHub(): GitHub {
       const { permission, role_name } = JSON.parse(out) as { permission?: string; role_name?: string };
       for (const p of [role_name, permission]) if (p !== undefined && PERMISSIONS.includes(p)) return p as Permission;
       return "none";
+    },
+    async viewer() {
+      return (JSON.parse(await gh(["api", "user"])) as { login: string }).login;
     },
   };
 }

@@ -4,7 +4,7 @@
 import type { Models } from "./config.ts";
 import { resolveModels } from "./models.ts";
 import type { Factory } from "./poll.ts";
-import { noteUntrusted, trusted } from "./trust.ts";
+import { mayActOn } from "./trust.ts";
 
 interface Waiting { repo: string; clone: string; issue: number; createdAt: number; models: Models; invalid?: string }
 
@@ -31,20 +31,6 @@ export async function oldestFirst(f: Factory, label: string): Promise<Waiting[]>
 }
 
 /**
- * Whether `issue` may be claimed for `label` (F9). One that isn't gets its comment once. A check
- * GitHub can't answer counts as no, with a warning, so one issue can't stop every claim.
- */
-async function readiedByCollaborator(f: Factory, repo: string, issue: number, label: string): Promise<boolean> {
-  try {
-    if (await trusted(f.github, repo, issue, label)) return true;
-    if (await noteUntrusted(f.github, repo, issue, label)) f.log(`${repo}#${issue} ignored: ${label} added without write access`);
-  } catch (err) {
-    f.warn(`${repo}#${issue} not claimed, checking ${label} failed; retrying next poll: ${(err as Error).message}`);
-  }
-  return false;
-}
-
-/**
  * Takes the oldest ready issues into the free slots: building on, ready and blocked off. Ready
  * counts only from a collaborator with write access (F9); one that isn't is skipped, with a comment.
  */
@@ -55,7 +41,7 @@ export async function claimOldest(f: Factory): Promise<void> {
   for (const w of await oldestFirst(f, ready)) {
     if (freeSlots(f) <= 0) return;
     if (taken.has(`${w.repo}#${w.issue}`)) continue;
-    if (!(await readiedByCollaborator(f, w.repo, w.issue, ready))) continue;
+    if ((await mayActOn(f, w.repo, w.issue, ready)) !== "yes") continue;
     await f.github.setLabels(w.repo, w.issue, [building], [ready, blocked]);
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models, invalid: w.invalid });
     f.log(`${w.repo}#${w.issue} claimed`);

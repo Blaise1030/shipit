@@ -42,7 +42,7 @@ function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
     missingLabels: async () => [], createLabels: async () => {},
-    labelActor: async () => "owner", permission: async () => "admin",
+    labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner",
   };
 }
 

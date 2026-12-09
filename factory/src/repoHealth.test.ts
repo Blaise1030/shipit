@@ -132,6 +132,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
     labelActor: async () => "owner",
+    viewer: async () => "owner",
     permission: async () => "admin",
   };
   const files: Record<string, Record<string, string>> = { "/src/widget": HEALTHY, "/src/gadget": gadget.files ?? HEALTHY };

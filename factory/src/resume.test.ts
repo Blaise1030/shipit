@@ -43,6 +43,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     createLabels: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
+    viewer: async () => "owner",
     permission: async () => "admin",
   };
   return { github, issues, lists };
@@ -113,6 +114,7 @@ describe("resume after a restart (F3.4)", () => {
       createLabels: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
+      viewer: async () => "owner",
       permission: async () => "admin",
     };
     const { d, requests } = deps(github);
@@ -186,5 +188,60 @@ describe("retry a blocked issue (F2.4)", () => {
     expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
     expect(worktrees).toEqual(["/wt/acme-widget/issue-6"]);
     expect(requests.map((r) => r.worktree)).toEqual(["/wt/acme-widget/issue-6"]);
+  });
+});
+
+describe("resume only what a collaborator or the factory left building (F9.1, extended to building)", () => {
+  /** Who added building on each issue; anyone else is the factory's own user. */
+  function withActors(gh: ReturnType<typeof memoryGitHub>, actors: Record<number, string>) {
+    const comments: { n: number; body: string }[] = [];
+    const permissions: Record<string, "admin" | "read"> = { owner: "admin", mallory: "read" };
+    gh.github.labelActor = async (_repo, n, label) => (label === LABELS.building ? actors[n] ?? "factory" : "owner");
+    gh.github.permission = async (_repo, user) => permissions[user] ?? "none";
+    gh.github.viewer = async () => "factory";
+    gh.github.comment = async (_repo, n, body) => { comments.push({ n, body }); };
+    gh.github.hasCommentWithMarker = async (_repo, n, marker) => comments.some((c) => c.n === n && c.body.includes(marker));
+    return comments;
+  }
+
+  it("F9.1: doesn't resume an issue a read-only user labelled building; comments once; still resumes the factory's and a collaborator's", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.building]), issue(5, [LABELS.building]), issue(6, [LABELS.building])]);
+    const comments = withActors(gh, { 4: "mallory", 6: "owner" });
+    const { d, requests } = deps(gh.github);
+    const factory = createFactory(config(3), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([5, 6]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.n).toBe(4);
+    expect(comments[0]!.body).toContain("<!-- shipit-factory:untrusted-label -->");
+    expect(comments[0]!.body).toContain(`\`${LABELS.building}\``);
+    expect(comments[0]!.body).toMatch(/collaborator with write access must add it/);
+  });
+
+  it("F9.1: an untrusted leftover takes no slot: the oldest ready issue gets it", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.building]), issue(5, [LABELS.ready])]);
+    withActors(gh, { 4: "mallory" });
+    const { d, requests } = deps(gh.github);
+    await poll(createFactory(config(1), d));
+    expect(requests.map((r) => r.issue)).toEqual([5]);
+  });
+
+  it("F9.1: a leftover whose check GitHub can't answer isn't resumed this poll, doesn't stop the others, and is tried again", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.building]), issue(5, [LABELS.building])]);
+    withActors(gh, {});
+    const working = gh.github.labelActor;
+    gh.github.labelActor = async (repo, n, label) => { if (n === 4) throw new Error("gh: HTTP 502"); return working(repo, n, label); };
+    const { d, requests } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([5]);
+    expect(warnings).toEqual([expect.stringMatching(/^acme\/widget#4 .*HTTP 502/)]);
+    gh.github.labelActor = working;
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([5, 4]);
   });
 });

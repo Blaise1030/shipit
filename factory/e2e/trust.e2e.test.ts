@@ -114,4 +114,30 @@ repos:
     expect(ran()).toEqual(["10", "8"]);
     ignored();
   });
+
+  it("on start, doesn't resume an issue a read-only user labelled building; one comment across restarts; resumes the owner's", () => {
+    mkdirSync(join(h.home, ".shipit"));
+    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `concurrency: 2\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.setPermissions("acme/widget", { owner: "admin", mallory: "read" });
+    h.setIssues([
+      { repo: "acme/widget", number: 13, title: "planted", labels: ["factory:building"], labelEvents: [{ event: "labeled", label: "factory:building", actor: "mallory" }] },
+      { repo: "acme/widget", number: 14, title: "left running", labels: ["factory:building"], labelEvents: [{ event: "labeled", label: "factory:building", actor: "owner" }] },
+    ]);
+    h.setClaude({ result: "DONE: PR https://github.com/acme/widget/pull/14; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
+
+    for (let start = 0; start < 2; start++) {
+      const out = h.run(["start", "--max-polls", "1"]);
+      expect(out.stderr).toBe("");
+      expect(out.code).toBe(0);
+    }
+
+    const ran = h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)?.[1]);
+    expect(ran).toEqual(["14"]);
+    const [planted, owners] = h.issues();
+    expect(owners!.labels).toEqual(["factory:in-review"]);
+    expect(planted!.labels).toEqual(["factory:building"]);
+    expect(planted!.comments).toHaveLength(1);
+    expect(planted!.comments![0]).toContain(MARKER);
+    expect(planted!.comments![0]).toContain("`factory:building`");
+  });
 });
