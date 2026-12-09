@@ -55,7 +55,7 @@ function deps(github: GitHub) {
       const key = `${req.repo}#${req.issue}`;
       started.push(key);
       peak = Math.max(peak, ++live);
-      const result = new Promise<RunResult>((resolve) => enders.set(key, resolve)).then((r) => { live--; return r; });
+      const result = new Promise<RunResult>((resolve) => enders.set(key, (r) => { live--; resolve(r); }));
       return { result, logFile: "/logs/x.jsonl", stop() {} };
     },
     log: () => {},

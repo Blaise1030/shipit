@@ -52,7 +52,7 @@ repos:
     const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)![1]);
     const labels = (repo: string, n: number) => h.issues().find((i) => i.repo === repo && i.number === n)!.labels;
 
-    const factory = h.start(["start", "--max-polls", "40"], { timeoutMs: 30_000 });
+    const factory = h.start(["start", "--max-polls", "20"], { timeoutMs: 30_000 });
     try {
       // The first poll fills both slots with beta's two oldest issues, each in its own worktree.
       await until("two runs", () => started().length === 2);
@@ -87,6 +87,7 @@ repos:
     }
     const out = await factory;
     expect(out.stderr).toBe("");
+    expect(out.stdout.match(/^\S+ claimed$/gm)).toEqual(["acme/beta#2", "acme/beta#4", "acme/alpha#1", "acme/alpha#5", "acme/alpha#3"].map((k) => `${k} claimed`));
     expect(out.code).toBe(0);
     expect(h.claudePeak()).toBe(2);
     expect(h.issues().map((i) => i.labels)).toEqual(Array(5).fill(["factory:in-review"]));
