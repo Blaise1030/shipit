@@ -62,7 +62,8 @@ Caveats:
 
 ## Sandbox notes
 
-- In the eval sandbox, `git` can resolve to the Xcode shim. Without the Xcode command line tools, the shim fails. Every case tells the agent, through `append_system_prompt`, to use `/opt/homebrew/bin/git` if that happens. Change that path if your git lives somewhere else.
+- In the eval sandbox on macOS, `git` usually resolves to the Xcode shim at `/usr/bin/git`. The shim fails there even with the command line tools installed, because the sandbox blocks the cache file `xcrun` writes. Every case tells the agent, through `append_system_prompt`, to run each real git binary with `--version` and use the first that works (`ls` on these paths can be refused by the sandbox even when running them works): Homebrew (`/opt/homebrew/bin/git`, `/usr/local/bin/git`), then the command line tools, then Xcode. Add your path to that list if your git lives somewhere else.
+- Symptom when this breaks: runs stop after about 10 turns with the code built but no commit or `.pr/` file, and score about 0.2 on every plugin version.
 - `--keep-temp` keeps each run's workspace and `trace.jsonl` for debugging.
 
 ## Results so far (2026-12-06, Sonnet agent, Sonnet judge, 3 runs per cell)
