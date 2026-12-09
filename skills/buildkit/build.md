@@ -24,7 +24,7 @@ A build model is **set** when a flag or the project's `Models` rule names one (S
 1. Run steps 1–3 yourself: read, claim, and set up the workspace and branch.
 2. Dispatch one builder subagent with `model: <build model>`, briefed with [templates/builder-prompt.md](templates/builder-prompt.md), never the session's history. It runs steps 4–7 and ends with `DONE` or `BLOCKED`.
 3. On `DONE`, run step 8 yourself: `test_critic`, on the review model. Fix its findings yourself, through § The cycle, on your own model. Don't start another builder.
-4. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and your `test_critic` findings resolved. If any is missing, take over for that part: a test with no red run is redone through § The cycle.
+4. **Accept** only with evidence: the saved red-run file of each new test, the green run of the tests the project requires, and your `test_critic` findings resolved. If any is missing, take over for that part: a test with no red run is redone through § The cycle.
 5. **Take over** on `BLOCKED` (including 3 failed fixes on one problem) or on missing evidence: finish the build yourself, on your own model, from its commits. First delete any production code in them that has no red run. A problem it reported as 3 failed fixes gets one fresh budget of 3 from you; if that fails too, **When something breaks** applies: stop and mark the item blocked.
 6. Log every takeover in the trial log: `YYYY-MM-DD | build | <item> | takeover | build <model> | <reason>`.
 
@@ -37,7 +37,7 @@ A build model is **set** when a flag or the project's `Models` rule names one (S
 For each behaviour:
 
 1. **Red.** Write one test for one behaviour, named for what the code should do. Read [writing-good-tests.md](writing-good-tests.md) before writing or changing any test: name the break the test catches, and exercise the real thing, not a mock.
-2. **Watch it fail.** Run that test alone. It must fail, not error, with the message you expected, because the behaviour is missing rather than because of a typo. If it passes straight away, it tests something that already exists: fix the test. If it errors, fix the error and run it again.
+2. **Watch it fail.** Run that test alone. It must fail, not error, with the message you expected, because the behaviour is missing rather than because of a typo. A missing function or export is an error, not a failure: add a stub that exists but does nothing, so the assertion is what fails. If it passes straight away, it tests something that already exists: fix the test. If it errors, fix the error and run it again. Save the runner's output, unedited, to a file outside the repo (for example `<cmd> 2>&1 | tee $TMPDIR/red-<test>.txt`): review.md pastes it into the PR. If a test's name or assertion changes later (after a review, say), watch it fail again, by stubbing or breaking the code, and save that run over the old one: the PR shows the red run of the test as it is now.
 3. **Green.** Write the least code that makes it pass. Nothing the test doesn't ask for.
 4. **Watch it pass.** Run it again, with the tests around it. A test that still fails means fix the code, not the test.
 5. **Refactor.** Remove duplication, improve names, extract helpers. No new behaviour. Stay green.

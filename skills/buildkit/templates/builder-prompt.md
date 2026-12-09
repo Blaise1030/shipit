@@ -19,6 +19,6 @@ If one problem survives 3 failed fixes, stop at once and report it as BLOCKED. R
 
 ## Report
 End with exactly one of:
-DONE: commits <first>..<last>; then, pasted (not retold), the red run of each new test and the green run of the tests the project requires
+DONE: commits <first>..<last>; the paths of the saved red-run files (build.md § The cycle, step 2); then, pasted (not retold), the green run of the tests the project requires
 BLOCKED: <what blocks you, e.g. "3 failed fixes on <problem>">; <command output>
 ```

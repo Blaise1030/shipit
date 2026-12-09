@@ -17,6 +17,7 @@ Once, before the first pass:
    - Link the tracker item, if there is one, with the tracker's closing keyword so merging closes it (on GitHub, `Closes #<id>` in the body; one line per item). GitHub only acts on the keyword when the PR targets the default branch: if the target is another branch, keep the line anyway and say in the report that the item must be closed on merge.
    - Under testing, put the commands and their real results. List anything you didn't run as not run.
    - **When the project's rules say to paste output, paste it:** the runner's own lines (its summary and every failure), copied, not retold. That includes the failing run from build.md if the rules ask for it, so keep that output when you see it. A sentence like "5/5 pass" doesn't replace pasted output; the project's PR rules win over this file's wording.
+   - **Insert output with a command** (`cat` the saved red-run files from build.md, and a fresh run's output, into the PR body), never by retyping or trimming. `cat` each file whole: don't filter it through `grep`, `head`, `tail` or `sort`. Keep the runner's summary lines (`ℹ tests`, `ℹ pass`, `ℹ fail`, or your runner's equivalent) and every failure line.
 
 ## One pass
 
