@@ -2,7 +2,7 @@
 
 - Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-loop.md](../specs/2026-12-10-factory-loop.md)
-- Parent: <tracker id>
+- Parent: #15
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
 
 ```mermaid
@@ -32,7 +32,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 0: Factory package with a CLI end-to-end harness
 
-- Tracker: <id>
+- Tracker: #16
 - Depends on: none
 - Flow: Developer runs the factory's end-to-end suite → sees `shipit-factory --help` run against a fake `gh`, a fake `claude` and a temp git repo, and pass
 - Acceptance criteria: none from the spec (harness slice, required by plan.md when no end-to-end harness exists)
@@ -46,7 +46,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 1: A ready issue becomes a PR (walking skeleton)
 
-- Tracker: <id>
+- Tracker: #17
 - Depends on: 0
 - Flow: Owner adds the ready label to an issue in a watched repo → when a build slot is free, the factory claims it and runs /buildkit in a worktree, and the issue ends up linked to a ready-for-review PR
 - Acceptance criteria:
@@ -66,7 +66,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 2: Buildkit never waits for a human under an orchestrator
 
-- Tracker: <id>
+- Tracker: #18
 - Depends on: none (uses the existing `test/` and `evals/` harness, not slice 0's)
 - Flow: The factory runs /buildkit with the orchestrator line → every stop that would ask a human ends the run with a BLOCKED report instead
 - Acceptance criteria:
@@ -84,7 +84,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 3: Choose models per issue or per repo
 
-- Tracker: <id>
+- Tracker: #19
 - Depends on: 1
 - Flow: Owner writes `Models: build haiku` in an issue, or sets models in `shipit.yml` → the run uses those models
 - Acceptance criteria:
@@ -99,7 +99,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 4: A run that can't finish is blocked
 
-- Tracker: <id>
+- Tracker: #20
 - Depends on: 1
 - Flow: A run ends BLOCKED, fails or times out → the issue shows the blocked label and why, and the factory moves on
 - Acceptance criteria:
@@ -116,7 +116,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 5: Retry a blocked issue, and resume after a restart
 
-- Tracker: <id>
+- Tracker: #21
 - Depends on: 4, 6
 - Flow: Owner re-adds ready to a blocked issue, or restarts the factory mid-run → the run continues in the same worktree, nothing lost
 - Acceptance criteria:
@@ -132,7 +132,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 6: The queue runs a few at a time
 
-- Tracker: <id>
+- Tracker: #22
 - Depends on: 1
 - Flow: Owner labels more issues than there are slots → they build oldest first, never more than the limit at once
 - Acceptance criteria:
@@ -149,7 +149,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 7: Worktrees go away after the PR is done
 
-- Tracker: <id>
+- Tracker: #23
 - Depends on: 1
 - Flow: Owner merges or closes the PR → on the next poll the worktree is removed
 - Acceptance criteria:
@@ -166,7 +166,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 8: Config validation and repo health
 
-- Tracker: <id>
+- Tracker: #24
 - Depends on: 1
 - Flow: Owner edits shipit.yml and starts the factory → it watches the listed repos with those labels, or refuses to start, or skips a repo that isn't ready, and says why
 - Acceptance criteria:
@@ -186,7 +186,7 @@ Waves (branches wait for their dependencies to merge, per `branching.md`): **0, 
 
 ## Slice 9: See what the factory is doing
 
-- Tracker: <id>
+- Tracker: #25
 - Depends on: 4, 6, 8
 - Flow: Owner runs shipit-factory status → sees each repo's running, queued, blocked and in-review issues
 - Acceptance criteria:

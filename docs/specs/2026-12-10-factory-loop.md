@@ -1,7 +1,7 @@
 # Factory loop and queue
 
 - Status: approved (2026-12-10)
-- Tracker: none yet (the parent issue is created at plan time)
+- Tracker: #15
 - Areas: `factory/` (NEW, with its own `factory/AGENTS.md`), `skills/buildkit/SKILL.md`, `docs/conventions/ai-sdlc.md`, `docs/conventions/verification.md`, `docs/conventions/testing.md`, `README.md` (a short Factory section: what it does, setup, `start`, `status`)
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
 - Part 1 of 3. Part 2: intake, questions and approvals. Part 3: UI and graph (React + shadcn/ui). Both build on the config and labels defined here.
