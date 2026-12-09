@@ -14,6 +14,21 @@
 <!-- skill: decide § Evidence before claims. Only what you ran on this commit, with the runner's real output; list what you didn't run as not run -->
 
 - `<command>`: <what it showed, e.g. 34/34 pass>
+
+<details><summary>red: <test></summary>
+
+```
+<cat $TMPDIR/buildkit/<item>/red-<test>.txt, whole: one block per new test>
+```
+</details>
+
+<details><summary>final: <command></summary>
+
+```
+<cat of the final run, whole>
+```
+</details>
+
 - Not run: <check> (<why>)
 
 ## Review

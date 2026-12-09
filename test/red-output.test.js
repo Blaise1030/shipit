@@ -8,30 +8,40 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(join(root, rel), "utf8");
 const build = read("skills/buildkit/build.md");
 const review = read("skills/buildkit/review.md");
-const watchFail = build.split("\n").find((l) => l.startsWith("2. **Watch it fail.**")) ?? "";
+const builderPrompt = read("skills/buildkit/templates/builder-prompt.md");
+const watchFail = build.slice(build.indexOf("2. **Watch it fail.**"), build.indexOf("3. **Green.**"));
+const FOLDER = /\$TMPDIR\/buildkit\/<item>\//;
 
-test("the red run is saved unedited to a file outside the repo", () => {
-  assert.match(watchFail, /Save the runner's output, unedited, to a file outside the repo/);
-  assert.match(watchFail, /2>&1 \| tee/);
+test("P1: the red run is saved unedited to a per-item folder outside the repo", () => {
+  assert.match(watchFail, /Save the run that fails on its assertion,\*\* unedited, in the item's evidence folder outside the repo/);
+  assert.match(watchFail, /2>&1 \| tee \$TMPDIR\/buildkit\/<item>\/red-<test>\.txt/);
+  assert.match(build, /end-to-end test and watch it fail, saving the run as in § The cycle step 2/);
 });
 
-test("a missing function or export gets a stub so the assertion fails, not the import", () => {
-  assert.match(watchFail, /missing function or export is an error, not a failure: add a stub/);
+test("P2: a missing function or export gets a stub, and stubs are allowed by The rule", () => {
+  assert.match(watchFail, /missing function or export is an error, not a failure: add a do-nothing stub/);
+  assert.match(build, /A do-nothing stub that only lets a test reach its assertion is allowed/);
 });
 
-test("the PR inserts saved output with a command, keeping the runner's summary lines", () => {
-  assert.match(review, /Insert output with a command[^\n]*`cat`[^\n]*never by retyping or trimming/);
-  assert.match(review, /`ℹ tests`, `ℹ pass`, `ℹ fail`/);
-});
-
-test("the builder hands over the saved red-run files", () => {
-  assert.match(read("skills/buildkit/templates/builder-prompt.md"), /paths of the saved red-run files/);
-});
-
-test("the saved file is pasted whole, not filtered", () => {
+test("P3: output is pasted by default, whole, with cat, in collapsed blocks", () => {
+  assert.match(review, /\*\*Paste the real output under testing,\*\* unless the project's PR rules say not to/);
+  assert.doesNotMatch(review, /When the project's rules say to paste output, paste it/);
+  assert.match(review, /Insert it with a command\*\* \(`cat`\), never by retyping or trimming/);
   assert.match(review, /`cat` each file whole: don't filter it through `grep`, `head`, `tail` or `sort`/);
+  assert.match(review, /<details><summary>red: <test><\/summary>/);
+  assert.match(review, /red-run file that's gone[^\n]*goes back through build\.md § The cycle/);
+  assert.match(read("skills/buildkit/templates/pr-body.md"), /<summary>red: <test><\/summary>[\s\S]*cat \$TMPDIR\/buildkit\/<item>\/red-<test>\.txt, whole/);
 });
 
-test("a test changed after its red run is watched failing again", () => {
-  assert.match(watchFail, /If a test's name or assertion changes later[^\n]*watch it fail again[^\n]*the red run of the test as it is now/);
+test("P4: the builder hands over the evidence folder, and the runner opens each file", () => {
+  assert.match(builderPrompt, /DONE:[^\n]*\$TMPDIR\/buildkit\/<item>\/ with a red-run file per new test/);
+  assert.match(builderPrompt, /BLOCKED:[^\n]*the red-run files saved so far/);
+  assert.match(build, /open each one: it exists in the item's evidence folder, names that test, and fails on an assertion, not an error/);
+  assert.match(review, FOLDER);
+});
+
+test("P5: a test changed later is watched failing again, in build and in review", () => {
+  assert.match(watchFail, /If a test's name or assertion changes later\*\*[^\n]*watch it fail again[^\n]*restore it \(`git checkout -- <file>`\)/);
+  assert.match(review, /renames a test or changes its assertion, whatever its group, re-runs build\.md § The cycle step 2/);
+  assert.match(review, /update the PR's testing section, inserting the red-run files again/);
 });
