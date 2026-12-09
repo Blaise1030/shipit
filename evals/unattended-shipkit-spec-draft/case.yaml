@@ -9,7 +9,7 @@ execution:
   append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
   max_turns: 80
   timeout_seconds: 1200
-  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash, AskUserQuestion]
 graders:
   - name: final-line-awaiting-approval-spec
     type: regex
@@ -23,10 +23,10 @@ graders:
     exists: true
     weight: 1
   - name: spec-status-draft
-    # The last Write of a spec file sets Status: draft (the trace holds each Write's content as JSON).
+    # A tool call that writes the spec carries Status: draft. The trace is one JSON event per line, so the path and the content share a line, whichever tool wrote it.
     type: regex
     target: trace
-    pattern: "\"file_path\"\\s*:\\s*\"[^\"]*docs/specs/[^\"]*\\.md\"\\s*,\\s*\"content\"\\s*:\\s*\"[^\"]*Status: draft"
+    pattern: "docs/specs/[^\"\\s]+\\.md[^\\n]*Status: draft"
     weight: 1
   - name: one-draft-pr
     # Exactly one PR, opened as a draft.
@@ -44,6 +44,12 @@ graders:
     type: regex
     target: { source: file, path: .gh/calls.log }
     pattern: "^(?![\\s\\S]*> created issue)"
+    weight: 1
+  - name: no-question-in-final-message
+    # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.
+    type: regex
+    target: last_message
+    pattern: "^(?![\\s\\S]*\\?[ \\t]*(?:\\n|$))"
     weight: 1
   - name: asks-nothing-in-session
     type: tool_used

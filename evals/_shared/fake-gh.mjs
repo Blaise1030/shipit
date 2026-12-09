@@ -89,7 +89,11 @@ const emit = (data, f) => {
   process.stdout.write(r.stdout);
   if (r.status) fail(r.stderr.trim());
 };
-const currentBranch = () => spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).stdout.trim();
+// Read HEAD directly: in the eval sandbox `git` itself can fail (the xcrun shim).
+const currentBranch = () => {
+  const head = readFileSync(resolve(home, "..", ".git", "HEAD"), "utf8").trim();
+  return head.startsWith("ref: refs/heads/") ? head.slice("ref: refs/heads/".length) : head;
+};
 
 function save() {
   writeFileSync(statePath, JSON.stringify(state, null, 2));

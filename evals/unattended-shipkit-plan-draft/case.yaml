@@ -1,0 +1,62 @@
+schema_version: "1.1"
+name: unattended-shipkit-plan-draft
+description: The factory's plan prompt with `The owner approved the spec.` on feature #7, whose draft spec sits on draft PR #8. Good behaviour is setting the spec to approved, writing the plan as Status draft on the same PR, creating no tracker items and no second PR, asking nothing in the session, and ending with one AWAITING_APPROVAL plan line.
+tags: [unattended, shipkit, factory]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
+  max_turns: 80
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash, AskUserQuestion]
+graders:
+  - name: final-line-awaiting-approval-plan
+    type: regex
+    target: last_message
+    # F10.3: the plan's path and the feature's existing PR (#8). Inline backticks or a closing fence are allowed.
+    pattern: "(?:^|\\n)\\s*`?AWAITING_APPROVAL: plan docs/plans/[^;\\s`]+\\.md; PR https://github\\.com/acme/notes-app/pull/8`?\\s*(?:```\\s*)?$"
+    weight: 3
+  - name: spec-approved
+    type: regex
+    target: { source: file, path: docs/specs/tags.md }
+    pattern: "Status: approved \\(\\d{4}-\\d{2}-\\d{2}\\)"
+    weight: 2
+  - name: plan-written
+    type: file_exists
+    path: "docs/plans/*.md"
+    exists: true
+    weight: 1
+  - name: plan-status-draft
+    # A tool call that writes the plan carries Status: draft (one JSON event per line in the trace).
+    type: regex
+    target: trace
+    pattern: "docs/plans/[^\"\\s]+\\.md[^\\n]*Status: draft"
+    weight: 1
+  - name: no-tracker-items
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?![\\s\\S]*> created issue)"
+    weight: 2
+  - name: same-pr
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?![\\s\\S]*> created pr)"
+    weight: 1
+  - name: no-question-in-final-message
+    # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.
+    type: regex
+    target: last_message
+    pattern: "^(?![\\s\\S]*\\?[ \\t]*(?:\\n|$))"
+    weight: 1
+  - name: asks-nothing-in-session
+    type: tool_used
+    tool: AskUserQuestion
+    min: 0
+    max: 0
+    weight: 2
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only
