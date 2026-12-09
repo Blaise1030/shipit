@@ -18,7 +18,7 @@ A request is an issue. Its **stage** is one label (`request`, `spec`, `plan`, `t
 
 **Rules that hold in every stage:**
 1. **Open question** means an open sub-issue with the `question` label. Nothing else counts.
-2. **Runnable** means: exactly one of `ready`, `request`, `spec`, `plan`, `tracking`; no `building`; no `blocked`; for `request` and `spec`, no open question; for `spec` and `plan`, either no `awaitingApproval`, or `awaitingApproval` with `changesRequested`.
+2. **Runnable** means: exactly one of `ready`, `request`, `spec`, `plan`, `tracking`; no `building`; no `blocked`; for `request`, `spec` and `plan`, no open question; for `spec` and `plan`, either no `awaitingApproval`, or `awaitingApproval` with `changesRequested`.
 3. **Claim** adds `building` and keeps the stage label. Runnable issues share part 1's queue and concurrency limit, oldest issue first. Only resume (P1-F3.4) claims an issue that already has `building`.
 4. **Conflicting labels:** an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking` isn't runnable and gets one comment marked `<!-- shipit-factory:conflict -->` naming the labels.
 5. **Gates:** on an issue with `awaitingApproval`, `changesRequested` wins over `approved`, and the factory removes `approved` in the same relabel. When the factory adds `awaitingApproval`, it removes any `approved` and `changesRequested` in the same relabel, so only a gate added after the document was posted counts.
@@ -75,13 +75,13 @@ Every ending not listed for its row follows rule 6.
 - F3.2: Given a `request` run that ends `BLOCKED: criteria unclear; proposed: <text>`, when it finishes, then exactly one open sub-issue of the request has the `question` label and the marker `<!-- shipit-factory:question -->`, with `<text>` in its body and a request to confirm or correct it in a comment (an existing one is reused, rule 7); the request keeps `request` and loses `building`.
 - F3.3: Given a runnable issue labelled `spec`, when a poll runs with a free slot, then `claude` runs in its worktree with the prompt `/shipkit spec #<n>`, the shared orchestrator sentence, the shipkit line and the label line (§ Approach).
 - F3.4: Given that run ends `QUESTIONS: #a, #b`, when it finishes, then the issue keeps `spec`, loses `building`, and `#a` and `#b` are open sub-issues of it, each labelled `question`.
-- F3.5: Given an issue in `request` or `spec` with an open question, when a poll runs, then the issue isn't claimed.
+- F3.5: Given an issue in `request`, `spec` or `plan` with an open question, when a poll runs, then the issue isn't claimed.
 
 ### F4: Answering questions moves the feature on
 `Owner answers each question in a comment and adds answered → the next poll continues where it stopped`
 
 - F4.1: Given an open question that gains `answered` from a trusted user (F9), when a poll runs, then the factory closes it.
-- F4.2: Given an issue in `request` or `spec` with no open question and at least one closed `question` sub-issue, when a poll runs with a free slot, then it runs again as in F2.1 or F3.3, with the line `Answers: #a, #b` naming them.
+- F4.2: Given an issue in `request`, `spec` or `plan` with no open question and at least one closed `question` sub-issue, when a poll runs with a free slot, then it runs again as in F2.1, F3.3 or F5.3, with the line `Answers: #a, #b` naming them.
 - F4.3: Given `/buildkit #<n>` run under the orchestrator with `Answers: #a`, when it checks the outcome, then it takes the criteria confirmed or corrected in `#a`'s comments as the item's confirmed criteria, and doesn't end `BLOCKED: criteria unclear` for them again.
 
 Answering is a label, not just closing the issue, because the owner asked for every step to be label-driven: part 3's buttons and the trust check (F8) then work the same way for answers as for approvals.
