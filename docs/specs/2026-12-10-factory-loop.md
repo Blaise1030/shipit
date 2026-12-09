@@ -33,7 +33,11 @@ Acceptance criteria:
 - F1.1: Given a watched repo with an open issue labelled `ready` and a free slot, when a poll runs, then the issue has the `building` label and no longer has `ready` or `blocked`.
 - F1.2: Given a claimed issue with no worktree yet, when its run starts, then a git worktree exists at `<worktreeRoot>/<owner>-<repo>/issue-<n>`, detached at the tip of the repo's default branch as fetched in that poll. If the worktree already exists, the run reuses it unchanged.
 - F1.3: Given a claimed issue, when its run starts, then `claude -p --output-format stream-json` runs in the worktree with the prompt `/buildkit #<n>` followed by the orchestrator line from § Approach. It also gets `--allowedTools` with the configured list, plus `--max-budget-usd` when `budgetUsd` is set.
-- F1.4: Given a claimed issue, when its run starts, then the prompt carries buildkit's `--build-model <b>` and `--review-model <r>` arguments (inside the prompt, after `/buildkit #<n>`; they aren't `claude` CLI flags), each from the first that sets it: a `Models:` line in the issue body (`Models: build <b> · review <r>`, either half optional), then the repo's `models` in `shipit.yml`, then the top-level `models`. A model set nowhere gets no flag, so buildkit falls back to the repo's `Models` rule and then the session model. The factory passes names through as written, and buildkit rejects unknown ones (the run ends `BLOCKED`).
+- F1.4 (changed 2026-12-10, #39): Given a claimed issue, when its run starts, then the prompt carries buildkit's `--build-model <b>` and `--review-model <r>` arguments (inside the prompt, after `/buildkit #<n>`; they aren't `claude` CLI flags). The build model comes from the first that sets it: the `build` half of a `Models:` line in the issue body (`Models: build <b>`), then the repo's `models` in `shipit.yml`, then the top-level `models`. The review model comes only from `shipit.yml` (repo, then top level), so whoever can edit an issue can't pick a weaker reviewer. A model set nowhere gets no flag, so buildkit falls back to the repo's `Models` rule and then the session model. Every model name must match `^[A-Za-z0-9._-]{1,64}$`; buildkit still rejects unknown ones (the run ends `BLOCKED`).
+  - F1.4a: Given an issue whose body has `Models: build haiku · review haiku`, and `shipit.yml` sets `review: opus`, when it's claimed, then the prompt carries `--build-model haiku --review-model opus`. The issue's `review` half is ignored.
+  - F1.4b: Given an issue whose `Models:` line sets only `review`, when it's claimed, then the build model comes from `shipit.yml` exactly as if the line were absent.
+  - F1.4c: Given an issue whose `build` value doesn't match `^[A-Za-z0-9._-]{1,64}$`, when a poll runs, then no `claude` starts, and the issue is blocked as in F2.2 with the reason `invalid build model in Models line`.
+  - F1.4d: Given model names in `shipit.yml` that don't match `^[A-Za-z0-9._-]{1,64}$`, when `shipit-factory start` runs, then it refuses with the field path, as in F5.2.
 - F1.5: Given a running build, when the stream's final result ends with a line starting `DONE: PR <url>`, then the issue has `inReview` and no longer has `building`.
 - F1.6: Given any run, when it ends, then its full stream is in `<logDir>/<owner>-<repo>/issue-<n>-<UTC timestamp>.jsonl`.
 
@@ -148,7 +152,7 @@ repos:
 
 ```ts
 // factory/src/config.ts (NEW)
-interface Models { build?: string; review?: string }   // names pass through; buildkit validates
+interface Models { build?: string; review?: string }   // names match ^[A-Za-z0-9._-]{1,64}$ (F1.4d); buildkit rejects unknown ones
 interface FactoryConfig {
   pollIntervalSeconds: number;
   concurrency: number;
