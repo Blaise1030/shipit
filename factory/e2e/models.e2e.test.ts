@@ -74,4 +74,51 @@ ${extra.repo ?? ""}
     expect(prompt).not.toContain("--review-model");
     expect(prompt).toContain(ORCHESTRATOR_LINE);
   });
+
+  it("F1.4a, F1.4b: an issue's Models line sets only the build model; its review half is ignored", () => {
+    writeConfig({ topLevel: "models:\n  build: sonnet\n  review: opus" });
+    h.setIssues([
+      { repo: "acme/widget", number: 10, title: "Ten", body: "Models: build haiku · review haiku\n", labels: ["factory:ready"] },
+      { repo: "acme/widget", number: 11, title: "Eleven", body: "Models: review haiku\n", labels: ["factory:ready"] },
+    ]);
+    h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
+
+    const out = h.run(["start", "--max-polls", "1"]);
+    expect(out.code).toBe(0);
+
+    const p = prompts();
+    expect(p.get(10)!.split("\n")[0]).toBe("/buildkit #10 --build-model haiku --review-model opus");
+    expect(p.get(11)!.split("\n")[0]).toBe("/buildkit #11 --build-model sonnet --review-model opus");
+  });
+
+  it("F1.4c: an issue with an invalid build model is blocked with the reason, and no claude starts for it", () => {
+    writeConfig({});
+    h.setIssues([
+      { repo: "acme/widget", number: 12, title: "Twelve", body: "Models: build haiku;touch$IFS/tmp/x\n", labels: ["factory:ready"] },
+      { repo: "acme/widget", number: 13, title: "Thirteen", body: "Plain.", labels: ["factory:ready"] },
+    ]);
+    h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
+
+    const out = h.run(["start", "--max-polls", "1"]);
+    expect(out.code).toBe(0);
+
+    // Only the valid issue ran.
+    expect([...prompts().keys()]).toEqual([13]);
+    const twelve = h.issues().find((i) => i.number === 12)!;
+    expect(twelve.labels).toEqual(["factory:blocked"]);
+    expect(twelve.comments).toHaveLength(1);
+    expect(twelve.comments![0]).toContain("invalid build model in Models line");
+  });
+
+  it("F1.4d: start refuses a model name in shipit.yml outside [A-Za-z0-9._-]{1,64}, naming each field", () => {
+    writeConfig({ topLevel: "models:\n  review: opus --x", repo: "    models:\n      build: claude-sonnet-4-5[1m]" });
+    h.setIssues([{ repo: "acme/widget", number: 14, title: "Fourteen", body: "Plain.", labels: ["factory:ready"] }]);
+
+    const out = h.run(["start", "--max-polls", "1"]);
+    expect(out.code).not.toBe(0);
+    expect(out.code).not.toBeNull();
+    expect(out.stderr).toMatch(/^models\.review: /m);
+    expect(out.stderr).toMatch(/^repos\[0\]\.models\.build: /m);
+    expect(h.calls("claude")).toHaveLength(0);
+  });
 });
