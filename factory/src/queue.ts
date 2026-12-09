@@ -30,7 +30,6 @@ export async function readyOldestFirst(f: Factory): Promise<Waiting[]> {
 
 /** Takes the oldest ready issues into the free slots: building on, ready and blocked off. */
 export async function claimOldest(f: Factory): Promise<void> {
-  if (freeSlots(f) <= 0) return;
   const { ready, blocked, building } = f.config.labels;
   for (const w of await readyOldestFirst(f)) {
     if (freeSlots(f) <= 0) return;

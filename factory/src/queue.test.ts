@@ -106,6 +106,26 @@ describe("queue", () => {
     expect(q.started).toEqual(["acme/beta#7", "acme/alpha#2", "acme/beta#8", "acme/alpha#1"]);
   });
 
+  it("F3.2: picks from the ready issues as they are when the slot frees, not as they were queued", async () => {
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-01T00:00:00Z"),
+      issue("acme/alpha", 2, "2026-12-02T00:00:00Z"),
+      issue("acme/beta", 3, "2026-12-03T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    // While the slot is busy, #2 loses ready and an older ready issue appears in beta.
+    gh.issues[1]!.labels = [];
+    gh.issues.push(issue("acme/beta", 9, "2026-11-30T00:00:00Z"));
+    q.end("acme/alpha#1");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1", "acme/beta#9"]);
+    q.end("acme/beta#9");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1", "acme/beta#9", "acme/beta#3"]);
+  });
+
   it("F3.2: compares creation times as instants, not as text", async () => {
     // beta's 01:00+02:00 is 23:00Z the day before: older than alpha's issue, though it sorts later as text.
     const gh = memoryGitHub([

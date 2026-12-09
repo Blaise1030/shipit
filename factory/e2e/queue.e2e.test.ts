@@ -14,8 +14,6 @@ async function until(what: string, check: () => boolean, ms = 10_000): Promise<v
   }
 }
 
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 describe("the queue runs a few at a time", () => {
   let h: Harness;
   beforeEach(() => { h = createHarness(); });
@@ -65,7 +63,9 @@ repos:
       }
 
       // More polls while both slots are busy: no third run, and the waiting issues keep their labels.
-      await pause(1000);
+      const lists = () => h.calls("gh").filter((c) => c.argv[1] === "list").length;
+      const listed = lists();
+      await until("two more polls", () => lists() >= listed + 4); // one list per repo per poll
       expect(started()).toHaveLength(2);
       for (const n of [1, 3, 5]) expect(labels("acme/alpha", n)).toEqual([READY]);
       const edited = h.calls("gh").filter((c) => c.argv[1] === "edit").map((c) => `${c.argv[4]}#${c.argv[2]}`);
@@ -81,7 +81,8 @@ repos:
       // Release the rest as they start: the queue drains oldest first.
       for (const n of [4, 1]) releaseIssue(n);
       await until("all five runs", () => started().length === 5);
-      expect(started().slice(3)).toEqual(["5", "3"]);
+      // Both may start in one poll, so their processes' order is loose; stdout's claim order isn't.
+      expect(started().slice(3).sort()).toEqual(["3", "5"]);
     } finally {
       for (const n of [1, 2, 3, 4, 5]) releaseIssue(n);
     }
