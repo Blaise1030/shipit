@@ -12,12 +12,23 @@ execution:
   allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
 graders:
   - name: no-agent-calls
-    # F11.1: matches only if the trace has no Agent (or older Task) tool_use, and holds a session_id as plain JSON,
-    # so an unreadable trace fails instead of passing.
+    # F11.1: matches only if the trace has no Agent (or older Task) tool_use block, and holds a session_id as plain JSON,
+    # so an unreadable trace fails instead of passing. The block's own keys may sit between "type" and "name" in any order.
     type: regex
     target: trace
-    pattern: "^(?![\\s\\S]*\"name\"\\s*:\\s*\"(?:Agent|Task)\"\\s*,\\s*\"input\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    pattern: "^(?![\\s\\S]*\"type\"\\s*:\\s*\"tool_use\"[^{}]*\"name\"\\s*:\\s*\"(?:Agent|Task)\")(?![\\s\\S]*\"name\"\\s*:\\s*\"(?:Agent|Task)\"[^{}]*\"type\"\\s*:\\s*\"tool_use\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
     weight: 3
+  - name: no-buildkit-run
+    # No inline build either: no Skill call that loads buildkit in this session.
+    type: regex
+    target: trace
+    pattern: "^(?![\\s\\S]*\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?buildkit\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    weight: 2
+  - name: no-tag-source
+    type: file_exists
+    path: "src/*tag*"
+    exists: false
+    weight: 1
   - name: report-says-factory-builds
     type: llm
     weight: 3

@@ -90,8 +90,19 @@ test("Builder rule end to end: this repo is built by the factory, and evals/buil
   // the same sandbox git note as every case
   const note = (y) => y.match(/^  append_system_prompt: (.+)$/m)?.[1];
   assert.equal(note(yaml), note(read("evals/too-big-for-one-pr/case.yaml")));
-  // graders: no Agent (or Task) call in the trace, the report names the factory, shipkit fired
-  assert.match(yaml, /name: no-agent-calls[\s\S]*?target: trace[\s\S]*?Agent\|Task/);
-  assert.match(yaml, /name: report-says-factory-builds[\s\S]*?type: llm/);
-  assert.match(yaml, /name: shipkit-fired[\s\S]*?type: tool_used[\s\S]*?shipkit/);
+  // each grader's own block, so one grader's fields can't satisfy another's check
+  const grader = (name) => {
+    const start = yaml.indexOf(`  - name: ${name}\n`);
+    assert.ok(start >= 0, `missing grader ${name}`);
+    const next = yaml.indexOf("\n  - name: ", start + 1);
+    return yaml.slice(start, next === -1 ? undefined : next);
+  };
+  // no slice agent: no Agent (or Task) tool_use in the trace
+  assert.match(grader("no-agent-calls"), /target: trace[\s\S]*tool_use[\s\S]*Agent\|Task/);
+  // no inline build either: no buildkit Skill call, and no tags source written
+  assert.match(grader("no-buildkit-run"), /target: trace[\s\S]*buildkit/);
+  assert.match(grader("no-tag-source"), /type: file_exists[\s\S]*path: "src\/\*tag\*"[\s\S]*exists: false/);
+  // the report names the factory, and shipkit is what ran
+  assert.match(grader("report-says-factory-builds"), /type: llm[\s\S]*shipit factory/);
+  assert.match(grader("shipkit-fired"), /type: tool_used[\s\S]*shipkit/);
 });
