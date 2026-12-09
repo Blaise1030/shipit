@@ -1,6 +1,6 @@
 # Factory intake, questions and approvals: slice plan
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-intake.md](../specs/2026-12-10-factory-intake.md)
 - Parent: <tracker id>
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
