@@ -37,4 +37,24 @@ repos:
       },
     });
   });
+
+  it("reads models at the top level and per repo, both halves, names as written", () => {
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `models:
+  build: sonnet
+  review: opus
+repos:
+  - github: acme/widget
+    path: /src/widget
+    models:
+      build: haiku
+      review: claude-opus-4-1[1m]
+  - github: acme/gadget
+    path: /src/gadget
+`);
+    const loaded = loadConfig(file);
+    if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
+    expect(loaded.config.models).toEqual({ build: "sonnet", review: "opus" });
+    expect(loaded.config.repos.map((r) => r.models)).toEqual([{ build: "haiku", review: "claude-opus-4-1[1m]" }, undefined]);
+  });
 });

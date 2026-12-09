@@ -118,6 +118,47 @@ describe("poll", () => {
     await poll(factory);
     expect(requests.map((r) => r.issue)).toEqual([8, 7]);
   });
+
+  it("starts each run with its models from the issue's Models: line, then the repo, then the top level", async () => {
+    const gh = memoryGitHub([
+      { ...issue(7, [LABELS.ready]), body: "Fix it.\nModels: build haiku" },
+      issue(8, [LABELS.ready]),
+    ]);
+    const { d, requests } = deps(gh.github);
+    const cfg = config({
+      concurrency: 2,
+      // The top level sets both, so a repo/top mix-up shows in either half.
+      models: { build: "opus", review: "opus" },
+      repos: [{ github: "acme/widget", path: "/src/widget", models: { build: "sonnet" } }],
+    });
+    await poll(createFactory(cfg, d));
+    expect(requests.map((r) => [r.issue, r.models])).toEqual([
+      [7, { build: "haiku", review: "opus" }],
+      [8, { build: "sonnet", review: "opus" }],
+    ]);
+  });
+
+  it("applies a repo's models only to that repo's issues", async () => {
+    const issues = [{ ...issue(7, [LABELS.ready]), repo: "acme/widget" }, { ...issue(9, [LABELS.ready]), repo: "acme/gadget" }];
+    const github: GitHub = {
+      async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
+      async setLabels() {},
+    };
+    const { d, requests } = deps(github);
+    const cfg = config({
+      concurrency: 2,
+      models: { build: "opus", review: "opus" },
+      repos: [
+        { github: "acme/widget", path: "/src/widget", models: { build: "sonnet", review: "haiku" } },
+        { github: "acme/gadget", path: "/src/gadget" },
+      ],
+    });
+    await poll(createFactory(cfg, d));
+    expect(requests.map((r) => [r.repo, r.issue, r.models])).toEqual([
+      ["acme/widget", 7, { build: "sonnet", review: "haiku" }],
+      ["acme/gadget", 9, { build: "opus", review: "opus" }],
+    ]);
+  });
 });
 
 describe("start", () => {
