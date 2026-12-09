@@ -31,6 +31,28 @@ export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinish
   f.warn(`${a.repo}#${a.issue} ${reason(result)}; marked ${blocked}; log ${a.run.logFile}`);
 }
 
+/**
+ * Blocks a claimed issue whose run can't start in a way the next poll won't fix (its worktree
+ * path holds something else), with one comment giving `why`. Same relabel-then-comment order.
+ * False when the relabel fails, so the caller keeps the claim and the next poll tries again.
+ */
+export async function blockUnstartable(f: Factory, c: { repo: string; issue: number }, why: string): Promise<boolean> {
+  const { blocked, building } = f.config.labels;
+  try {
+    await f.github.setLabels(c.repo, c.issue, [blocked], [building]);
+  } catch (err) {
+    f.warn(`${c.repo}#${c.issue} couldn't be marked ${blocked}: ${(err as Error).message}`);
+    return false;
+  }
+  try {
+    await f.github.comment(c.repo, c.issue, `shipit-factory: the run couldn't start: ${why}. Move it out of the way, then add the ready label again.`);
+  } catch (err) {
+    f.warn(`${c.repo}#${c.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
+  }
+  f.warn(`${c.repo}#${c.issue} couldn't start: ${why}; marked ${blocked}`);
+  return true;
+}
+
 function reason(result: Exclude<Unfinished, { kind: "blocked" }>): string {
   if (result.kind === "timedOut") return `timed out after ${result.minutes} minutes`;
   const exit = result.exitCode === null ? "no exit code" : `exit ${result.exitCode}`;
