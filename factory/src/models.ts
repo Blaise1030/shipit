@@ -1,7 +1,8 @@
 // Which models a run uses (F1.4). Build comes from the first that sets it: the issue's `Models:`
 // line, then the repo's `models` in shipit.yml, then the top-level `models`. Review comes only from
-// shipit.yml: anyone who can edit an issue must not pick a weaker reviewer. Every name must match
-// MODEL_NAME (config.ts checks shipit.yml at start; resolveModels refuses an issue's). They become
+// shipit.yml, so an issue's `review` half never becomes the flag. Every name must match
+// MODEL_NAME, so it can't add text or arguments to the prompt (config.ts checks shipit.yml at
+// start; resolveModels refuses an issue's). They become
 // arguments inside the prompt, after `/buildkit #<n>`, never `claude` CLI flags.
 import type { Models } from "./config.ts";
 
@@ -17,7 +18,8 @@ export function isModelName(name: string): boolean {
 export function buildModelFromIssue(body: string): string | undefined {
   const line = /^[ \t]*Models:(.*)$/m.exec(body);
   if (!line) return undefined;
-  return /\bbuild[ \t]+([^\s·]+)/.exec(line[1]!)?.[1];
+  // `build` as its own word: after the colon, a space or the `·`, never inside `pre-build`.
+  return /(?:^|[\s·])build[ \t]+([^\s·]+)/.exec(line[1]!)?.[1];
 }
 
 /** The run's models, or why the issue can't run: its build value isn't a model name. */

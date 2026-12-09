@@ -27,6 +27,11 @@ describe("buildModelFromIssue", () => {
   it("only reads a Models: line that starts a line, so prose doesn't set a model", () => {
     expect(buildModelFromIssue("We discussed Models: build haiku earlier.")).toBeUndefined();
   });
+
+  it("reads `build` only as its own word, not the end of a hyphenated review name", () => {
+    expect(buildModelFromIssue("Models: review pre-build sonnet")).toBeUndefined();
+    expect(buildModelFromIssue("Models: review opus-build x · build haiku")).toBe("haiku");
+  });
 });
 
 describe("isModelName", () => {
