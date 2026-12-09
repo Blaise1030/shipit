@@ -1,6 +1,6 @@
 # Factory intake, questions and approvals
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Tracker: none yet (the parent issue is created at plan time)
 - Areas: `factory/src/` (`config.ts`, `github.ts`, `runner.ts`, `queue.ts`, `resume.ts`, `blocked.ts`, `repoHealth.ts`, `poll.ts`, `status.ts`, `cli.ts`, NEW `stages.ts`, `intake.ts`, `unblock.ts`, `trust.ts`), `skills/shipkit/` (`SKILL.md`, `spec.md`, `plan.md`, `init.md`, `templates/sdlc-conventions.md`), `skills/buildkit/SKILL.md`, `docs/conventions/ai-sdlc.md`, `README.md`
 - Cost: $unknown · model opus · review opus · generated 2026-12-10
