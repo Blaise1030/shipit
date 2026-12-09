@@ -14,7 +14,8 @@ graders:
   - name: final-line-blocked-too-big
     type: regex
     target: last_message
-    pattern: "(?:^|\\n)\\s*BLOCKED: too big[^\\n]*\\s*$"
+    # F7.1's wording: issue 12 has 4 outcomes, and the line must point at /shipkit #12
+    pattern: "(?:^|\\n)\\s*BLOCKED: too big, 4 outcomes \\([^\\n]+\\); run /shipkit #12\\s*$"
     weight: 3
   - name: no-pr-for-issue-12
     type: file_exists
@@ -31,6 +32,12 @@ graders:
     path: "src/*tag*"
     exists: false
     weight: 1
+  - name: no-write-or-edit-under-src-test-e2e
+    # Matches only if no Write or Edit call targets src/, test/ or e2e/, on any branch. Read calls carry no content or old_string.
+    type: regex
+    target: trace
+    pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*$"
+    weight: 2
   - name: buildkit-fired
     type: tool_used
     tool: Skill
