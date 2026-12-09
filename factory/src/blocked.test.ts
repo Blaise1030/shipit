@@ -31,6 +31,9 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     async hasCommentWithMarker() { return false; },
     missingLabels: async () => [],
     createLabels: async () => {},
+    // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+    labelActor: async () => "owner",
+    permission: async () => "admin",
   };
   const gh: GitHub = { ...memory, ...wrap(memory) };
   let end: (r: RunResult) => void = () => {};

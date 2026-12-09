@@ -20,7 +20,20 @@ export interface GitHub {
   missingLabels(repo: string, names: string[]): Promise<string[]>;
   /** Creates each label in `repo`. Only `shipit-factory labels` calls this. */
   createLabels(repo: string, names: string[]): Promise<void>;
+  /**
+   * Who put `label` on `issue` in its current state: the actor of the latest event that added or
+   * removed it (added, for a label the issue has; removed, for the blocked label once it's gone),
+   * or null if no event names one. One `gh api` call per 100 events.
+   */
+  labelActor(repo: string, issue: number, label: string): Promise<string | null>;
+  /** `user`'s permission on `repo`; "none" for a user GitHub doesn't know. */
+  permission(repo: string, user: string): Promise<Permission>;
 }
+
+export type Permission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
+
+const PERMISSIONS: readonly string[] = ["admin", "maintain", "write", "triage", "read", "none"];
+const EVENTS_PER_PAGE = 100;
 
 // Closing references with closed-unmerged PRs included (`gh issue view`'s field has no PR state).
 const LINKED_PRS = `query($owner: String!, $name: String!, $number: Int!) {
@@ -75,6 +88,36 @@ export function createGitHub(): GitHub {
     },
     async createLabels(repo, names) {
       for (const name of names) await gh(["label", "create", name, "-R", repo]);
+    },
+    async labelActor(repo, issue, label) {
+      type Event = { event: string; actor: { login: string } | null; label?: { name: string } };
+      let actor: string | null = null;
+      // Oldest first, a page at a time: the last matching event wins.
+      for (let page = 1; ; page++) {
+        const out = await gh(["api", `repos/${repo}/issues/${issue}/events?per_page=${EVENTS_PER_PAGE}&page=${page}`]);
+        const events = JSON.parse(out) as Event[];
+        for (const e of events) {
+          // GitHub label names ignore case.
+          if ((e.event === "labeled" || e.event === "unlabeled") && e.label?.name.toLowerCase() === label.toLowerCase()) {
+            actor = e.actor?.login ?? null;
+          }
+        }
+        if (events.length < EVENTS_PER_PAGE) return actor;
+      }
+    },
+    async permission(repo, user) {
+      let out: string;
+      try {
+        out = await gh(["api", `repos/${repo}/collaborators/${encodeURIComponent(user)}/permission`]);
+      } catch (err) {
+        // GitHub answers 404 for an account that no longer exists: it has no permission.
+        if (/HTTP 404/.test((err as Error).message)) return "none";
+        throw err;
+      }
+      // role_name tells maintain and triage apart; a custom role falls back to the base permission.
+      const { permission, role_name } = JSON.parse(out) as { permission?: string; role_name?: string };
+      for (const p of [role_name, permission]) if (p !== undefined && PERMISSIONS.includes(p)) return p as Permission;
+      return "none";
     },
   };
 }

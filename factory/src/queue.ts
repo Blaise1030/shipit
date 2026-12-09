@@ -4,6 +4,7 @@
 import type { Models } from "./config.ts";
 import { resolveModels } from "./models.ts";
 import type { Factory } from "./poll.ts";
+import { noteUntrusted, trusted } from "./trust.ts";
 
 interface Waiting { repo: string; clone: string; issue: number; createdAt: number; models: Models; invalid?: string }
 
@@ -29,7 +30,10 @@ export async function oldestFirst(f: Factory, label: string): Promise<Waiting[]>
   return waiting.sort((a, b) => a.createdAt - b.createdAt);
 }
 
-/** Takes the oldest ready issues into the free slots: building on, ready and blocked off. */
+/**
+ * Takes the oldest ready issues into the free slots: building on, ready and blocked off. Ready
+ * counts only from a collaborator with write access (F9); one that isn't is skipped, with a comment.
+ */
 export async function claimOldest(f: Factory): Promise<void> {
   const { ready, blocked, building } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
@@ -37,6 +41,10 @@ export async function claimOldest(f: Factory): Promise<void> {
   for (const w of await oldestFirst(f, ready)) {
     if (freeSlots(f) <= 0) return;
     if (taken.has(`${w.repo}#${w.issue}`)) continue;
+    if (!(await trusted(f.github, w.repo, w.issue, ready))) {
+      if (await noteUntrusted(f.github, w.repo, w.issue, ready)) f.log(`${w.repo}#${w.issue} ignored: ${ready} added without write access`);
+      continue;
+    }
     await f.github.setLabels(w.repo, w.issue, [building], [ready, blocked]);
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models, invalid: w.invalid });
     f.log(`${w.repo}#${w.issue} claimed`);

@@ -39,6 +39,9 @@ function memoryGitHub(issues: MemoryIssue[]) {
     async hasCommentWithMarker(repo, n, marker) { return find(repo, n).comments.some((c) => c.includes(marker)); },
     missingLabels: async () => [],
     createLabels: async () => {},
+    // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+    labelActor: async () => "owner",
+    permission: async () => "admin",
   };
   return github;
 }

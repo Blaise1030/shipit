@@ -37,6 +37,9 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
     ...noPrs,
     missingLabels: async () => [],
     createLabels: async () => {},
+    // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+    labelActor: async () => "owner",
+    permission: async () => "admin",
   };
   return { github, issues, listCalls };
 }
@@ -159,6 +162,9 @@ describe("poll", () => {
       ...noPrs,
       missingLabels: async () => [],
       createLabels: async () => {},
+      // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+      labelActor: async () => "owner",
+      permission: async () => "admin",
     };
     const { d, requests } = deps(github);
     const cfg = config({

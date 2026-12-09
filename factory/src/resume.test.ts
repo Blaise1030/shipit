@@ -41,6 +41,9 @@ function memoryGitHub(issues: FakeIssue[]) {
     hasCommentWithMarker: async () => false,
     missingLabels: async () => [],
     createLabels: async () => {},
+    // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+    labelActor: async () => "owner",
+    permission: async () => "admin",
   };
   return { github, issues, lists };
 }
@@ -108,6 +111,9 @@ describe("resume after a restart (F3.4)", () => {
       hasCommentWithMarker: async () => false,
       missingLabels: async () => [],
       createLabels: async () => {},
+      // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
+      labelActor: async () => "owner",
+      permission: async () => "admin",
     };
     const { d, requests } = deps(github);
     const cfg = { ...config(3), repos: [{ github: "acme/widget", path: "/src/widget" }, { github: "acme/gadget", path: "/src/gadget" }] };
