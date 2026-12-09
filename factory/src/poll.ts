@@ -9,6 +9,7 @@ import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, settleUnfinished } from "./blocked.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
+import { writeStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
 export interface PollDeps {
@@ -45,6 +46,7 @@ export async function poll(f: Factory): Promise<void> {
   await resumeLeftovers(f);
   await claimOldest(watching);
   await run(f);
+  await writeStatus(f); // ~/.shipit/status.json, for `shipit-factory status`
 }
 
 /** Waits for every active run to end, then finishes them: what a last poll leaves running. */

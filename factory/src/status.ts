@@ -1,0 +1,235 @@
+// What the factory is doing (F6): ~/.shipit/status.json, written each poll, read by
+// `shipit-factory status`. The file is internal (part 3 defines any public shape). It is also the
+// single-instance lock (F6.3): a factory holds it from start to stop, and a file whose pid is
+// alive means a factory is running.
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { expandHome, type RepoConfig } from "./config.ts";
+import type { GitHub } from "./github.ts";
+import type { Factory } from "./poll.ts";
+import { oldestFirst } from "./queue.ts";
+import { lastState } from "./repoHealth.ts";
+import type { Run } from "./runner.ts";
+
+export interface IssueRef { number: number; title: string }
+/** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
+export interface RunningIssue extends IssueRef { startedAt: string | null; logFile: string | null }
+export interface RepoStatus {
+  github: string;
+  state: string;
+  running: RunningIssue[];
+  queued: IssueRef[];
+  blocked: IssueRef[];
+  inReview: IssueRef[];
+  /** Set when the repo's issues couldn't be listed this poll; its lists are then empty. */
+  error?: string;
+}
+export interface StatusFile { pid: number; startedAt: string; lastPollAt: string | null; repos: RepoStatus[] }
+export interface StatusHolder { path: string; pid: number; startedAt: string }
+
+export type Claim = { ok: true; holder: StatusHolder } | { ok: false; pid: number };
+export interface CommandOutput { code: number; stdout: string; stderr: string }
+
+export function statusPath(): string {
+  return expandHome("~/.shipit/status.json");
+}
+
+/** Whether a process with `pid` exists. EPERM means it exists but belongs to another user. */
+export function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** The file's pid, or null when it isn't a status file: 0 and negatives name process groups, never one factory. */
+function pidIn(text: string | null): number | null {
+  if (text === null) return null;
+  try {
+    const pid = (JSON.parse(text) as { pid?: unknown }).pid;
+    return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+function readOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+const isCode = (err: unknown, code: string) => (err as NodeJS.ErrnoException).code === code;
+const sleepSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** How long a start waits for another start's stale-file takeover to finish before giving up. */
+const TAKEOVER_WAIT_MS = 2_000;
+
+/**
+ * Claims the status file for this process, or reports the live factory holding it.
+ * The file appears whole and only if absent (a hard link of a finished temp file), so of two
+ * starts racing, one wins. A file whose pid is dead (or that isn't a status file) is stale; it is
+ * removed only under `<path>.takeover`, made exclusively and checked again inside, so two starts
+ * can't each remove what the other just claimed.
+ */
+export function claimStatus(path: string, opts: { pid?: number; now?: Date; alive?: (pid: number) => boolean } = {}): Claim {
+  const { pid = process.pid, now = new Date(), alive = isAlive } = opts;
+  mkdirSync(dirname(path), { recursive: true });
+  const holder: StatusHolder = { path, pid, startedAt: now.toISOString() };
+  const mine = `${path}.${pid}.claim`;
+  const takeover = `${path}.takeover`;
+  writeFileSync(mine, JSON.stringify({ pid, startedAt: holder.startedAt, lastPollAt: null, repos: [] } satisfies StatusFile), { mode: 0o600 });
+  try {
+    const giveUpAt = Date.now() + TAKEOVER_WAIT_MS;
+    for (;;) {
+      try {
+        linkSync(mine, path);
+        return { ok: true, holder };
+      } catch (err) {
+        if (!isCode(err, "EEXIST")) throw err;
+      }
+      const seen = readOrNull(path);
+      if (seen === null) continue; // gone since the link: try the link again
+      const other = pidIn(seen);
+      if (other !== null && alive(other)) return { ok: false, pid: other };
+      try {
+        writeFileSync(takeover, String(pid), { flag: "wx" });
+      } catch (err) {
+        if (!isCode(err, "EEXIST")) throw err;
+        if (Date.now() > giveUpAt) throw new Error(`can't claim ${path}: ${takeover} is in the way; delete it if no other shipit-factory is starting`);
+        sleepSync(10);
+        continue;
+      }
+      try {
+        // Checked again under the takeover lock. Only a file that is there and stale is removed:
+        // nobody else removes it, and no new claim can land while it is there. A missing file
+        // is left alone, since another start's claim can land in it at any moment.
+        const text = readOrNull(path);
+        const holderPid = pidIn(text);
+        if (text !== null && (holderPid === null || !alive(holderPid))) rmSync(path, { force: true });
+      } finally {
+        unlinkSync(takeover);
+      }
+    }
+  } finally {
+    rmSync(mine, { force: true });
+  }
+}
+
+/** Removes the status file when the factory stops, unless another factory has since taken it over. */
+export function releaseStatus(holder: StatusHolder): void {
+  if (pidIn(readOrNull(holder.path)) === holder.pid) rmSync(holder.path, { force: true });
+}
+
+const holders = new WeakMap<Factory, StatusHolder>();
+/** When each run was first seen by a poll: the factory's runs carry no start time. */
+const runStarts = new WeakMap<Run, string>();
+
+/** Makes `writeStatus` write `f`'s status to the holder's file; without it the step does nothing. */
+export function attachStatus(f: Factory, holder: StatusHolder): void {
+  holders.set(f, holder);
+}
+
+/** One repo's issues, by label. Queued order is the queue's own: oldest first. */
+async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<RepoStatus> {
+  const { ready, blocked, building, inReview } = f.config.labels;
+  const state = lastState(f, repo.github) ?? "not checked yet";
+  const titles = new Map<number, string>();
+  const github: GitHub = {
+    ...f.github,
+    async issuesWithLabel(r, label, s) {
+      const issues = await f.github.issuesWithLabel(r, label, s);
+      for (const i of issues) titles.set(i.number, i.title);
+      return issues;
+    },
+  };
+  const list = async (label: string) =>
+    (await github.issuesWithLabel(repo.github, label)).map((i): IssueRef => ({ number: i.number, title: i.title }));
+  try {
+    const mine = [...f.claimed, ...f.active].filter((c) => c.repo === repo.github).map((c) => c.issue);
+    const queued = (await oldestFirst({ ...f, github, config: { ...f.config, repos: [repo] } }, ready))
+      .filter((w) => !mine.includes(w.issue))
+      .map((w): IssueRef => ({ number: w.issue, title: titles.get(w.issue) ?? "" }));
+    const runs = f.active.filter((a) => a.repo === repo.github);
+    const labelled = await list(building);
+    const running = [...labelled, ...runs.filter((a) => !labelled.some((i) => i.number === a.issue)).map((a) => ({ number: a.issue, title: titles.get(a.issue) ?? "" }))]
+      .map((i): RunningIssue => {
+        const run = runs.find((a) => a.issue === i.number)?.run;
+        if (!run) return { ...i, startedAt: null, logFile: null };
+        if (!runStarts.has(run)) runStarts.set(run, now);
+        return { ...i, startedAt: runStarts.get(run)!, logFile: run.logFile };
+      });
+    // Blocked and ready again is waiting for a retry: it shows as queued only.
+    const blockedOnly = (await list(blocked)).filter((i) => !queued.some((q) => q.number === i.number));
+    return { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview) };
+  } catch (err) {
+    return { github: repo.github, state, running: [], queued: [], blocked: [], inReview: [], error: (err as Error).message.split("\n")[0]! };
+  }
+}
+
+/** A poll step: writes the status file, whole, by renaming a finished temp file over it. */
+export async function writeStatus(f: Factory): Promise<void> {
+  const holder = holders.get(f);
+  if (!holder) return;
+  try {
+    const now = new Date().toISOString();
+    const repos: RepoStatus[] = [];
+    for (const repo of f.config.repos) repos.push(await repoStatus(f, repo, now));
+    const file: StatusFile = { pid: holder.pid, startedAt: holder.startedAt, lastPollAt: now, repos };
+    const temp = `${holder.path}.${holder.pid}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(file)}\n`, { mode: 0o600 });
+    renameSync(temp, holder.path);
+  } catch (err) {
+    f.warn(`status not written: ${(err as Error).message}`);
+  }
+}
+
+/** 90 → "1m 30s"; 3690 → "1h 1m 30s". */
+function elapsed(fromIso: string, now: Date): string {
+  const total = Math.max(0, Math.floor((now.getTime() - Date.parse(fromIso)) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h) return `${h}h ${m}m ${s}s`;
+  if (m) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function section(name: string, items: string[]): string[] {
+  return items.length ? [`  ${name}:`, ...items.map((i) => `    ${i}`)] : [`  ${name}: none`];
+}
+
+export function renderStatus(s: StatusFile, now: Date): string {
+  const poll = s.lastPollAt === null ? "no poll yet" : `last poll ${elapsed(s.lastPollAt, now)} ago`;
+  const lines = [`shipit-factory running (pid ${s.pid}) since ${s.startedAt}; ${poll}`];
+  for (const r of s.repos) {
+    lines.push(
+      "",
+      `${r.github}  ${r.state}`,
+      ...(r.error === undefined ? [] : [`  can't list issues: ${r.error}`]),
+      ...section("Running", r.running.map((i) =>
+        i.startedAt === null ? `#${i.number} ${i.title} (not started)` : `#${i.number} ${i.title} (${elapsed(i.startedAt, now)}), log ${i.logFile}`)),
+      ...section("Queued", r.queued.map((i) => `#${i.number} ${i.title}`)),
+      ...section("Blocked", r.blocked.map((i) => `#${i.number} ${i.title}`)),
+      ...section("In review", r.inReview.map((i) => `#${i.number} ${i.title}`)),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** `shipit-factory status`: the running factory's status, or that none is running (exit 1). */
+export function statusCommand(path: string, now: Date, alive: (pid: number) => boolean = isAlive): CommandOutput {
+  const text = readOrNull(path);
+  const pid = pidIn(text);
+  if (text === null || pid === null || !alive(pid)) {
+    return { code: 1, stdout: "", stderr: "shipit-factory isn't running\n" };
+  }
+  const file = JSON.parse(text) as StatusFile;
+  if (!Array.isArray(file.repos)) return { code: 1, stdout: "", stderr: "shipit-factory isn't running\n" };
+  return { code: 0, stdout: renderStatus(file, now), stderr: "" };
+}

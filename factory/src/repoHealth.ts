@@ -101,6 +101,11 @@ export function isWatching(f: Factory, repo: string): boolean {
   return lastStates.get(f)?.get(repo) === "watching";
 }
 
+/** `repo`'s described state at the last check, or undefined before one: `status` shows this. */
+export function lastState(f: Factory, repo: string): string | undefined {
+  return lastStates.get(f)?.get(repo);
+}
+
 /**
  * A poll step: checks every repo again, logs any whose state changed, and returns the factory
  * narrowed to the repos that are watching, so no other repo's issues are claimed.
