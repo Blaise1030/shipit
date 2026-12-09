@@ -18,7 +18,7 @@
 <details><summary>red: <test></summary>
 
 ```
-<cat $TMPDIR/buildkit/<item>/red-<test>.txt, whole: one block per new test>
+<cat ${TMPDIR:-/tmp}/buildkit/<item>/red-<test>.txt, whole: one block per new test>
 ```
 </details>
 

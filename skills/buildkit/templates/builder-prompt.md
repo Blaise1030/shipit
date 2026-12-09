@@ -19,6 +19,6 @@ If one problem survives 3 failed fixes, stop at once and report it as BLOCKED. R
 
 ## Report
 End with exactly one of:
-DONE: commits <first>..<last>; the evidence folder $TMPDIR/buildkit/<item>/ with a red-run file per new test (build.md § The cycle, step 2); then, pasted (not retold), the green run of the tests the project requires
+DONE: commits <first>..<last>; the evidence folder ${TMPDIR:-/tmp}/buildkit/<item>/ with a red-run file per new test (build.md § The cycle, step 2); then, pasted (not retold), the green run of the tests the project requires
 BLOCKED: <what blocks you, e.g. "3 failed fixes on <problem>">; <command output>; the red-run files saved so far
 ```

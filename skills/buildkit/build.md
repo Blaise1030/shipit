@@ -38,7 +38,7 @@ For each behaviour:
 
 1. **Red.** Write one test for one behaviour, named for what the code should do. Read [writing-good-tests.md](writing-good-tests.md) before writing or changing any test: name the break the test catches, and exercise the real thing, not a mock.
 2. **Watch it fail.** Run that test alone. It must fail, not error, with the message you expected, because the behaviour is missing rather than because of a typo. A missing function or export is an error, not a failure: add a do-nothing stub, so the assertion is what fails. If it passes straight away, it tests something that already exists: fix the test. If it errors, fix the error and run it again.
-   - **Save the run that fails on its assertion,** unedited, in the item's evidence folder outside the repo: `<cmd> 2>&1 | tee $TMPDIR/buildkit/<item>/red-<test>.txt`. One folder per item, so parallel slices don't collide. review.md pastes these files into the PR.
+   - **Save the run that fails on its assertion,** unedited, in the item's evidence folder outside the repo: `d="${TMPDIR:-/tmp}/buildkit/<item>"; mkdir -p "$d" && <cmd> 2>&1 | tee "$d/red-<test>.txt"`. One folder per item, so parallel slices don't collide. review.md pastes these files into the PR.
    - **If a test's name or assertion changes later** (after a review, say), watch it fail again and save that run over the old one, so the PR shows the red run of the test as it is now. To make it fail, stub or break the code, then restore it (`git checkout -- <file>`) and watch the test pass before committing.
 3. **Green.** Write the least code that makes it pass. Nothing the test doesn't ask for.
 4. **Watch it pass.** Run it again, with the tests around it. A test that still fails means fix the code, not the test.
