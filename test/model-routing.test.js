@@ -40,11 +40,11 @@ test("M3: the runner accepts the build only with red, green and test_critic evid
   const b = builder();
   // Blocker 1: test_critic runs in the runner, on the review model
   assert.match(b, /On `DONE`, run step 8 yourself: `test_critic`, on the review model/);
-  // re-check Blocker: findings go back through a fresh builder with a findings slot
-  assert.match(b, /fresh builder from the same template, with `## Findings to fix` filled/);
-  assert.match(read("skills/buildkit/templates/builder-prompt.md"), /## Findings to fix[\s\S]*Fixing these through § The cycle is your job/);
+  // re-check Blockers: the runner fixes findings itself; no second builder, so no rebuild and no reset budget
+  assert.match(b, /Fix its findings yourself, through § The cycle, on your own model\. Don't start another builder\./);
+  assert.doesNotMatch(read("skills/buildkit/templates/builder-prompt.md"), /Findings to fix/);
   assert.match(b, /\*\*Accept\*\* only with evidence: the pasted red run[^\n]*green run[^\n]*`test_critic` findings resolved/);
-  assert.match(b, /send it back once the same way, naming what's missing in `## Findings to fix`; if it's missing again, take over/);
+  assert.match(b, /If any is missing, take over for that part: a test with no red run is redone through § The cycle/);
 });
 
 test("M4: BLOCKED or 3 failed fixes hands the build back to the runner, logged", () => {
