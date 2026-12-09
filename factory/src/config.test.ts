@@ -57,4 +57,79 @@ repos:
     expect(loaded.config.models).toEqual({ build: "sonnet", review: "opus" });
     expect(loaded.config.repos.map((r) => r.models)).toEqual([{ build: "haiku", review: "claude-opus-4-1[1m]" }, undefined]);
   });
+
+  function errorsFor(yaml: string): string[] {
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, yaml);
+    const loaded = loadConfig(file);
+    if (loaded.ok) throw new Error("expected loadConfig to refuse this file");
+    return loaded.errors;
+  }
+
+  it("names every bad field by its path: unknown keys, wrong types and missing required fields", () => {
+    expect(errorsFor(`pollIntervalSeconds: often
+concurrency: 0
+runTimeoutMinutes: -1
+budgetUsd: lots
+worktreeRoot: 3
+logDir: [a]
+models: { build: 5, size: big }
+labels: { ready: 7, lanes: x }
+allowedTools: [Read, 3]
+colour: blue
+repos:
+  - github: acme/widget
+    path: /src/widget
+    extra: 1
+  - github: not-a-slug
+    models: haiku
+  - path: /src/gadget
+`)).toEqual([
+      "pollIntervalSeconds: must be a number greater than 0",
+      "concurrency: must be a whole number greater than 0",
+      "runTimeoutMinutes: must be a number greater than 0",
+      "budgetUsd: must be a number greater than 0",
+      "worktreeRoot: must be a string",
+      "logDir: must be a string",
+      "models.build: must be a string",
+      "models.size: unknown key",
+      "labels.ready: must be a string",
+      "labels.lanes: unknown key",
+      "allowedTools[1]: must be a string",
+      "colour: unknown key",
+      "repos[0].extra: unknown key",
+      "repos[1].github: must be owner/name",
+      "repos[1].path: required",
+      "repos[1].models: must be a mapping",
+      "repos[2].github: required",
+    ]);
+  });
+
+  it("requires a non-empty repos list and a mapping at the top", () => {
+    expect(errorsFor("concurrency: 2\n")).toEqual(["repos: required"]);
+    expect(errorsFor("repos: []\n")).toEqual(["repos: must list at least one repo"]);
+    expect(errorsFor("repos: acme/widget\n")).toEqual(["repos: must be a list"]);
+    expect(errorsFor("- a\n- b\n")).toEqual(["(top level): must be a mapping"]);
+  });
+
+  it("refuses label names that gh can't take as one label: empty, a comma, a leading dash, or two roles sharing a name", () => {
+    const repos = "repos:\n  - github: acme/widget\n    path: /src/widget\n";
+    expect(errorsFor(`labels:
+  ready: ""
+  blocked: "a,b"
+  building: "-x"
+${repos}`)).toEqual([
+      "labels.ready: must not be empty",
+      "labels.blocked: must not contain a comma",
+      "labels.building: must not start with -",
+    ]);
+    // inReview left at its default; building takes the default ready name.
+    expect(errorsFor(`labels:\n  building: factory:ready\n${repos}`)).toEqual(["labels.building: same name as labels.ready"]);
+  });
+
+  it("keeps a blank model (null or empty) as valid, so the next level applies", () => {
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, "models:\n  build:\n  review: \"\"\nrepos:\n  - github: acme/widget\n    path: /w\n");
+    expect(loadConfig(file).ok).toBe(true);
+  });
 });
