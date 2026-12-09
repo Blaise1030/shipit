@@ -178,6 +178,16 @@ describe("poll with repo health", () => {
     expect(t.issues[1]!.labels).toEqual([LABELS.building]);
   });
 
+  it("resumes no issue left building in a repo that isn't watching, and resumes it once the repo is", async () => {
+    const t = factoryWith({ files: {} });
+    t.issues[1]!.labels = [LABELS.building];
+    await poll(t.factory);
+    expect(t.logs.filter((l) => l.includes("resuming"))).toEqual([]);
+    t.files["/src/gadget"] = HEALTHY;
+    await poll(t.factory);
+    expect(t.logs.filter((l) => l.includes("resuming"))).toEqual(["acme/gadget#2 resuming: building with no run"]);
+  });
+
   it("reads and writes only the configured label names, never a factory:* default", async () => {
     // gadget becomes healthy after the first poll, so one run ends DONE and the other fails.
     const t = factoryWith({ files: {} });
@@ -203,7 +213,7 @@ describe("createMissingLabels", () => {
     };
     const lines: string[] = [];
     const config = { labels: LABELS, repos: [REPO, { github: "acme/gadget", path: "/g" }] } as FactoryConfig;
-    await createMissingLabels(config, github, (l) => lines.push(l));
+    expect(await createMissingLabels(config, github, (l) => lines.push(l), (l) => lines.push(`warn: ${l}`))).toBe(true);
     expect(created).toEqual(["acme/gadget q:blocked", "acme/gadget q:building", "acme/gadget q:review"]);
     expect(lines).toEqual([
       "acme/widget  all labels present",
@@ -211,5 +221,21 @@ describe("createMissingLabels", () => {
       "acme/gadget  created q:building",
       "acme/gadget  created q:review",
     ]);
+  });
+
+  it("still does every other repo when one repo fails, and reports the failure", async () => {
+    const created: string[] = [];
+    const github = {
+      async missingLabels(repo: string) {
+        if (repo === "acme/widget") throw new Error("HTTP 403: no admin rights");
+        return [LABELS.inReview];
+      },
+      async createLabels(repo: string, names: string[]) { created.push(...names.map((n) => `${repo} ${n}`)); },
+    };
+    const lines: string[] = [];
+    const config = { labels: LABELS, repos: [REPO, { github: "acme/gadget", path: "/g" }] } as FactoryConfig;
+    expect(await createMissingLabels(config, github, (l) => lines.push(l), (l) => lines.push(`warn: ${l}`))).toBe(false);
+    expect(created).toEqual(["acme/gadget q:review"]);
+    expect(lines).toEqual(["warn: acme/widget  can't create labels: HTTP 403: no admin rights", "acme/gadget  created q:review"]);
   });
 });

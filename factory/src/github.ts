@@ -69,8 +69,9 @@ export function createGitHub(): GitHub {
     },
     async missingLabels(repo, names) {
       const out = await gh(["label", "list", "-R", repo, "--json", "name", "--limit", "1000"]);
-      const have = new Set((JSON.parse(out) as { name: string }[]).map((l) => l.name));
-      return names.filter((n) => !have.has(n));
+      // GitHub label names ignore case: Factory:Ready is factory:ready.
+      const have = new Set((JSON.parse(out) as { name: string }[]).map((l) => l.name.toLowerCase()));
+      return names.filter((n) => !have.has(n.toLowerCase()));
     },
     async createLabels(repo, names) {
       for (const name of names) await gh(["label", "create", name, "-R", repo]);

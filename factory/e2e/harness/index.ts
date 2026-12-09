@@ -126,7 +126,7 @@ if (args[0] === "issue" && args[1] === "list") {
   } else {
     // gh label create <name> [flags]: the name is the first argument that isn't a flag or a flag's value.
     const name = args.slice(2).find((a, i, rest) => !a.startsWith("-") && !["-R", "--repo", "--color", "--description"].includes(rest[i - 1]));
-    if (!name || have.includes(name)) { process.stderr.write("fake gh: can't create label " + name + "\\n"); process.exit(1); }
+    if (!name || have.some((l) => l.toLowerCase() === name.toLowerCase())) { process.stderr.write("fake gh: can't create label " + name + "\\n"); process.exit(1); }
     repos[repo] = [...have, name];
     fs.writeFileSync(${labelState}, JSON.stringify(repos));
   }

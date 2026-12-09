@@ -5,6 +5,7 @@
 // resumed: an issue labelled building later is this process's own claim, never an orphan.
 import { freeSlots, oldestFirst } from "./queue.ts";
 import type { Factory } from "./poll.ts";
+import { isWatching } from "./repoHealth.ts";
 
 /** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
 const leftovers = new WeakMap<Factory, Set<string>>();
@@ -22,6 +23,8 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
   for (const k of left) if (!still.has(k)) left.delete(k);
   for (const w of building) {
     if (freeSlots(f) <= 0) return;
+    // A repo that isn't watching (repo health) keeps its leftovers until it is.
+    if (!isWatching(f, w.repo)) continue;
     if (!left.delete(key(w))) continue;
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models });
     f.log(`${key(w)} resuming: building with no run`);

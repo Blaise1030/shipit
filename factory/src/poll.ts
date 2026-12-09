@@ -41,8 +41,9 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 export async function poll(f: Factory): Promise<void> {
   await finish(f);
   await cleanup(f);
+  const watching = await healthyOnly(f); // repo health: only watching repos are resumed or claimed
   await resumeLeftovers(f);
-  await claimOldest(await healthyOnly(f));
+  await claimOldest(watching);
   await run(f);
 }
 

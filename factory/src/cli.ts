@@ -71,13 +71,13 @@ async function labels(args: string[]): Promise<number> {
     process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
     return 1;
   }
-  try {
-    await createMissingLabels(loaded.config, createGitHub(), (line) => process.stdout.write(`${line}\n`));
-  } catch (err) {
-    process.stderr.write(`shipit-factory labels: ${(err as Error).message}\n`);
-    return 1;
-  }
-  return 0;
+  const ok = await createMissingLabels(
+    loaded.config,
+    createGitHub(),
+    (line) => process.stdout.write(`${line}\n`),
+    (line) => process.stderr.write(`${line}\n`),
+  );
+  return ok ? 0 : 1;
 }
 
 async function main(argv: string[]): Promise<number> {

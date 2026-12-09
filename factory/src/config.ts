@@ -58,7 +58,7 @@ function unknownKeys(obj: Raw, known: string[], prefix: string, errors: string[]
 
 /** A `models` mapping: build and review, each a name or blank (null or ""), which means unset. */
 function checkModels(v: unknown, path: string, errors: string[]): void {
-  if (v === undefined) return;
+  if (v === undefined || v === null) return; // blank (every child commented out) means unset
   if (!isMap(v)) { errors.push(`${path}: must be a mapping`); return; }
   for (const role of ["build", "review"]) {
     if (v[role] !== undefined && v[role] !== null && typeof v[role] !== "string") errors.push(`${path}.${role}: must be a string`);
@@ -70,7 +70,7 @@ const LABEL_ROLES = ["ready", "blocked", "building", "inReview"] as const;
 
 /** Each label must reach gh as one name: setLabels joins names with commas. */
 function checkLabels(v: unknown, errors: string[]): void {
-  if (v === undefined) return;
+  if (v === undefined || v === null) return; // blank means every default
   if (!isMap(v)) { errors.push("labels: must be a mapping"); return; }
   for (const role of LABEL_ROLES) {
     const name = v[role];
@@ -87,11 +87,15 @@ function checkRepos(v: unknown, errors: string[]): void {
   if (v === undefined || v === null) { errors.push("repos: required"); return; }
   if (!Array.isArray(v)) { errors.push("repos: must be a list"); return; }
   if (v.length === 0) { errors.push("repos: must list at least one repo"); return; }
+  // GitHub owner and repo names ignore case.
+  const seen = new Map<string, number>();
   v.forEach((repo: unknown, i) => {
     const at = `repos[${i}]`;
     if (!isMap(repo)) { errors.push(`${at}: must be a mapping`); return; }
     if (repo.github === undefined || repo.github === null) errors.push(`${at}.github: required`);
     else if (typeof repo.github !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.github) || repo.github.startsWith("-")) errors.push(`${at}.github: must be owner/name`);
+    else if (seen.has(repo.github.toLowerCase())) errors.push(`${at}.github: same repo as repos[${seen.get(repo.github.toLowerCase())}]`);
+    else seen.set(repo.github.toLowerCase(), i);
     if (repo.path === undefined || repo.path === null) errors.push(`${at}.path: required`);
     else if (typeof repo.path !== "string" || repo.path === "") errors.push(`${at}.path: must be a string`);
     checkModels(repo.models, `${at}.models`, errors);
@@ -124,7 +128,7 @@ function validate(raw: Raw): string[] {
 function duplicateLabels(labels: Labels): string[] {
   const errors: string[] = [];
   LABEL_ROLES.forEach((role, i) => {
-    const first = LABEL_ROLES.slice(0, i).find((other) => labels[other] === labels[role]);
+    const first = LABEL_ROLES.slice(0, i).find((other) => labels[other].toLowerCase() === labels[role].toLowerCase());
     if (first) errors.push(`labels.${role}: same name as labels.${first}`);
   });
   return errors;

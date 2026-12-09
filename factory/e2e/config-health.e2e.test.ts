@@ -65,7 +65,9 @@ repos:
     for (const repo of ["acme/noinit", "acme/mismatch"]) h.setRepoLabels(repo, CUSTOM);
     // More labels than gh lists by default, with the configured ones last: all must still be found.
     const extra = Array.from({ length: 40 }, (_, i) => `extra-${i}`);
-    h.setRepoLabels("acme/healthy", [...extra, ...CUSTOM]);
+    // GitHub ignores case in label names: Q:Building is the configured q:building.
+    const healthyLabels = [...extra, "q:ready", "q:blocked", "Q:Building", "q:review"];
+    h.setRepoLabels("acme/healthy", healthyLabels);
     h.setRepoLabels("acme/missing", ["q:ready", "q:blocked"]);
     h.setIssues(["healthy", "noinit", "mismatch", "missing"].map((name, i) => ({ repo: `acme/${name}`, number: i + 1, title: name, labels: ["q:ready"] })));
     h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
@@ -101,7 +103,7 @@ repos:
     expect(labels.stdout).toMatch(/^acme\/missing\s+created q:review$/m);
     expect(labels.stdout.match(/created/g)).toHaveLength(2);
     expect(h.repoLabels("acme/missing")).toEqual(CUSTOM);
-    expect(h.repoLabels("acme/healthy")).toEqual([...extra, ...CUSTOM]);
+    expect(h.repoLabels("acme/healthy")).toEqual(healthyLabels);
     for (const repo of ["acme/noinit", "acme/mismatch"]) expect(h.repoLabels(repo)).toEqual(CUSTOM);
     expect(h.calls("gh").flatMap((c) => c.argv).some((a) => a.includes("factory:"))).toBe(false);
   });

@@ -77,11 +77,11 @@ repos:
     path: ~/Developer/name        # local clone; worktrees are made from it
 ```
 
-5. Run `shipit-factory labels` to create any of those labels a watched repo doesn't have yet. It prints each label it creates.
+5. Run `shipit-factory labels` to create any of those labels a watched repo doesn't have yet. It prints each label it creates; a repo it can't change is reported and skipped, and the command then exits 1. Label names match GitHub's way, ignoring case.
 
 **Run** `shipit-factory start` in a terminal. It refuses a `shipit.yml` with an unknown key, a wrong type or a missing field, and names each one by its path (for example `repos[1].path: required`). Otherwise it prints each watched repo with its state, the labels, the concurrency limit and the poll interval, then polls until you stop it. `--config <path>` reads another file; `--max-polls <n>` stops after n polls once their runs end. Each run's worktree is `<worktreeRoot>/<owner>-<name>/issue-<n>` and its full log is `<logDir>/<owner>-<name>/issue-<n>-<UTC time>.jsonl`.
 
-A repo's state is checked against its default branch as fetched from `origin`, at start and on every poll. The factory claims issues only from a repo that is `watching`:
+A repo's state is checked against its default branch as fetched from `origin`, at start and on every poll. The factory claims or resumes issues only from a repo that is `watching`; runs already going in a repo that stops being `watching` carry on:
 
 | State | Meaning | Fix |
 |---|---|---|

@@ -96,6 +96,11 @@ export async function checkRepos(f: Factory): Promise<Map<string, string>> {
   return states;
 }
 
+/** Whether `repo` was watching at the last check: a poll step other than claim (resume) asks this. */
+export function isWatching(f: Factory, repo: string): boolean {
+  return lastStates.get(f)?.get(repo) === "watching";
+}
+
 /**
  * A poll step: checks every repo again, logs any whose state changed, and returns the factory
  * narrowed to the repos that are watching, so no other repo's issues are claimed.
@@ -108,15 +113,30 @@ export async function healthyOnly(f: Factory): Promise<Factory> {
   return { ...f, config: { ...f.config, repos: f.config.repos.filter((r) => states.get(r.github) === "watching") } };
 }
 
-/** `shipit-factory labels`: creates each watched repo's missing labels, one line per label created. */
-export async function createMissingLabels(config: FactoryConfig, github: Pick<GitHub, "missingLabels" | "createLabels">, log: (line: string) => void): Promise<void> {
+/**
+ * `shipit-factory labels`: creates each watched repo's missing labels, one line per label created.
+ * A repo that fails is reported through `warn` and the rest still run; false when any failed.
+ */
+export async function createMissingLabels(
+  config: FactoryConfig,
+  github: Pick<GitHub, "missingLabels" | "createLabels">,
+  log: (line: string) => void,
+  warn: (line: string) => void,
+): Promise<boolean> {
   const { ready, blocked, building, inReview } = config.labels;
+  let ok = true;
   for (const repo of config.repos) {
-    const missing = await github.missingLabels(repo.github, [ready, blocked, building, inReview]);
-    if (!missing.length) { log(`${repo.github}  all labels present`); continue; }
-    for (const name of missing) {
-      await github.createLabels(repo.github, [name]);
-      log(`${repo.github}  created ${name}`);
+    try {
+      const missing = await github.missingLabels(repo.github, [ready, blocked, building, inReview]);
+      if (!missing.length) { log(`${repo.github}  all labels present`); continue; }
+      for (const name of missing) {
+        await github.createLabels(repo.github, [name]);
+        log(`${repo.github}  created ${name}`);
+      }
+    } catch (err) {
+      ok = false;
+      warn(`${repo.github}  can't create labels: ${(err as Error).message.split("\n")[0]}`);
     }
   }
+  return ok;
 }

@@ -132,4 +132,25 @@ ${repos}`)).toEqual([
     writeFileSync(file, "models:\n  build:\n  review: \"\"\nrepos:\n  - github: acme/widget\n    path: /w\n");
     expect(loadConfig(file).ok).toBe(true);
   });
+
+  it("treats a blank models or labels section (every child commented out) as unset, as before validation", () => {
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, "models:\n#  build: sonnet\nlabels:\n#  ready: x\nrepos:\n  - github: acme/widget\n    path: /w\n    models:\n");
+    const loaded = loadConfig(file);
+    if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
+    expect(loaded.config.models).toEqual({});
+    expect(loaded.config.labels.ready).toBe("factory:ready");
+  });
+
+  it("refuses the same repo listed twice, which would claim its issues twice", () => {
+    expect(errorsFor("repos:\n  - github: acme/widget\n    path: /a\n  - github: Acme/Widget\n    path: /b\n")).toEqual([
+      "repos[1].github: same repo as repos[0]",
+    ]);
+  });
+
+  it("refuses two label roles whose names differ only in case: GitHub treats them as one label", () => {
+    expect(errorsFor("labels:\n  ready: Go\n  blocked: go\nrepos:\n  - github: acme/widget\n    path: /w\n")).toEqual([
+      "labels.blocked: same name as labels.ready",
+    ]);
+  });
 });
