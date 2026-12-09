@@ -48,6 +48,35 @@ Four skills hold the habits every phase uses without being told to: **`research`
 
 A session-start hook tells the agent to route code work through the skills: `/shipkit` for feature work, `/buildkit` for one ready issue, and no feature code before an approved spec. It runs in every git repository and adds about 150 tokens to each session. In repos without an SDLC conventions doc it also says that shipkit will answer first and offer to set one up. Outside git repositories it prints nothing.
 
+## Factory
+
+`shipit-factory` is a local loop that builds GitHub issues into PRs without anyone starting each run. Label an issue `factory:ready` in a watched repo; when a build slot is free the factory claims it (`factory:building`), makes a worktree for it, and runs `/buildkit #<n>` there with `claude -p`. When the run ends `DONE: PR <url>`, the issue moves to `factory:in-review`. It runs on your machine, never merges, and pushes nothing itself.
+
+**Setup** (Node 24.3 or later):
+
+1. `cd factory && npm install && npm link` puts `shipit-factory` on `PATH`. The plugin marketplace doesn't install it.
+2. Sign `gh` in with the `repo` scope, and have `claude` on `PATH` and signed in.
+3. Each watched repo needs a local clone and `/shipkit init`.
+4. Write `~/.shipit/shipit.yml`:
+
+```yaml
+pollIntervalSeconds: 60
+concurrency: 3
+budgetUsd: 10                     # optional; passed as --max-budget-usd
+worktreeRoot: ~/.shipit/worktrees # default
+logDir: ~/.shipit/logs            # default
+allowedTools: [Read, Edit, Write, Glob, Grep, Agent, Skill, "Bash(git:*)", "Bash(gh:*)", "Bash(node:*)", "Bash(npm:*)", "Bash(npx:*)"]
+repos:
+  - github: owner/name
+    path: ~/Developer/name        # local clone; worktrees are made from it
+```
+
+**Run** `shipit-factory start` in a terminal. It prints each watched repo, the labels, the concurrency limit and the poll interval, then polls until you stop it. `--config <path>` reads another file; `--max-polls <n>` stops after n polls once their runs end. Each run's worktree is `<worktreeRoot>/<owner>-<name>/issue-<n>` and its full log is `<logDir>/<owner>-<name>/issue-<n>-<UTC time>.jsonl`.
+
+`--allowedTools` limits what a run can call, but `Bash(node:*)` and `Bash(npx:*)` can run any code, and a worktree isn't a sandbox: a run can do anything your user account can.
+
+**Update** with `git pull`, then `npm install` in `factory/`.
+
 ## Requires
 
 - Claude Code with subagents (for fresh reviewers and parallel slices) and git (worktrees for parallel slices).
