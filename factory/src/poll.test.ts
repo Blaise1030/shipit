@@ -33,6 +33,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
       const issue = issues.find((i) => repo === "acme/widget" && i.number === number)!;
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
     },
+    async comment() {},
   };
   return { github, issues, listCalls };
 }
@@ -143,6 +144,7 @@ describe("poll", () => {
     const github: GitHub = {
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
+      async comment() {},
     };
     const { d, requests } = deps(github);
     const cfg = config({

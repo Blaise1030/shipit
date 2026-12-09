@@ -10,6 +10,7 @@ export interface GitHub {
   /** Open issues in `repo` carrying `label`: one `gh issue list` call. */
   issuesWithLabel(repo: string, label: string): Promise<Issue[]>;
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
+  comment(repo: string, issue: number, body: string): Promise<void>;
 }
 
 async function gh(args: string[]): Promise<string> {
@@ -28,6 +29,10 @@ export function createGitHub(): GitHub {
       if (add.length) args.push("--add-label", add.join(","));
       if (remove.length) args.push("--remove-label", remove.join(","));
       await gh(args);
+    },
+    async comment(repo, issue, body) {
+      // `--body=` keeps a body that starts with "-" from being read as a flag.
+      await gh(["issue", "comment", String(issue), "-R", repo, `--body=${body}`]);
     },
   };
 }

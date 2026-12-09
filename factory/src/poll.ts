@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
+import { settleUnfinished } from "./blocked.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 
 export interface PollDeps {
@@ -61,7 +62,7 @@ async function finish(f: Factory): Promise<void> {
       await f.github.setLabels(a.repo, a.issue, [inReview], [building]);
       f.log(`${a.repo}#${a.issue} done: ${result.prUrl}`);
     } else {
-      f.warn(`${a.repo}#${a.issue} ended without DONE (exit ${result.exitCode}); log ${a.run.logFile}`);
+      await settleUnfinished(f, a, result);
     }
     f.active.splice(f.active.indexOf(a), 1);
   }
