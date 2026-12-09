@@ -29,20 +29,80 @@ export interface Harness {
   /** Isolated HOME, so nothing reads or writes the real ~/.shipit. */
   home: string;
   env: NodeJS.ProcessEnv;
-  /** Runs `shipit-factory <args>` from the temp repo. */
-  run(args: string[]): RunOutput;
+  /** Runs `shipit-factory <args>` from the temp repo; killed after `timeoutMs` (default 20 s). */
+  run(args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Runs any command with the harness PATH and HOME, from the temp repo. */
-  exec(cmd: string, args: string[]): RunOutput;
+  exec(cmd: string, args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Calls the fake `name` received, in order. */
   calls(name: "gh" | "claude"): Call[];
+  /** Replaces the issues the fake `gh` serves. */
+  setIssues(issues: FakeIssue[]): void;
+  /** The fake `gh`'s issues now, with any label edits applied. */
+  issues(): FakeIssue[];
+  /** Sets what the fake `claude` streams and how it exits. */
+  setClaude(fixture: FakeClaude): void;
   cleanup(): void;
 }
 
-// A stub for now: it records its call and exits 0. Later slices give it fixtures.
-function fakeScript(name: string, callsDir: string): string {
-  const log = JSON.stringify(join(callsDir, `${name}.jsonl`));
+/** An issue the fake `gh` serves; `gh issue edit` changes its labels in place. */
+export interface FakeIssue {
+  repo: string;
+  number: number;
+  title: string;
+  body?: string;
+  createdAt?: string;
+  labels: string[];
+}
+
+/** What the fake `claude` streams: its final `result` event's text, and its exit code. */
+export interface FakeClaude { result: string; exitCode?: number }
+
+// Each fake records its call, then answers from <root>/fixtures. With no fixture it
+// prints nothing and exits 0.
+const RECORD = (log: string) =>
+  `require("node:fs").appendFileSync(${log}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");`;
+
+function fakeGh(log: string, state: string): string {
   return `#!/usr/bin/env node
-require("node:fs").appendFileSync(${log}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");
+${RECORD(log)}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const values = (name) => args.flatMap((a, i) => (a === name && i + 1 < args.length ? [args[i + 1]] : []));
+const list = (name) => values(name).flatMap((v) => v.split(",")).filter(Boolean);
+const state = fs.existsSync(${state}) ? JSON.parse(fs.readFileSync(${state}, "utf8")) : { issues: [] };
+const repo = values("-R")[0] ?? values("--repo")[0];
+if (args[0] === "issue" && args[1] === "list") {
+  const fields = list("--json");
+  const wanted = list("--label");
+  const hits = state.issues.filter((i) => (!repo || i.repo === repo) && wanted.every((l) => i.labels.includes(l)));
+  if (fields.length) {
+    const pick = (i) => Object.fromEntries(fields.map((f) => [f, f === "labels" ? i.labels.map((name) => ({ name })) : i[f] ?? ""]));
+    process.stdout.write(JSON.stringify(hits.map(pick)) + "\\n");
+  }
+} else if (args[0] === "issue" && args[1] === "edit") {
+  const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
+  if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
+  const remove = list("--remove-label");
+  issue.labels = [...new Set([...issue.labels.filter((l) => !remove.includes(l)), ...list("--add-label")])];
+  fs.writeFileSync(${state}, JSON.stringify(state));
+}
+`;
+}
+
+// Streams what `claude -p --output-format stream-json --verbose` prints: an init event,
+// an assistant message, and a final `result` event carrying the run's text.
+function fakeClaude(log: string, fixture: string): string {
+  return `#!/usr/bin/env node
+${RECORD(log)}
+const fs = require("node:fs");
+const fx = fs.existsSync(${fixture}) ? JSON.parse(fs.readFileSync(${fixture}, "utf8")) : { result: "" };
+const events = [
+  { type: "system", subtype: "init", session_id: "fake", cwd: process.cwd() },
+  { type: "assistant", session_id: "fake", message: { role: "assistant", content: [{ type: "text", text: fx.result }] } },
+  { type: "result", subtype: "success", is_error: false, session_id: "fake", result: fx.result },
+];
+for (const event of events) process.stdout.write(JSON.stringify(event) + "\\n");
+process.exitCode = fx.exitCode ?? 0;
 `;
 }
 
@@ -72,7 +132,10 @@ export function createHarness(): Harness {
   const home = join(root, "home");
   const binDir = join(root, "bin");
   const callsDir = join(root, "calls");
-  for (const dir of [repo, home, binDir, callsDir]) mkdirSync(dir);
+  const fixturesDir = join(root, "fixtures");
+  for (const dir of [repo, home, binDir, callsDir, fixturesDir]) mkdirSync(dir);
+  const ghState = join(fixturesDir, "gh.json");
+  const claudeFixture = join(fixturesDir, "claude.json");
 
   git(root, ["init", "--bare", "-b", "main", origin]);
   git(repo, ["init", "-b", "main"]);
@@ -82,9 +145,13 @@ export function createHarness(): Harness {
   git(repo, ["remote", "add", "origin", origin]);
   git(repo, ["push", "-q", "-u", "origin", "main"]);
 
-  for (const name of ["gh", "claude"]) {
+  const fakes = {
+    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState)),
+    claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(claudeFixture)),
+  };
+  for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
-    writeFileSync(path, fakeScript(name, callsDir));
+    writeFileSync(path, script);
     chmodSync(path, 0o755);
   }
   symlinkSync(cliFromPackageBin(), join(binDir, "shipit-factory"));
@@ -96,10 +163,11 @@ export function createHarness(): Harness {
     HOME: home,
   };
 
-  const exec = (cmd: string, args: string[]): RunOutput => {
-    const r = spawnSync(cmd, args, { cwd: repo, env, encoding: "utf8" });
-    // A command that can't start (missing, not executable) is a failed run, not a crash.
-    if (r.error) return { code: null, stdout: "", stderr: String(r.error) };
+  const exec = (cmd: string, args: string[], opts: { timeoutMs?: number } = {}): RunOutput => {
+    // A timeout, so a `start` that never stops fails its test instead of hanging the suite.
+    const r = spawnSync(cmd, args, { cwd: repo, env, encoding: "utf8", timeout: opts.timeoutMs ?? 20_000, killSignal: "SIGKILL" });
+    // A command that can't start (missing, not executable) or runs out of time is a failed run, not a crash.
+    if (r.error) return { code: null, stdout: r.stdout ?? "", stderr: `${r.stderr ?? ""}${String(r.error)}` };
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   };
 
@@ -109,13 +177,16 @@ export function createHarness(): Harness {
     origin,
     home,
     env,
-    run: (args) => exec("shipit-factory", args),
+    run: (args, opts) => exec("shipit-factory", args, opts),
     exec,
     calls(name) {
       const file = join(callsDir, `${name}.jsonl`);
       if (!existsSync(file)) return [];
       return readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Call);
     },
+    setIssues: (issues) => writeFileSync(ghState, JSON.stringify({ issues })),
+    issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),
+    setClaude: (fixture) => writeFileSync(claudeFixture, JSON.stringify(fixture)),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
 }
