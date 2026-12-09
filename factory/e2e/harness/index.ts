@@ -41,8 +41,8 @@ export interface Harness {
   setIssues(issues: FakeIssue[]): void;
   /** The fake `gh`'s issues now, with any label edits applied. */
   issues(): FakeIssue[];
-  /** Sets what the fake `claude` streams and how it exits. */
-  setClaude(fixture: FakeClaude): void;
+  /** Sets what the fake `claude` streams and how it exits; with `issue`, only for its `/buildkit #<issue>` run. */
+  setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
   cleanup(): void;
@@ -56,6 +56,8 @@ export interface FakeIssue {
   body?: string;
   createdAt?: string;
   labels: string[];
+  /** Bodies `gh issue comment` posted, in order. */
+  comments?: string[];
 }
 
 /**
@@ -93,6 +95,13 @@ if (args[0] === "issue" && args[1] === "list") {
   const remove = list("--remove-label");
   issue.labels = [...new Set([...issue.labels.filter((l) => !remove.includes(l)), ...list("--add-label")])];
   fs.writeFileSync(${state}, JSON.stringify(state));
+} else if (args[0] === "issue" && args[1] === "comment") {
+  const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
+  if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
+  const body = args.find((a) => a.startsWith("--body="))?.slice("--body=".length) ?? values("--body")[0];
+  if (body === undefined) { process.stderr.write("fake gh: issue comment without --body\\n"); process.exit(1); }
+  issue.comments = [...(issue.comments ?? []), body];
+  fs.writeFileSync(${state}, JSON.stringify(state));
 }
 `;
 }
@@ -100,13 +109,13 @@ if (args[0] === "issue" && args[1] === "list") {
 // Streams what `claude -p --output-format stream-json --verbose` prints: an init event,
 // an assistant message, and a final `result` event carrying the run's text.
 // Each live process keeps a file in <running>; at start it appends how many there are
-// to <peak>, so the most at once is the largest number there.
-function fakeClaude(log: string, fixture: string, running: string, peak: string): string {
+// to <peak>, so the most at once is the largest number there. The fixture for issue <n>
+// (claude-<n>.json, from the `/buildkit #<n>` prompt) wins over the default claude.json.
+function fakeClaude(log: string, fixturesDir: string, running: string, peak: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
 const fs = require("node:fs");
 const path = require("node:path");
-const fx = fs.existsSync(${fixture}) ? JSON.parse(fs.readFileSync(${fixture}, "utf8")) : { result: "" };
 const mine = path.join(${running}, String(process.pid));
 fs.writeFileSync(mine, "");
 process.on("exit", () => fs.rmSync(mine, { force: true }));
@@ -114,6 +123,8 @@ process.on("SIGTERM", () => process.exit(143));
 fs.appendFileSync(${peak}, fs.readdirSync(${running}).length + "\\n");
 const prompt = process.argv[process.argv.indexOf("-p") + 1] ?? "";
 const issue = /^\\/buildkit #(\\d+)/.exec(prompt)?.[1] ?? "";
+const fixture = [path.join(${fixturesDir}, "claude-" + issue + ".json"), path.join(${fixturesDir}, "claude.json")].find((f) => fs.existsSync(f));
+const fx = fixture ? JSON.parse(fs.readFileSync(fixture, "utf8")) : { result: "" };
 const hold = fx.holdUntil ? fx.holdUntil.replaceAll("{issue}", issue) : undefined;
 const finish = () => {
 const events = [
@@ -158,7 +169,6 @@ export function createHarness(): Harness {
   const fixturesDir = join(root, "fixtures");
   for (const dir of [repo, home, binDir, callsDir, fixturesDir]) mkdirSync(dir);
   const ghState = join(fixturesDir, "gh.json");
-  const claudeFixture = join(fixturesDir, "claude.json");
   const claudeRunning = join(root, "running");
   const claudePeakFile = join(callsDir, "claude-peak.txt");
   mkdirSync(claudeRunning);
@@ -173,7 +183,7 @@ export function createHarness(): Harness {
 
   const fakes = {
     gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState)),
-    claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(claudeFixture), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
+    claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(fixturesDir), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
   };
   for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
@@ -224,7 +234,7 @@ export function createHarness(): Harness {
     },
     setIssues: (issues) => writeFileSync(ghState, JSON.stringify({ issues })),
     issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),
-    setClaude: (fixture) => writeFileSync(claudeFixture, JSON.stringify(fixture)),
+    setClaude: (fixture, issue) => writeFileSync(join(fixturesDir, issue === undefined ? "claude.json" : `claude-${issue}.json`), JSON.stringify(fixture)),
     claudePeak: () => (existsSync(claudePeakFile) ? Math.max(0, ...readFileSync(claudePeakFile, "utf8").trim().split("\n").map(Number)) : 0),
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };

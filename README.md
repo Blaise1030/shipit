@@ -62,6 +62,7 @@ A session-start hook tells the agent to route code work through the skills: `/sh
 ```yaml
 pollIntervalSeconds: 60
 concurrency: 3
+runTimeoutMinutes: 90             # default; a run past this is stopped and blocked
 budgetUsd: 10                     # optional; passed as --max-budget-usd
 worktreeRoot: ~/.shipit/worktrees # default
 logDir: ~/.shipit/logs            # default
@@ -75,7 +76,7 @@ repos:
 
 `--allowedTools` limits what a run can call, but `Bash(node:*)` and `Bash(npx:*)` can run any code, and a worktree isn't a sandbox: a run can do anything your user account can. The run reads the issue's body and comments when it starts, so whoever can write those, or add the ready label, can steer code on your machine. Watch only repos where you trust everyone who can open, edit, comment on or label issues.
 
-For now, a run that ends any way other than `DONE: PR <url>` (`BLOCKED:`, a failure, no report) leaves its issue on `factory:building` and prints the log path. Remove the label by hand. Handling those runs is still to come.
+A run that ends `BLOCKED:` loses `factory:building`; `/buildkit` has already added `factory:blocked` and commented why. A run that fails, ends without a report (a budget stop too) or runs past `runTimeoutMinutes` (default 90; the factory stops it) is moved to `factory:blocked` with one comment giving the reason and the log path, plus the last 20 lines of the result for a run that ended on its own. Either way the factory moves on to the next issue.
 
 **Update** with `git pull`, then `npm install` in `factory/`.
 

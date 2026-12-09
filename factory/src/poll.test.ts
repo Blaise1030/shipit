@@ -33,6 +33,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
       const issue = issues.find((i) => repo === "acme/widget" && i.number === number)!;
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
     },
+    async comment() {},
   };
   return { github, issues, listCalls };
 }

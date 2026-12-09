@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub } from "./github.ts";
+import { createFactory, poll, type PollDeps } from "./poll.ts";
+import type { RunResult } from "./runner.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LOG = "/logs/acme-widget/issue-7-20261210T010203Z.jsonl";
+
+const config: FactoryConfig = {
+  pollIntervalSeconds: 60,
+  concurrency: 1,
+  runTimeoutMinutes: 90,
+  worktreeRoot: "/wt",
+  logDir: "/logs",
+  models: {},
+  labels: LABELS,
+  allowedTools: ["Read"],
+  repos: [{ github: "acme/widget", path: "/src/widget" }],
+};
+
+/** Issue #7 of acme/widget, claimed by one poll, whose run then ends with `result`; then a second poll. */
+async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> = () => ({})) {
+  const issue = { number: 7, title: "#7", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [LABELS.ready], comments: [] as string[] };
+  const memory: GitHub = {
+    async issuesWithLabel(_repo, label) { return issue.labels.includes(label) ? [issue] : []; },
+    async setLabels(_repo, _n, add, remove) { issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add]; },
+    async comment(_repo, _n, body) { issue.comments.push(body); },
+  };
+  const gh: GitHub = { ...memory, ...wrap(memory) };
+  let end: (r: RunResult) => void = () => {};
+  const warnings: string[] = [];
+  const deps: PollDeps = {
+    github: gh,
+    fetchDefaultTip: async () => "abc123",
+    ensureWorktree: async () => "created",
+    startRun: () => ({ result: new Promise<RunResult>((resolve) => { end = resolve; }), logFile: LOG, stop() {} }),
+    log: () => {},
+    warn: (line) => { warnings.push(line); },
+  };
+  const factory = createFactory(config, deps);
+  await poll(factory);
+  end(result);
+  await poll(factory).catch((err: Error) => warnings.push(err.message));
+  return { issue, factory, warnings };
+}
+
+describe("a run that can't finish", () => {
+  it("F2.1: ends BLOCKED → only building is removed; buildkit writes the label and comment", async () => {
+    const { issue, factory } = await endRun({ kind: "blocked", line: "BLOCKED: x" });
+    expect(issue.labels).toEqual([]);
+    expect(issue.comments).toEqual([]);
+    expect(factory.active).toEqual([]);
+  });
+
+  it("F2.2: fails → blocked instead of building, one comment with the exit code, the result's last lines and the log", async () => {
+    const tail = ["Tried.", "```", "Still trying."];
+    const { issue, factory } = await endRun({ kind: "failed", exitCode: 1, tail });
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments).toHaveLength(1);
+    const [body] = issue.comments;
+    expect(body).toContain("exit 1");
+    expect(body).toContain(tail.join("\n"));
+    expect(body).toContain(LOG);
+    // A fence in the tail can't close the block it is quoted in.
+    expect(body).toMatch(/^(`{4,})\n[^]*\n\1$/m);
+    expect(factory.active).toEqual([]);
+  });
+
+  it("F2.2: says so when the run printed no final result, or was killed (no exit code)", async () => {
+    const { issue } = await endRun({ kind: "failed", exitCode: null, tail: [] });
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments[0]).toContain("no exit code");
+    expect(issue.comments[0]).toContain("no final result");
+    expect(issue.comments[0]).toContain(LOG);
+  });
+
+  it("F2.3: times out → blocked as for a failure, with the reason timed out after <m> minutes", async () => {
+    const { issue } = await endRun({ kind: "timedOut", minutes: 0.02 });
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments).toHaveLength(1);
+    expect(issue.comments[0]).toContain("timed out after 0.02 minutes");
+    expect(issue.comments[0]).toContain(LOG);
+  });
+
+  it("keeps a failed run until its relabel succeeds, and comments once", async () => {
+    let fail = true;
+    const labels: string[][] = [];
+    const { issue, factory } = await endRun({ kind: "failed", exitCode: 1, tail: ["x"] }, (memory) => ({
+      async setLabels(repo, n, add, remove) {
+        if (add.includes(LABELS.blocked) && fail) { fail = false; throw new Error("gh: network down"); }
+        labels.push([...add, ...remove.map((l) => `-${l}`)]);
+        await memory.setLabels(repo, n, add, remove);
+      },
+    }));
+    expect(issue.comments).toEqual([]);
+    expect(factory.active).toHaveLength(1);
+    await poll(factory);
+    expect(labels.at(-1)).toEqual([LABELS.blocked, `-${LABELS.building}`]);
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(issue.comments).toHaveLength(1);
+    expect(factory.active).toEqual([]);
+  });
+});
