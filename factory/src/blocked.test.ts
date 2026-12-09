@@ -107,4 +107,24 @@ describe("a run that can't finish", () => {
     expect(issue.comments).toHaveLength(1);
     expect(factory.active).toEqual([]);
   });
+
+  it("keeps the comment under GitHub's 65,536-character limit, keeping the end of the result and the log", async () => {
+    const tail = ["a".repeat(100_000), "the last line"];
+    const { issue } = await endRun({ kind: "failed", exitCode: 1, tail });
+    expect(issue.comments).toHaveLength(1);
+    const [body] = issue.comments;
+    expect(body!.length).toBeLessThanOrEqual(65_536);
+    expect(body).toContain("the last line");
+    expect(body).toContain(LOG);
+  });
+
+  it("frees the slot and warns when the comment can't be posted (a locked issue), so later polls still claim", async () => {
+    const { issue, factory, warnings } = await endRun({ kind: "failed", exitCode: 1, tail: ["x"] }, () => ({
+      async comment() { throw new Error("gh: issue is locked"); },
+    }));
+    expect(issue.labels).toEqual([LABELS.blocked]);
+    expect(factory.active).toEqual([]);
+    expect(warnings.join("\n")).toMatch(/acme\/widget#7.*issue is locked/);
+    expect(warnings.join("\n")).toContain(LOG);
+  });
 });

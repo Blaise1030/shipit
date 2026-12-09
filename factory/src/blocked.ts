@@ -8,7 +8,13 @@ type Unfinished = Exclude<RunResult, { kind: "done" }>;
 
 export interface EndedRun { repo: string; issue: number; run: Run }
 
-/** Relabels first: if gh fails, the caller keeps the run and the next poll tries again. */
+/** GitHub refuses a comment over 65,536 characters; this leaves room for the rest of it. */
+const MAX_TAIL_CHARS = 60_000;
+
+/**
+ * Relabels first: if that fails, the caller keeps the run and the next poll tries again. A
+ * comment that fails after it (a locked issue) only warns, so one issue can't stop every poll.
+ */
 export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinished): Promise<void> {
   const { blocked, building } = f.config.labels;
   if (result.kind === "blocked") {
@@ -17,7 +23,11 @@ export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinish
     return;
   }
   await f.github.setLabels(a.repo, a.issue, [blocked], [building]);
-  await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile));
+  try {
+    await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile));
+  } catch (err) {
+    f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
+  }
   f.warn(`${a.repo}#${a.issue} ${reason(result)}; marked ${blocked}; log ${a.run.logFile}`);
 }
 
@@ -33,7 +43,9 @@ export function blockComment(result: Exclude<Unfinished, { kind: "blocked" }>, l
     if (result.tail.length === 0) {
       parts.push("It printed no final result.");
     } else {
-      const text = result.tail.join("\n");
+      const whole = result.tail.join("\n");
+      // Keep the end: the report line, or what the run was doing when it stopped.
+      const text = whole.length > MAX_TAIL_CHARS ? `…${whole.slice(-MAX_TAIL_CHARS)}` : whole;
       // A fence longer than any backtick run in the text, so the text can't close it.
       const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
       const fence = "`".repeat(Math.max(4, longest + 1));
