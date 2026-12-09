@@ -93,4 +93,39 @@ repos:
     expect(h.claudePeak()).toBe(2);
     expect(h.issues().map((i) => i.labels)).toEqual(Array(5).fill(["factory:in-review"]));
   }, 40_000);
+
+  it("doesn't claim a running issue again when it gets the ready label back, even with a slot free", async () => {
+    mkdirSync(join(h.home, ".shipit"));
+    writeFileSync(
+      join(h.home, ".shipit", "shipit.yml"),
+      `pollIntervalSeconds: 0.2
+concurrency: 2
+repos:
+  - github: acme/alpha
+    path: ${h.repo}
+`,
+    );
+    h.setIssues([{ repo: "acme/alpha", number: 1, title: "a1", createdAt: "2026-12-01T00:00:00Z", labels: [READY] }]);
+    const release = join(h.root, "release");
+    h.setClaude({ holdUntil: release, result: "DONE: PR https://github.com/acme/x/pull/1; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
+    const lists = () => h.calls("gh").filter((c) => c.argv[1] === "list").length;
+
+    const factory = h.start(["start", "--max-polls", "15"], { timeoutMs: 30_000 });
+    try {
+      await until("the run", () => h.calls("claude").length === 1);
+      h.setIssues(h.issues().map((i) => ({ ...i, labels: [...i.labels, READY] })));
+      const listed = lists();
+      await until("two more polls", () => lists() >= listed + 2);
+      expect(h.calls("claude")).toHaveLength(1);
+      expect(h.calls("gh").filter((c) => c.argv[1] === "edit")).toHaveLength(1);
+      // Take ready off again, so the finished run isn't rightly claimed anew before the factory stops.
+      h.setIssues(h.issues().map((i) => ({ ...i, labels: i.labels.filter((l) => l !== READY) })));
+    } finally {
+      writeFileSync(release, "");
+    }
+    const out = await factory;
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+    expect(h.claudePeak()).toBe(1);
+  }, 40_000);
 });

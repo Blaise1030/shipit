@@ -137,6 +137,33 @@ describe("queue", () => {
     expect(q.started).toEqual(["acme/beta#2"]);
   });
 
+  it("F3.1: doesn't claim a running issue again when it gets the ready label back", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(2), q.d);
+    await poll(factory);
+    gh.issues[0]!.labels.push(LABELS.ready);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.edits).toEqual(["acme/alpha#1"]);
+  });
+
+  it("F3.1: doesn't claim an issue again while its claim is waiting to start", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    const warnings: string[] = [];
+    q.d.warn = (line) => { warnings.push(line); };
+    let broken = true;
+    q.d.ensureWorktree = async () => { if (broken) throw new Error("worktree add failed"); return "created"; };
+    const factory = createFactory(config(2), q.d);
+    await poll(factory);
+    gh.issues[0]!.labels.push(LABELS.ready);
+    broken = false;
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.edits).toEqual(["acme/alpha#1"]);
+  });
+
   it("F3.3: leaves the labels of ready issues waiting for a slot unchanged", async () => {
     const gh = memoryGitHub([
       issue("acme/alpha", 1, "2026-12-01T00:00:00Z"),
