@@ -78,6 +78,8 @@ repos:
 
 A run that ends `BLOCKED:` loses `factory:building`; `/buildkit` has already added `factory:blocked` and commented why. A run that fails, ends without a report (a budget stop too) or runs past `runTimeoutMinutes` (default 90; the factory stops it) is moved to `factory:blocked` with one comment giving the reason and the log path, plus the last 20 lines of the result for a run that ended on its own. Either way the factory moves on to the next issue.
 
+**Retry or restart.** To retry a blocked issue, add `factory:ready` again. To pick up runs a stopped factory left behind, start it again: on its first poll it runs each issue still labelled `factory:building`. Either way the run reuses the issue's existing worktree, so its commits stay, and `/buildkit` resumes from the branch or PR already there. Resumed runs take build slots like any other, ahead of ready issues, and each gets the full `runTimeoutMinutes`. If the worktree path holds anything other than a worktree of that repo's clone, the factory blocks the issue with a comment instead of running there.
+
 **Update** with `git pull`, then `npm install` in `factory/`.
 
 ## Requires
