@@ -14,7 +14,16 @@ Part 1 only builds issues that are already one PR with clear criteria, and a hum
 
 Label names below are the role names from `shipit.yml` § `labels` (for example `approved` is `factory:approved` by default).
 
-A request is an issue. Its **stage** is one label (`request`, `spec`, `plan`, `tracking`), and the factory moves it forward. A run for a stage is **claimed** like a part 1 build: `building` is added, the stage label stays, and it takes a slot from part 1's queue. All runnable issues (`ready`, `request`, `spec`, `plan`) share that one queue, oldest issue first, and an issue with `blocked` is never runnable. **Gates** are labels the owner (or a collaborator) adds: `answered`, `approved`, `changesRequested`.
+A request is an issue. Its **stage** is one label (`request`, `spec`, `plan`, `tracking`), and the factory moves it forward. **Gates** are labels the owner (or a collaborator) adds: `answered`, `approved`, `changesRequested`.
+
+**Rules that hold in every stage:**
+1. **Open question** means an open sub-issue with the `question` label. Nothing else counts.
+2. **Runnable** means: exactly one of `ready`, `request`, `spec`, `plan`, `tracking`; no `building`; no `blocked`; for `request` and `spec`, no open question; for `spec` and `plan`, either no `awaitingApproval`, or `awaitingApproval` with `changesRequested`.
+3. **Claim** adds `building` and keeps the stage label. Runnable issues share part 1's queue and concurrency limit, oldest issue first. Only resume (P1-F3.4) claims an issue that already has `building`.
+4. **Conflicting labels:** an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking` isn't runnable and gets one comment marked `<!-- shipit-factory:conflict -->` naming the labels.
+5. **Gates:** on an issue with `awaitingApproval`, `changesRequested` wins over `approved`, and the factory removes `approved` in the same relabel. When the factory adds `awaitingApproval`, it removes any `approved` and `changesRequested` in the same relabel, so only a gate added after the document was posted counts.
+6. **Endings:** each run has a list of expected report lines (the table). Any other ending, including `BLOCKED:`, makes the factory add `blocked`, remove `building` and `awaitingApproval`, and post one comment with the line and how to retry (remove `blocked`). Every ending other than `AWAITING_APPROVAL` removes `awaitingApproval`.
+7. **No duplicates:** the factory and the skills check for an existing sub-issue before creating one. The factory's own question (F3.2) carries `<!-- shipit-factory:question -->`; shipkit's questions and slices are matched by title. Creating comes before relabelling, so a retry after a crash finds what was already created.
 
 ```mermaid
 flowchart LR
@@ -33,14 +42,16 @@ flowchart LR
   T -->|all sub-issues closed| C[closed]
 ```
 
-| Stage on the parent | Runnable when | Run | On its report, the factory writes |
-|---|---|---|---|
-| `request` | no unanswered question sub-issue | `/buildkit #<n>` | `DONE` → `inReview` (P1-F1.5). `BLOCKED: too big…` → stage `spec`. `BLOCKED: criteria unclear; proposed: …` → one `question` sub-issue. Other endings → `blocked` (P1-F2) |
-| `spec` | no unanswered question sub-issue, no `awaitingApproval` | `/shipkit spec #<n>` | `QUESTIONS: …` → nothing more. `AWAITING_APPROVAL: spec …` → `awaitingApproval`. Other endings → `blocked` |
-| `spec` + `awaitingApproval` + `approved` | always, no slot | none | stage `plan`; removes `awaitingApproval`, `approved` |
-| `plan` | no `awaitingApproval` | `/shipkit plan #<n>` with `The owner approved the spec.` | `AWAITING_APPROVAL: plan …` → `awaitingApproval` |
-| `plan` + `awaitingApproval` + `approved` | a free slot | `/shipkit plan #<n>` with `The owner approved the plan.` | `TRACKED: …` → stage `tracking`; removes `awaitingApproval`, `approved` |
-| `spec` or `plan` + `awaitingApproval` + `changesRequested` | a free slot | the stage's run, with the `Revise:` line (F6.1) | removes `changesRequested`, then as for that stage |
+| Stage on the parent | Run (when runnable) | Expected endings → factory writes |
+|---|---|---|
+| `request` | `/buildkit #<n>` | `DONE: PR` → `inReview`, removes `request`. `BLOCKED: too big…` → stage `spec`. `BLOCKED: criteria unclear; proposed: …` → one `question` sub-issue |
+| `spec` | `/shipkit spec #<n>` | `QUESTIONS: …` → nothing more. `AWAITING_APPROVAL: spec …` → `awaitingApproval` |
+| `spec` + `awaitingApproval` + `approved` | none, no slot | stage `plan`; removes `awaitingApproval`, `approved` |
+| `plan` | `/shipkit plan #<n>` with `The owner approved the spec.` | `QUESTIONS: …` → nothing more. `AWAITING_APPROVAL: plan …` → `awaitingApproval` |
+| `plan` + `awaitingApproval` + `approved` | `/shipkit plan #<n>` with `The owner approved the plan.` | `TRACKED: …` → stage `tracking`; removes `awaitingApproval`, `approved` |
+| `spec` or `plan` + `awaitingApproval` + `changesRequested` | the stage's run, with the `Revise:` line (F6.1) | removes `changesRequested`, then as for that stage |
+
+Every ending not listed for its row follows rule 6.
 
 ## Flows
 
@@ -54,23 +65,23 @@ flowchart LR
 ### F2: A small request builds straight away
 `Owner submits a request that fits one PR → it's built like a ready issue`
 
-- F2.1: Given an open issue labelled `request` and a free slot, when a poll runs, then it is claimed (`building` added, `request` kept) and `/buildkit #<n>` runs as in P1-F1.2–F1.4, taking its turn in the shared oldest-first queue.
+- F2.1: Given a runnable issue labelled `request` and a free slot, when a poll runs, then it is claimed (`building` added, `request` kept) and `/buildkit #<n>` runs as in P1-F1.2–F1.4, taking its turn in the shared oldest-first queue.
 - F2.2: Given a `request` run that ends `DONE: PR <url>`, when it finishes, then the issue has `inReview` and no longer has `request` or `building`.
 
 ### F3: A big request becomes a feature with questions
 `Owner submits a request bigger than one PR → the factory opens question issues, each with a recommended answer`
 
 - F3.1: Given a `request` run that ends `BLOCKED: too big…`, when it finishes, then the issue has `spec` and no longer has `request`, `building` or `blocked`.
-- F3.2: Given a `request` run that ends `BLOCKED: criteria unclear; proposed: <text>`, when it finishes, then one new issue exists with the `question` label, linked as a sub-issue of the request, whose body holds `<text>` and asks the owner to confirm or correct it in a comment; the request keeps `request` and loses `building` and `blocked`.
-- F3.3: Given an issue labelled `spec` with no unanswered question sub-issue and no `awaitingApproval`, when a poll runs with a free slot, then `claude` runs in its worktree with the prompt `/shipkit spec #<n>`, the shared orchestrator sentence, the shipkit line and the label line (§ Approach).
+- F3.2: Given a `request` run that ends `BLOCKED: criteria unclear; proposed: <text>`, when it finishes, then exactly one open sub-issue of the request has the `question` label and the marker `<!-- shipit-factory:question -->`, with `<text>` in its body and a request to confirm or correct it in a comment (an existing one is reused, rule 7); the request keeps `request` and loses `building`.
+- F3.3: Given a runnable issue labelled `spec`, when a poll runs with a free slot, then `claude` runs in its worktree with the prompt `/shipkit spec #<n>`, the shared orchestrator sentence, the shipkit line and the label line (§ Approach).
 - F3.4: Given that run ends `QUESTIONS: #a, #b`, when it finishes, then the issue keeps `spec`, loses `building`, and `#a` and `#b` are open sub-issues of it, each labelled `question`.
-- F3.5: Given an issue in `request` or `spec` with an open sub-issue labelled `question` and not `answered`, when a poll runs, then the issue isn't claimed.
+- F3.5: Given an issue in `request` or `spec` with an open question, when a poll runs, then the issue isn't claimed.
 
 ### F4: Answering questions moves the feature on
 `Owner answers each question in a comment and adds answered → the next poll continues where it stopped`
 
-- F4.1: Given a sub-issue labelled `question` that gains `answered`, when a poll runs, then the factory closes it.
-- F4.2: Given an issue in `request` or `spec` whose question sub-issues are all closed, when a poll runs with a free slot, then it runs again as in F2.1 or F3.3, with the line `Answers: #a, #b` naming them.
+- F4.1: Given an open question that gains `answered` from a trusted user (F9), when a poll runs, then the factory closes it.
+- F4.2: Given an issue in `request` or `spec` with no open question and at least one closed `question` sub-issue, when a poll runs with a free slot, then it runs again as in F2.1 or F3.3, with the line `Answers: #a, #b` naming them.
 - F4.3: Given `/buildkit #<n>` run under the orchestrator with `Answers: #a`, when it checks the outcome, then it takes the criteria confirmed or corrected in `#a`'s comments as the item's confirmed criteria, and doesn't end `BLOCKED: criteria unclear` for them again.
 
 Answering is a label, not just closing the issue, because the owner asked for every step to be label-driven: part 3's buttons and the trust check (F8) then work the same way for answers as for approvals.
@@ -78,9 +89,9 @@ Answering is a label, not just closing the issue, because the owner asked for ev
 ### F5: Approvals move a feature from spec to plan to sub-issues
 `Owner adds approved at each gate → the factory writes the plan, then creates the sub-issues, and the ready ones start building`
 
-- F5.1: Given a `spec` or `plan` run that ends `AWAITING_APPROVAL: <spec|plan> <path>; PR <url>`, when it finishes, then the issue has `awaitingApproval`, loses `building`, and gets one comment linking the PR and the path. That comment carries the marker `<!-- shipit-factory:awaiting -->`.
+- F5.1: Given a `spec` or `plan` run that ends `AWAITING_APPROVAL: <spec|plan> <path>; PR <url>`, when it finishes, then the issue has `awaitingApproval`, loses `building`, `approved` and `changesRequested`, and gets one comment linking the PR and the path. That comment carries the marker `<!-- shipit-factory:awaiting -->`.
 - F5.2: Given an issue with `spec`, `awaitingApproval` and `approved`, when a poll runs, then it has `plan` and no longer has `spec`, `awaitingApproval` or `approved`, without any run.
-- F5.3: Given an issue labelled `plan` without `awaitingApproval`, when a poll runs with a free slot, then `claude` runs `/shipkit plan #<n>` with the orchestrator, shipkit and label lines and `The owner approved the spec.`
+- F5.3: Given a runnable issue labelled `plan`, when a poll runs with a free slot, then `claude` runs `/shipkit plan #<n>` with the orchestrator, shipkit and label lines and `The owner approved the spec.`
 - F5.4: Given an issue with `plan`, `awaitingApproval` and `approved`, when a poll runs with a free slot, then `claude` runs `/shipkit plan #<n>` with those lines and `The owner approved the plan.`
 - F5.5: Given that run ends `TRACKED: #a, #b, …`, when it finishes, then the issue has `tracking` and no longer has `plan`, `awaitingApproval`, `approved` or `building`.
 
@@ -88,14 +99,16 @@ Answering is a label, not just closing the issue, because the owner asked for ev
 `Owner comments what to change and adds changes-requested → the factory revises the spec or plan and asks for approval again`
 
 - F6.1: Given an issue with `awaitingApproval` and `changesRequested`, when a poll runs with a free slot, then the stage's run starts with the line `Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`.
-- F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage. A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
+- F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage (rules 5 and 6). A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
+- F6.3: Given an issue with `awaitingApproval`, `approved` and `changesRequested`, when a poll runs, then `approved` is removed and the issue is revised as in F6.1, not advanced.
 
 ### F7: A failed stage can be retried
 `A stage run fails → the issue is blocked; the owner removes blocked → the same stage runs again`
 
-- F7.1: Given a `request`, `spec` or `plan` run that ends `BLOCKED: <other>` or fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps its stage label, loses `building`, and has `blocked` (with the comment P1-F2 describes).
+- F7.1: Given a `request`, `spec` or `plan` run whose ending isn't listed for its row (including any `BLOCKED:` other than too big and criteria unclear), or that fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps its stage label, loses `building` and `awaitingApproval`, has `blocked`, and gets one comment quoting the ending and saying to remove `blocked` to retry.
 - F7.2: Given an issue with a stage label and `blocked`, when a poll runs, then it isn't runnable.
-- F7.3: Given that issue, when the owner removes `blocked`, then the next poll with a free slot runs the same stage again.
+- F7.3: Given that issue, when a trusted user removes `blocked`, then the next poll with a free slot runs the same stage again.
+- F7.4: Given an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking`, when a poll runs, then it isn't claimed and gets one comment (rule 4).
 
 ### F8: Waiting slices start when their blockers close
 `A slice's blockers merge → the slice gets ready and part 1 builds it`
@@ -116,11 +129,11 @@ The threat: users with only `triage` access can label issues, and issue template
 ### F10: Shipkit runs unattended under an orchestrator
 `The factory runs /shipkit spec or plan → shipkit never asks in the session; it writes questions and drafts to GitHub and ends with one report line`
 
-- F10.1: Given `/shipkit spec #<n>` under the orchestrator with open decisions, when the interview step runs, then shipkit opens one sub-issue of `#<n>` per decision, with the question label named in the prompt, each holding the decision, why it matters and a recommended answer in the `ask` skill's format ([skills/ask/SKILL.md](../../skills/ask/SKILL.md)). It writes no spec file and ends `QUESTIONS: #a, #b`.
+- F10.1: Given `/shipkit spec #<n>` or `/shipkit plan #<n>` under the orchestrator with open decisions, when it reaches them, then shipkit opens one sub-issue of `#<n>` per decision that has no open sub-issue with the same title yet, with the question label named in the prompt, each holding the decision, why it matters and a recommended answer in the `ask` skill's format ([skills/ask/SKILL.md](../../skills/ask/SKILL.md)). It writes no new document and ends `QUESTIONS: #a, #b`.
 - F10.2: Given `/shipkit spec #<n>` under the orchestrator with no open decisions (with or without `Answers:`), when it runs, then it writes the spec with `Status: draft`, opens or updates one draft PR for the feature whose body says `Refs #<n>` (never a closing keyword), and ends `AWAITING_APPROVAL: spec <path>; PR <url>`.
 - F10.3: Given `/shipkit plan #<n>` under the orchestrator with `The owner approved the spec.` and no plan approval, when it runs, then it sets the spec to `Status: approved (<date>)`, writes the plan with `Status: draft` to the same PR, creates no tracker items, and ends `AWAITING_APPROVAL: plan <path>; PR <url>`.
-- F10.4: Given `/shipkit plan #<n>` under the orchestrator with `The owner approved the plan.`, when it runs, then it sets the plan to `Status: approved (<date>)`, tracks it as plan.md § Track says (adding the marker `<!-- shipit-factory:slice -->` to each slice body and using the ready label named in the prompt), and ends `TRACKED: #a, #b, …`.
-- F10.5: Given any shipkit run under the orchestrator, when it would ask the human anything else, then it ends `BLOCKED: <question>` instead.
+- F10.4: Given `/shipkit plan #<n>` under the orchestrator with `The owner approved the plan.`, when it runs, then it sets the plan to `Status: approved (<date>)`, tracks it as plan.md § Track says, skipping slices that already have a sub-issue with the same title (adding the marker `<!-- shipit-factory:slice -->` to each slice body and using the ready label named in the prompt), and ends `TRACKED: #a, #b, …`.
+- F10.5: Given any shipkit run under the orchestrator, when it would ask the human a question, then it asks it as in F10.1 and ends `QUESTIONS:`. It ends `BLOCKED: <reason>` only for something a question can't fix (a missing tool, a failed command).
 
 ### F11: Shipkit leaves slices to the factory in a watched repo
 `Someone runs /shipkit in a repo the factory builds → shipkit labels slices ready but doesn't build them itself`
@@ -132,6 +145,8 @@ The threat: users with only `triage` access can label issues, and issue template
 `Owner runs shipit-factory status → sees each request and feature with its stage and what it waits for`
 
 - F12.1: Given a running factory, when `shipit-factory status` runs, then per repo it also lists each issue labelled `request`, `spec`, `plan` or `tracking` with its stage and what it waits for: `questions #a, #b`, `your approval (spec|plan)`, `blocked`, `a free slot`, `running`, or `slices #a…` with how many are closed.
+
+**How the skill criteria are proven** (F4.3, F10, F11): the factory's harness uses a fake `claude`, so these are proven like P1-F7: a content test per criterion in `test/` (the rule and each report line are in the skill text) and an eval case per report line (`evals/unattended-shipkit-questions/`, `-spec-draft/`, `-plan-tracked/`) that runs the real skill on a fixture repo.
 
 ## Approach
 
