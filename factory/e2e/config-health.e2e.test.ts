@@ -62,7 +62,10 @@ repos:
   - github: acme/missing
     path: ${missing}
 `);
-    for (const repo of ["acme/healthy", "acme/noinit", "acme/mismatch"]) h.setRepoLabels(repo, CUSTOM);
+    for (const repo of ["acme/noinit", "acme/mismatch"]) h.setRepoLabels(repo, CUSTOM);
+    // More labels than gh lists by default, with the configured ones last: all must still be found.
+    const extra = Array.from({ length: 40 }, (_, i) => `extra-${i}`);
+    h.setRepoLabels("acme/healthy", [...extra, ...CUSTOM]);
     h.setRepoLabels("acme/missing", ["q:ready", "q:blocked"]);
     h.setIssues(["healthy", "noinit", "mismatch", "missing"].map((name, i) => ({ repo: `acme/${name}`, number: i + 1, title: name, labels: ["q:ready"] })));
     h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
@@ -74,6 +77,8 @@ repos:
     expect(out.stdout).toMatch(/^acme\/noinit\s+needs \/shipkit init$/m);
     expect(out.stdout).toMatch(/^acme\/mismatch\s+label mismatch: ready is factory:ready in docs\/conventions\/ai-sdlc\.md but q:ready in shipit\.yml$/m);
     expect(out.stdout).toMatch(/^acme\/missing\s+missing labels: q:building, q:review$/m);
+    // Each unhealthy repo shows its state instead of watching, never as well.
+    expect(out.stdout).not.toMatch(/^acme\/(noinit|mismatch|missing)\s+watching/m);
 
     // Only the healthy repo's issue is claimed and built.
     expect(h.issues().map((i) => [i.repo, i.labels])).toEqual([
@@ -94,7 +99,8 @@ repos:
     expect(labels.stdout).toMatch(/^acme\/missing\s+created q:review$/m);
     expect(labels.stdout.match(/created/g)).toHaveLength(2);
     expect(h.repoLabels("acme/missing")).toEqual(CUSTOM);
-    for (const repo of ["acme/healthy", "acme/noinit", "acme/mismatch"]) expect(h.repoLabels(repo)).toEqual(CUSTOM);
+    expect(h.repoLabels("acme/healthy")).toEqual([...extra, ...CUSTOM]);
+    for (const repo of ["acme/noinit", "acme/mismatch"]) expect(h.repoLabels(repo)).toEqual(CUSTOM);
     expect(h.calls("gh").flatMap((c) => c.argv).some((a) => a.includes("factory:"))).toBe(false);
   });
 });

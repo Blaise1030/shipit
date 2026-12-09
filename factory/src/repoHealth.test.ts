@@ -53,6 +53,11 @@ describe("checkRepo", () => {
     expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "needsInit" });
   });
 
+  it("needs /shipkit init when an SDLC doc sits at the default path but nothing links it", async () => {
+    const { deps } = healthDeps({ "AGENTS.md": "# widget\n\nNo rules link here.\n", "docs/conventions/ai-sdlc.md": sdlcDoc("q:ready", "q:blocked") });
+    expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "needsInit" });
+  });
+
   it("finds the SDLC doc linked from CLAUDE.md, relative to the root, ignoring an anchor", async () => {
     const { deps } = healthDeps({ "CLAUDE.md": "Rules: [x](./docs/rules.md#labels)\n", "docs/rules.md": sdlcDoc("q:ready", "q:blocked") });
     expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "watching" });
@@ -120,7 +125,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
       const issue = issues.find((i) => i.repo === repo && i.number === n)!;
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
     },
-    async missingLabels(repo, names) { seen.push(...names); return repo === "acme/gadget" ? names.filter((n) => gadget.missing?.includes(n)) : []; },
+    async missingLabels(repo, names) { return repo === "acme/gadget" ? names.filter((n) => gadget.missing?.includes(n)) : []; },
     async createLabels(_repo, names) { seen.push(...names); },
     async comment() {},
     // No linked PRs, so cleanup leaves every issue alone.

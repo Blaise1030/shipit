@@ -120,7 +120,9 @@ if (args[0] === "issue" && args[1] === "list") {
   const repos = fs.existsSync(${labelState}) ? JSON.parse(fs.readFileSync(${labelState}, "utf8")) : {};
   const have = repos[repo] ?? ${JSON.stringify(DEFAULT_REPO_LABELS)};
   if (args[1] === "list") {
-    if (list("--json").length) process.stdout.write(JSON.stringify(have.map((name) => ({ name }))) + "\\n");
+    // Like gh: 30 labels unless --limit says otherwise.
+    const limit = Number(values("--limit")[0] ?? 30);
+    if (list("--json").length) process.stdout.write(JSON.stringify(have.slice(0, limit).map((name) => ({ name }))) + "\\n");
   } else {
     // gh label create <name> [flags]: the name is the first argument that isn't a flag or a flag's value.
     const name = args.slice(2).find((a, i, rest) => !a.startsWith("-") && !["-R", "--repo", "--color", "--description"].includes(rest[i - 1]));
