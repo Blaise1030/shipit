@@ -19,11 +19,14 @@
 
 ## Builder subagent
 
-With no build model set (SKILL.md § Models), build in this session, as above. With one set:
+A build model is **set** when a flag or the project's `Models` rule names one (SKILL.md § Models). With no build model set, build in this session, steps 1–8 as above. With one set, you are the runner:
 
-1. Run steps 3–8 in one builder subagent with `model: <build model>`. Brief it with the item, its acceptance criteria, its branch and workspace, the project rules' path, and build.md. Never the session's history. It ends with `DONE` and its evidence, or `BLOCKED` and why.
-2. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and the test_critic result with its findings resolved. If any is missing, send it back once, naming what's missing; if it's missing again, take over.
-3. If it reports `BLOCKED`, or 3 failed fixes on one problem, finish the build yourself, on your own model, from its commits. Append one trial log line: the item, the build model, and why you took over.
+1. Run steps 1–3 yourself: read, claim, and set up the workspace and branch.
+2. Dispatch one builder subagent with `model: <build model>`, briefed with [templates/builder-prompt.md](templates/builder-prompt.md), never the session's history. It runs steps 4–7 and ends with `DONE` or `BLOCKED`.
+3. On `DONE`, run step 8 yourself: `test_critic`, on the review model. Send its findings back to the builder to fix through the cycle.
+4. **Accept** only with evidence: the pasted red run of each new test, the green run of the tests the project requires, and your `test_critic` findings resolved. If any is missing, send it back once, naming what's missing; if it's missing again, take over.
+5. **Take over** on `BLOCKED` (including 3 failed fixes on one problem) or on missing evidence the second time: finish the build yourself, on your own model, from its commits. First delete any production code in them that has no red run. A problem it reported as 3 failed fixes gets one fresh budget of 3 from you; if that fails too, **When something breaks** applies: stop and mark the item blocked.
+6. Log every takeover in the trial log: `YYYY-MM-DD | build | <item> | takeover | build <model> | <reason>`.
 
 ## The rule
 

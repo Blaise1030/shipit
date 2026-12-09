@@ -21,27 +21,36 @@ const review = read("skills/buildkit/review.md");
 const shipkit = read("skills/shipkit/SKILL.md");
 
 test("M1: no build model means building in-session as before, without asking", () => {
-  assert.match(builder(), /no build model[^\n]*build in this session/i);
+  assert.match(builder(), /\*\*set\*\* when a flag or the project's `Models` rule names one/);
+  assert.match(builder(), /no build model set, build in this session/i);
   assert.match(models(), /unset[^\n]*not a missing rule[^\n]*don't ask/i);
 });
 
 test("M2: a build model runs build.md in one briefed builder subagent", () => {
   const b = builder();
-  assert.match(b, /one builder subagent[^\n]*`model: <build model>`/);
-  assert.match(b, /item[^\n]*acceptance criteria[^\n]*branch[^\n]*build\.md/);
-  assert.match(b, /never the session's history/i);
+  assert.match(b, /one builder subagent with `model: <build model>`, briefed with \[templates\/builder-prompt\.md\][^\n]*never the session's history/);
+  assert.match(b, /Run steps 1–3 yourself/);
+  const t = read("skills/buildkit/templates/builder-prompt.md");
+  for (const part of [/## Item/, /Acceptance criteria:/, /Branch:/, /steps 4–7 only/]) assert.match(t, part);
+  // Blocker 2: the builder must not recurse or carry on into review
+  assert.match(t, /Don't run step 8, § Builder subagent or the Gate line\. Don't start subagents, open review\.md, push or open a PR\./);
 });
 
 test("M3: the runner accepts the build only with red, green and test_critic evidence", () => {
   const b = builder();
-  assert.match(b, /Accept[^\n]*red run[^\n]*green run[^\n]*test_critic/);
-  assert.match(b, /send it back once[^\n]*take over/i);
+  // Blocker 1: test_critic runs in the runner, on the review model
+  assert.match(b, /On `DONE`, run step 8 yourself: `test_critic`, on the review model/);
+  assert.match(b, /\*\*Accept\*\* only with evidence: the pasted red run[^\n]*green run[^\n]*`test_critic` findings resolved/);
+  assert.match(b, /send it back once, naming what's missing; if it's missing again, take over/);
 });
 
 test("M4: BLOCKED or 3 failed fixes hands the build back to the runner, logged", () => {
   const b = builder();
-  assert.match(b, /BLOCKED[^\n]*3 failed fixes[^\n]*finish the build yourself[^\n]*own model/);
-  assert.match(b, /trial log/);
+  assert.match(b, /\*\*Take over\*\* on `BLOCKED` \(including 3 failed fixes[^\n]*finish the build yourself, on your own model/);
+  // Blocker 3: one fresh budget, then the 3-fix stop rule applies
+  assert.match(b, /one fresh budget of 3 from you; if that fails too[^\n]*stop and mark the item blocked/);
+  assert.match(read("skills/buildkit/templates/builder-prompt.md"), /3 failed fixes, stop at once and report it as BLOCKED/);
+  assert.match(b, /Log every takeover[^\n]*\| takeover \|/);
 });
 
 test("M5: reviewers get the review model, never the builder's", () => {
