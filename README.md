@@ -97,7 +97,24 @@ A change of state during a run is printed when the poll sees it.
 
 A run that ends `BLOCKED:` loses `factory:building`; `/buildkit` has already added `factory:blocked` and commented why. A run that fails, ends without a report (a budget stop too) or runs past `runTimeoutMinutes` (default 90; the factory stops it) is moved to `factory:blocked` with one comment giving the reason and the log path, plus the last 20 lines of the result for a run that ended on its own. Either way the factory moves on to the next issue.
 
-**Retry or restart.** To retry a blocked issue, add `factory:ready` again. To pick up runs a stopped factory left behind, start it again: on its first poll it runs each issue still labelled `factory:building`. Either way the run reuses the issue's existing worktree, so its commits stay, and `/buildkit` resumes from the branch or PR already there. Resumed runs take build slots like any other, ahead of ready issues, and each gets the full `runTimeoutMinutes`. If the worktree path holds anything other than a worktree of that repo's clone, the factory blocks the issue with a comment instead of running there. A restart assumes the old runs are gone: before starting again, check that the stopped factory left no `claude` process behind, and never run two factories at once.
+**Retry or restart.** To retry a blocked issue, add `factory:ready` again. To pick up runs a stopped factory left behind, start it again: on its first poll it runs each issue still labelled `factory:building`. Either way the run reuses the issue's existing worktree, so its commits stay, and `/buildkit` resumes from the branch or PR already there. Resumed runs take build slots like any other, ahead of ready issues, and each gets the full `runTimeoutMinutes`. If the worktree path holds anything other than a worktree of that repo's clone, the factory blocks the issue with a comment instead of running there. A restart assumes the old runs are gone: before starting again, check that the stopped factory left no `claude` process behind. `start` refuses to run beside another live factory (see **Status**).
+
+**Status.** `shipit-factory status` prints, for each watched repo, its state and its issues under four headings: Running (with elapsed time and log path), Queued (in the order they'll be claimed), Blocked and In review. It reads `~/.shipit/status.json`, which the factory rewrites after every poll, so it is at most one poll old. If no factory is running it says so and exits 1.
+
+```
+shipit-factory running (pid 4242) since 2026-12-10T09:00:00.000Z; last poll 12s ago
+
+acme/widget  watching
+  Running:
+    #12 Add CSV export (14m 3s), log /Users/you/.shipit/logs/acme-widget/issue-12-20261210T094512Z.jsonl
+  Queued:
+    #15 Fix login redirect
+  Blocked:
+    #9 Rate limits
+  In review: none
+```
+
+Only one factory runs at a time: `start` refuses, exits 1 and claims nothing while `~/.shipit/status.json` names a live process. A factory that crashed leaves the file behind with a dead pid, and the next `start` takes it over. If that pid has since been reused by another process, `start` keeps refusing: delete the file once you're sure no factory is running.
 
 **Update** with `git pull`, then `npm install` in `factory/`.
 

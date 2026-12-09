@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// shipit-factory: the CLI. Commands not built yet are filled in by later slices of
-// docs/plans/2026-12-10-factory-loop.md.
+// shipit-factory: the CLI (docs/specs/2026-12-10-factory-loop.md).
 import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.ts";
 import { createGitHub } from "./github.ts";
 import { createFactory, runLoop, startupReport } from "./poll.ts";
 import { checkRepos, createMissingLabels } from "./repoHealth.ts";
 import { startRun } from "./runner.ts";
+import { attachStatus, claimStatus, releaseStatus, statusCommand, statusPath } from "./status.ts";
 import { ensureWorktree, fetchDefaultTip, readAtCommit } from "./worktree.ts";
 
 const HELP = `Usage:
@@ -19,8 +19,6 @@ const HELP = `Usage:
 Options:
   -h, --help  Show this help.
 `;
-
-const COMMANDS = new Set(["start", "status", "labels"]);
 
 function fail(message: string): number {
   process.stderr.write(`${message}\n`);
@@ -47,18 +45,38 @@ async function start(args: string[]): Promise<number> {
     process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
     return 1;
   }
-  const factory = createFactory(loaded.config, {
-    github: createGitHub(),
-    startRun,
-    fetchDefaultTip,
-    readAtCommit,
-    ensureWorktree,
-    log: (line) => process.stdout.write(`${line}\n`),
-    warn: (line) => process.stderr.write(`${line}\n`),
-  });
-  process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
-  await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
-  return 0;
+  // One factory at a time (F6.3): refuse before checking a repo or claiming anything.
+  const claim = claimStatus(statusPath());
+  if (!claim.ok) {
+    process.stderr.write(`shipit-factory is already running (pid ${claim.pid}); see shipit-factory status\n`);
+    return 1;
+  }
+  try {
+    const factory = createFactory(loaded.config, {
+      github: createGitHub(),
+      startRun,
+      fetchDefaultTip,
+      readAtCommit,
+      ensureWorktree,
+      log: (line) => process.stdout.write(`${line}\n`),
+      warn: (line) => process.stderr.write(`${line}\n`),
+    });
+    attachStatus(factory, claim.holder);
+    process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
+    await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+    return 0;
+  } finally {
+    releaseStatus(claim.holder);
+  }
+}
+
+/** `status`: what the running factory is doing, from the file its polls write. */
+function status(args: string[]): number {
+  if (args.length) return fail(`shipit-factory status: bad argument '${args[0]}'\n\n${HELP}`);
+  const out = statusCommand(statusPath(), new Date());
+  process.stdout.write(out.stdout);
+  process.stderr.write(out.stderr);
+  return out.code;
 }
 
 /** `labels`: creates the configured labels any watched repo lacks, printing each one created. */
@@ -88,10 +106,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (command === "start") return start(rest);
   if (command === "labels") return labels(rest);
-  if (COMMANDS.has(command)) {
-    process.stderr.write(`shipit-factory ${command}: not implemented yet\n`);
-    return 1;
-  }
+  if (command === "status") return status(rest);
   process.stderr.write(`shipit-factory: unknown command '${command}'\n\n${HELP}`);
   return 2;
 }
