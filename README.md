@@ -52,7 +52,7 @@ A session-start hook tells the agent to route code work through the skills: `/sh
 
 `shipit-factory` is a local loop that builds GitHub issues into PRs without anyone starting each run. Label an issue `factory:ready` in a watched repo; when a build slot is free the factory claims it (`factory:building`), makes a worktree for it, and runs `/buildkit #<n>` there with `claude -p`. When the run ends `DONE: PR <url>`, the issue moves to `factory:in-review`. It runs on your machine and never merges. The factory itself pushes nothing; the `/buildkit` run pushes its branch and opens the PR.
 
-**Setup** (Node 24.3 or later):
+**Setup** (Node 24.3 or later, git 2.36 or later):
 
 1. `cd factory && npm install && npm link` puts `shipit-factory` on `PATH`. The plugin marketplace doesn't install it.
 2. Sign `gh` in with the `repo` scope, and have `claude` on `PATH` and signed in.
@@ -78,7 +78,7 @@ repos:
 
 A run that ends `BLOCKED:` loses `factory:building`; `/buildkit` has already added `factory:blocked` and commented why. A run that fails, ends without a report (a budget stop too) or runs past `runTimeoutMinutes` (default 90; the factory stops it) is moved to `factory:blocked` with one comment giving the reason and the log path, plus the last 20 lines of the result for a run that ended on its own. Either way the factory moves on to the next issue.
 
-**Retry or restart.** To retry a blocked issue, add `factory:ready` again. To pick up runs a stopped factory left behind, start it again: on its first poll it runs each issue still labelled `factory:building`. Either way the run reuses the issue's existing worktree, so its commits stay, and `/buildkit` resumes from the branch or PR already there. Resumed runs take build slots like any other, ahead of ready issues, and each gets the full `runTimeoutMinutes`. If the worktree path holds anything other than a worktree of that repo's clone, the factory blocks the issue with a comment instead of running there.
+**Retry or restart.** To retry a blocked issue, add `factory:ready` again. To pick up runs a stopped factory left behind, start it again: on its first poll it runs each issue still labelled `factory:building`. Either way the run reuses the issue's existing worktree, so its commits stay, and `/buildkit` resumes from the branch or PR already there. Resumed runs take build slots like any other, ahead of ready issues, and each gets the full `runTimeoutMinutes`. If the worktree path holds anything other than a worktree of that repo's clone, the factory blocks the issue with a comment instead of running there. A restart assumes the old runs are gone: before starting again, check that the stopped factory left no `claude` process behind, and never run two factories at once.
 
 **Update** with `git pull`, then `npm install` in `factory/`.
 

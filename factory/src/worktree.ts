@@ -79,5 +79,14 @@ async function isLinkedWorktreeOf(clone: string, path: string): Promise<boolean>
     .map((field) => field.slice("worktree ".length))
     .slice(1);
   const real = realpathSync(path);
-  return listed.some((p) => existsSync(p) && realpathSync(p) === real);
+  if (!listed.some((p) => existsSync(p) && realpathSync(p) === real)) return false;
+  // A worktree deleted by hand stays listed until a prune, so whatever is there now must
+  // itself be a checkout rooted at `path` that shares the clone's repository.
+  const commonDir = async (dir: string) => (await git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  try {
+    const top = await git(path, ["rev-parse", "--show-toplevel"]);
+    return realpathSync(top) === real && realpathSync(await commonDir(path)) === realpathSync(await commonDir(clone));
+  } catch {
+    return false; // not inside any repository
+  }
 }

@@ -73,6 +73,31 @@ describe("resume after a restart (F3.4)", () => {
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
   });
 
+  it("on the first poll, resumes every leftover across repos that fits, oldest first, each in its own worktree", async () => {
+    const issues = [
+      { ...issue(5, [LABELS.building], "2026-12-05T00:00:00Z"), repo: "acme/widget" },
+      { ...issue(3, [LABELS.building], "2026-12-03T00:00:00Z"), repo: "acme/widget" },
+      { ...issue(4, [LABELS.building], "2026-12-04T00:00:00Z"), repo: "acme/gadget" },
+      { ...issue(9, [LABELS.building], "2026-12-09T00:00:00Z"), repo: "acme/gadget" },
+    ];
+    const github: GitHub = {
+      async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
+      async setLabels() {},
+      async comment() {},
+      linkedPr: async () => null,
+      hasCommentWithMarker: async () => false,
+    };
+    const { d, requests } = deps(github);
+    const cfg = { ...config(3), repos: [{ github: "acme/widget", path: "/src/widget" }, { github: "acme/gadget", path: "/src/gadget" }] };
+    await poll(createFactory(cfg, d));
+    // Three slots: the three oldest start at once; the newest waits.
+    expect(requests.map((r) => [r.repo, r.issue, r.worktree])).toEqual([
+      ["acme/widget", 3, "/wt/acme-widget/issue-3"],
+      ["acme/gadget", 4, "/wt/acme-gadget/issue-4"],
+      ["acme/widget", 5, "/wt/acme-widget/issue-5"],
+    ]);
+  });
+
   it("counts resumed runs against the limit: the rest wait, oldest first, ahead of ready issues", async () => {
     const gh = memoryGitHub([
       issue(5, [LABELS.building], "2026-12-05T00:00:00Z"),

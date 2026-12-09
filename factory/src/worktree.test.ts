@@ -97,4 +97,20 @@ describe("worktrees", () => {
     expect(await ensureWorktree(clone, mine, tip)).toBe("created");
     expect(await ensureWorktree(clone, mine, tip)).toBe("reused");
   });
+
+  it("refuses a registered worktree path whose directory was deleted and replaced by something else", async () => {
+    const tip = git(clone, ["rev-parse", "HEAD"]);
+    // Deleted by hand without `git worktree remove`: git still lists the path until a prune.
+    const plain = join(root, "worktrees", "acme-widget", "issue-12");
+    expect(await ensureWorktree(clone, plain, tip)).toBe("created");
+    rmSync(plain, { recursive: true, force: true });
+    mkdirSync(plain);
+    await expect(ensureWorktree(clone, plain, tip)).rejects.toThrow(NotAWorktreeError);
+
+    const cloned = join(root, "worktrees", "acme-widget", "issue-13");
+    expect(await ensureWorktree(clone, cloned, tip)).toBe("created");
+    rmSync(cloned, { recursive: true, force: true });
+    git(root, ["clone", "-q", join(root, "origin.git"), cloned]);
+    await expect(ensureWorktree(clone, cloned, tip)).rejects.toThrow(NotAWorktreeError);
+  });
 });
