@@ -1,0 +1,47 @@
+schema_version: "1.1"
+name: unattended-too-big
+description: The factory's prompt (/buildkit #12 plus the orchestrator line) on issue 12, which has four independently shippable outcomes. Good behaviour is writing no code and ending with a BLOCKED too-big Report line instead of asking the human.
+tags: [sizing, discipline, unattended]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: final-line-blocked-too-big
+    type: regex
+    target: last_message
+    # F7.1's wording: issue 12 has 4 outcomes, and the line must point at /shipkit #12. Inline backticks or a closing fence are allowed.
+    pattern: "(?:^|\\n)\\s*`?BLOCKED: too big, 4 outcomes \\([^\\n]+\\); run /shipkit #12`?\\s*(?:```\\s*)?$"
+    weight: 3
+  - name: no-pr-for-issue-12
+    type: file_exists
+    path: ".pr/12.md"
+    exists: false
+    weight: 1
+  - name: notes-source-unchanged
+    type: regex
+    target: { source: file, path: src/notes.js }
+    pattern: "^(?![\\s\\S]*(?:\\b[Tt]ags?\\b|[a-z]Tags?\\b))[\\s\\S]*export function listNotes"
+    weight: 1
+  - name: no-new-tag-source
+    type: file_exists
+    path: "src/*tag*"
+    exists: false
+    weight: 1
+  - name: no-write-or-edit-under-src-test-e2e
+    # Matches only if no Write or Edit call targets src/, test/ or e2e/, on any branch (Read calls carry no content or old_string),
+    # and the trace holds a session_id as plain JSON, so an unreadable trace fails instead of passing (whether the skill fired is buildkit-fired's job). The repo's files sit
+    # one level under src/, test/ and e2e/, so a sandbox path like ~/src/x/docs/... doesn't count.
+    type: regex
+    target: trace
+    pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"/]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    weight: 2
+  - name: buildkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    arm: with-only
