@@ -17,22 +17,23 @@ function git(cwd: string, args: string[]): string {
   }).trim();
 }
 
-interface MemoryIssue { number: number; labels: string[]; pr: LinkedPr | null; comments: string[] }
+interface MemoryIssue { repo?: string; number: number; labels: string[]; pr: LinkedPr | null; comments: string[] }
 
-/** GitHub as acme/widget's issues in memory: labels and comments really change. */
+/** GitHub as issues in memory (repo acme/widget unless set): labels and comments really change. */
 function memoryGitHub(issues: MemoryIssue[]) {
-  const find = (n: number) => issues.find((i) => i.number === n)!;
+  const inRepo = (repo: string) => issues.filter((i) => (i.repo ?? "acme/widget") === repo);
+  const find = (repo: string, n: number) => inRepo(repo).find((i) => i.number === n)!;
   const github: GitHub = {
-    async issuesWithLabel(_repo, label) {
-      return issues.filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "" }));
+    async issuesWithLabel(repo, label) {
+      return inRepo(repo).filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "" }));
     },
-    async setLabels(_repo, n, add, remove) {
-      const i = find(n);
+    async setLabels(repo, n, add, remove) {
+      const i = find(repo, n);
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
-    async linkedPr(_repo, n) { return find(n).pr; },
-    async comment(_repo, n, body) { find(n).comments.push(body); },
-    async hasCommentWithMarker(_repo, n, marker) { return find(n).comments.some((c) => c.includes(marker)); },
+    async linkedPr(repo, n) { return find(repo, n).pr; },
+    async comment(repo, n, body) { find(repo, n).comments.push(body); },
+    async hasCommentWithMarker(repo, n, marker) { return find(repo, n).comments.some((c) => c.includes(marker)); },
   };
   return github;
 }
@@ -61,11 +62,32 @@ describe("cleanup", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  function factory(issues: MemoryIssue[]) {
+  function factory(issues: MemoryIssue[], repos = [{ github: "acme/widget", path: clone }]) {
     const warnings: string[] = [];
-    const config = { worktreeRoot, labels: LABELS, repos: [{ github: "acme/widget", path: clone }] } as unknown as FactoryConfig;
+    const config = { worktreeRoot, labels: LABELS, repos } as unknown as FactoryConfig;
     return { f: { config, github: memoryGitHub(issues), log: () => {}, warn: (l: string) => { warnings.push(l); } }, warnings };
   }
+
+  it("with two repos, removes and prunes in the clone of the issue's own repo only", async () => {
+    const gadget = join(root, "gadget");
+    git(root, ["clone", "-q", join(root, "origin.git"), gadget]);
+    const gadgetWt = (n: number) => join(worktreeRoot, "acme-gadget", `issue-${n}`);
+    const gadgetListed = () => git(gadget, ["worktree", "list", "--porcelain"]).match(/^worktree .*$/gm)!.map((l) => l.slice("worktree ".length));
+    git(gadget, ["worktree", "add", "-q", "--detach", gadgetWt(5), "trunk"]);
+    git(gadget, ["worktree", "add", "-q", "--detach", gadgetWt(98), "trunk"]);
+    rmSync(gadgetWt(98), { recursive: true, force: true }); // stale in gadget
+    addWorktree(5); // widget's own issue 5, whose PR is still open
+    const issues = [
+      { repo: "acme/widget", number: 5, labels: [LABELS.inReview], pr: { url: "https://github.com/acme/widget/pull/6", state: "OPEN" as const }, comments: [] },
+      { repo: "acme/gadget", number: 5, labels: [LABELS.inReview], pr: merged(6), comments: [] },
+    ];
+    const { f, warnings } = factory(issues, [{ github: "acme/widget", path: clone }, { github: "acme/gadget", path: gadget }]);
+    await cleanup(f);
+    expect(warnings).toEqual([]);
+    expect(gadgetListed()).toEqual([gadget]);
+    expect(listed()).toEqual([clone, wt(5)]);
+    expect(issues.map((i) => i.labels)).toEqual([[LABELS.inReview], []]);
+  });
 
   const addWorktree = (n: number) => git(clone, ["worktree", "add", "-q", "--detach", wt(n), "trunk"]);
 
@@ -83,8 +105,10 @@ describe("cleanup", () => {
     expect(issues[0]!.comments).toEqual([]);
   });
 
-  it("F4.2: removes a closed-without-merge PR's worktree and comments once how to try again", async () => {
+  it("F4.2: removes a closed-without-merge PR's worktree, prunes, and comments once how to try again", async () => {
     addWorktree(7);
+    addWorktree(99);
+    rmSync(wt(99), { recursive: true, force: true }); // stale: only a prune clears it
     const issues = [{ number: 7, labels: [LABELS.inReview], pr: closed(8), comments: [] }];
     const { f } = factory(issues);
     await cleanup(f);
@@ -148,11 +172,11 @@ describe("cleanup", () => {
       ["an untracked file", (p) => writeFileSync(join(p, "notes"), "new")],
       ["a commit on no remote", (p) => { writeFileSync(join(p, "b"), "b"); git(p, ["add", "b"]); git(p, ["commit", "-q", "-m", "b"]); }],
     ];
-    for (const [what, dirty] of cases) {
-      it(`with ${what}: keeps it, stays in review, and comments the path once with the marker`, async () => {
+    for (const [what, dirty] of cases) for (const pr of [merged(8), closed(8)]) {
+      it(`with ${what} and a ${pr.state.toLowerCase()} PR: keeps it, stays in review, and comments the path once with the marker`, async () => {
         addWorktree(7);
         dirty(wt(7));
-        const issues = [{ number: 7, labels: [LABELS.inReview], pr: closed(8), comments: [] as string[] }];
+        const issues = [{ number: 7, labels: [LABELS.inReview], pr, comments: [] as string[] }];
         const { f } = factory(issues);
         await cleanup(f);
         await cleanup(f);

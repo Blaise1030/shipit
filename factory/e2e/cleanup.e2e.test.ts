@@ -53,4 +53,28 @@ describe("worktrees go away after the PR is done", () => {
     expect(dirty!.comments![0]).toContain(wt(13));
     expect(dirty!.comments![0]).toContain(MARKER);
   });
+
+  it("goes by an issue's open PR, then its merged one, when an earlier PR was closed (a retry)", () => {
+    mkdirSync(join(h.home, ".shipit"));
+    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    const wt = (n: number) => join(h.home, ".shipit", "worktrees", "acme-widget", `issue-${n}`);
+    for (const n of [14, 15]) expect(h.exec("git", ["worktree", "add", "-q", "--detach", wt(n), "main"]).code).toBe(0);
+    const url = (n: number) => `https://github.com/acme/widget/pull/${n}`;
+    h.setIssues([
+      { repo: "acme/widget", number: 14, title: "retry in review", labels: ["factory:in-review"], prs: [{ url: url(24), state: "CLOSED" }, { url: url(34), state: "OPEN" }] },
+      { repo: "acme/widget", number: 15, title: "retry merged", state: "CLOSED", labels: ["factory:in-review"], prs: [{ url: url(25), state: "CLOSED" }, { url: url(35), state: "MERGED" }] },
+    ]);
+
+    const out = h.run(["start", "--max-polls", "1"]);
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+
+    const [inReview, merged] = h.issues();
+    expect(existsSync(wt(14))).toBe(true);
+    expect(inReview!.labels).toEqual(["factory:in-review"]);
+    expect(inReview!.comments ?? []).toEqual([]);
+    expect(existsSync(wt(15))).toBe(false);
+    expect(merged!.labels).toEqual([]);
+    expect(merged!.comments ?? []).toEqual([]);
+  });
 });

@@ -181,6 +181,7 @@ describe("start", () => {
     const sleeps: number[] = [];
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

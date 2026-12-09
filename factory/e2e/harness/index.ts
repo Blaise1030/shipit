@@ -114,10 +114,20 @@ if (args[0] === "issue" && args[1] === "list") {
   const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body) => ({ body })) : issue[f] ?? ""]));
   process.stdout.write(JSON.stringify(out) + "\\n");
 } else if (args[0] === "api" && args[1] === "graphql") {
-  // Only the linked-PR query: the issue named by -F owner/name/number, its closing PRs.
-  const field = (name) => [...values("-F"), ...values("-f")].find((v) => v.startsWith(name + "="))?.slice(name.length + 1);
-  const issue = state.issues.find((i) => i.repo === field("owner") + "/" + field("name") && i.number === Number(field("number")));
-  const nodes = issue ? (issue.prs ?? []) : [];
+  // Only the linked-PR query, answered the way GitHub would: the issue named by owner/name/number,
+  // its closing PRs (closed ones only with includeClosedPrs: true), with just the node fields asked for.
+  const field = (flag, name) => values(flag).find((v) => v.startsWith(name + "="))?.slice(name.length + 1);
+  const query = field("-f", "query") ?? "";
+  const fail = (why) => { process.stderr.write("fake gh: graphql: " + why + "\\n"); process.exit(1); };
+  const refs = /closedByPullRequestsReferences\\(([^)]*)\\)\\s*\\{\\s*nodes\\s*\\{([^}]*)\\}/.exec(query);
+  if (!refs) fail("not the linked-PR query");
+  if (!/\\bfirst:\\s*\\d+/.test(refs[1])) fail("a connection needs first or last");
+  // -f sends a string, which GitHub rejects for $number: Int!.
+  if (field("-F", "number") === undefined) fail("number must be sent with -F");
+  const picked = refs[2].split(/\\s+/).filter(Boolean);
+  const withClosed = /\\bincludeClosedPrs:\\s*true\\b/.test(refs[1]);
+  const issue = state.issues.find((i) => i.repo === field("-F", "owner") + "/" + field("-F", "name") && i.number === Number(field("-F", "number")));
+  const nodes = (issue?.prs ?? []).filter((p) => withClosed || p.state !== "CLOSED").map((p) => Object.fromEntries(picked.map((k) => [k, p[k]])));
   process.stdout.write(JSON.stringify({ data: { repository: { issue: issue ? { closedByPullRequestsReferences: { nodes } } : null } } }) + "\\n");
 }
 `;
