@@ -1,67 +1,84 @@
 import { describe, expect, it } from "vitest";
 import type { Models } from "./config.ts";
-import { modelArgs, modelsFromIssue, resolveModels } from "./models.ts";
+import { buildModelFromIssue, isModelName, modelArgs, resolveModels } from "./models.ts";
 
-describe("modelsFromIssue", () => {
-  it("reads both halves of a Models: line", () => {
-    expect(modelsFromIssue("Intro\n\nModels: build haiku · review opus\n")).toEqual({ build: "haiku", review: "opus" });
+describe("buildModelFromIssue", () => {
+  it("reads the build half of a Models: line, and ignores the review half", () => {
+    expect(buildModelFromIssue("Intro\n\nModels: build haiku · review opus\n")).toBe("haiku");
+    expect(buildModelFromIssue("Models: review opus · build haiku")).toBe("haiku");
+    expect(buildModelFromIssue("Models: review opus")).toBeUndefined();
   });
 
   it("reads a Models: line in a body with CRLF line endings, without the carriage return", () => {
-    expect(modelsFromIssue("Intro\r\nModels: build haiku · review opus\r\nMore")).toEqual({ build: "haiku", review: "opus" });
-    expect(modelsFromIssue("Models: review opus\r\n")).toEqual({ review: "opus" });
+    expect(buildModelFromIssue("Intro\r\nModels: build haiku · review opus\r\nMore")).toBe("haiku");
+    expect(buildModelFromIssue("Models: build haiku\r\n")).toBe("haiku");
   });
 
-  it("reads either half alone", () => {
-    expect(modelsFromIssue("Models: build haiku")).toEqual({ build: "haiku" });
-    expect(modelsFromIssue("Models: review opus")).toEqual({ review: "opus" });
-  });
-
-  it("passes names through as written, unvalidated", () => {
-    expect(modelsFromIssue("Models: build claude-sonnet-4-5[1m] · review some-unknown-model")).toEqual({
-      build: "claude-sonnet-4-5[1m]",
-      review: "some-unknown-model",
-    });
+  it("returns the name as written, so the caller can refuse one that isn't a model name", () => {
+    expect(buildModelFromIssue("Models: build claude-sonnet-4-5[1m]")).toBe("claude-sonnet-4-5[1m]");
   });
 
   it("finds nothing in a body without a Models: line, or with an empty one", () => {
-    expect(modelsFromIssue("Just a description.\nmodels mentioned in passing: build haiku")).toEqual({});
-    expect(modelsFromIssue("Models:")).toEqual({});
-    expect(modelsFromIssue("")).toEqual({});
+    expect(buildModelFromIssue("Just a description.\nmodels mentioned in passing: build haiku")).toBeUndefined();
+    expect(buildModelFromIssue("Models:")).toBeUndefined();
+    expect(buildModelFromIssue("")).toBeUndefined();
   });
 
   it("only reads a Models: line that starts a line, so prose doesn't set a model", () => {
-    expect(modelsFromIssue("We discussed Models: build haiku earlier.")).toEqual({});
+    expect(buildModelFromIssue("We discussed Models: build haiku earlier.")).toBeUndefined();
+  });
+});
+
+describe("isModelName", () => {
+  it("accepts 1 to 64 letters, digits, dots, underscores and dashes", () => {
+    for (const name of ["haiku", "claude-opus-4-1", "claude_3.5-sonnet", "a", "x".repeat(64)]) expect(isModelName(name)).toBe(true);
+  });
+
+  it("refuses anything else: empty, too long, spaces, brackets, shell or prompt characters", () => {
+    for (const name of ["", "x".repeat(65), "opus --x", "claude-sonnet-4-5[1m]", "haiku;rm", "$(id)", "a\nb", "a/b", "ópus"]) {
+      expect(isModelName(name)).toBe(false);
+    }
   });
 });
 
 describe("resolveModels", () => {
-  it("takes each model from the issue, then the repo, then the top level", () => {
-    const top = { build: "opus", review: "opus" };
-    const repo = { build: "sonnet" };
-    expect(resolveModels("Models: build haiku", repo, top)).toEqual({ build: "haiku", review: "opus" });
-    expect(resolveModels("", repo, top)).toEqual({ build: "sonnet", review: "opus" });
-    expect(resolveModels("", undefined, top)).toEqual({ build: "opus", review: "opus" });
-    expect(resolveModels("Models: review haiku", undefined, top)).toEqual({ build: "opus", review: "haiku" });
+  it("F1.4a: takes build from the issue, but review never from the issue", () => {
+    expect(resolveModels("Models: build haiku · review haiku", undefined, { review: "opus" })).toEqual({ models: { build: "haiku", review: "opus" } });
+    expect(resolveModels("Models: build haiku · review haiku", { review: "sonnet" }, {})).toEqual({ models: { build: "haiku", review: "sonnet" } });
+    expect(resolveModels("Models: review haiku", undefined, {})).toEqual({ models: {} });
   });
 
-  it("resolves review in the same order: issue, then repo, then top level", () => {
-    const top = { review: "opus" };
-    const repo = { review: "sonnet" };
-    expect(resolveModels("Models: review haiku", repo, top)).toEqual({ review: "haiku" });
-    expect(resolveModels("", repo, top)).toEqual({ review: "sonnet" });
+  it("F1.4b: with only a review half on the issue, build comes from shipit.yml exactly as if the line were absent", () => {
+    const top = { build: "opus", review: "opus" };
+    const repo = { build: "sonnet" };
+    expect(resolveModels("Models: review haiku", repo, top)).toEqual(resolveModels("", repo, top));
+    expect(resolveModels("Models: review haiku", repo, top)).toEqual({ models: { build: "sonnet", review: "opus" } });
+    expect(resolveModels("Models: review haiku", undefined, top)).toEqual({ models: { build: "opus", review: "opus" } });
+  });
+
+  it("F1.4c: refuses an issue whose build value isn't a model name, with the reason", () => {
+    for (const body of ["Models: build haiku;rm", "Models: build opus$(id) · review haiku", `Models: build ${"x".repeat(65)}`]) {
+      expect(resolveModels(body, undefined, { build: "opus", review: "opus" })).toEqual({ invalid: "invalid build model in Models line" });
+    }
+  });
+
+  it("takes each shipit.yml model from the repo, then the top level", () => {
+    const top = { build: "opus", review: "opus" };
+    expect(resolveModels("", { build: "sonnet" }, top)).toEqual({ models: { build: "sonnet", review: "opus" } });
+    expect(resolveModels("", { review: "sonnet" }, top)).toEqual({ models: { build: "opus", review: "sonnet" } });
+    expect(resolveModels("", undefined, top)).toEqual({ models: { build: "opus", review: "opus" } });
   });
 
   it("treats a blank model in shipit.yml (null or empty) as unset, so the next level or no flag applies", () => {
     const blank = { build: null, review: "" } as unknown as Models;
-    expect(resolveModels("", blank, {})).toEqual({});
-    expect(resolveModels("", blank, { build: "opus", review: "opus" })).toEqual({ build: "opus", review: "opus" });
-    expect(resolveModels("", undefined, blank)).toEqual({});
+    expect(resolveModels("", blank, {})).toEqual({ models: {} });
+    expect(resolveModels("", blank, { build: "opus", review: "opus" })).toEqual({ models: { build: "opus", review: "opus" } });
+    expect(resolveModels("", undefined, blank)).toEqual({ models: {} });
   });
 
   it("leaves a model set nowhere unset", () => {
-    expect(resolveModels("", undefined, {})).toEqual({});
-    expect(resolveModels("", { review: "opus" }, {})).toEqual({ review: "opus" });
+    expect(resolveModels("", undefined, {})).toEqual({ models: {} });
+    expect(resolveModels("", { review: "opus" }, {})).toEqual({ models: { review: "opus" } });
   });
 });
 
