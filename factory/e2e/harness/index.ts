@@ -46,11 +46,22 @@ require("node:fs").appendFileSync(${log}, JSON.stringify({ argv: process.argv.sl
 `;
 }
 
+/**
+ * The caller's environment minus anything that points gh or git elsewhere: GH_* and
+ * GITHUB_* (tokens, hosts), and GIT_* (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE… are set
+ * inside git hooks and would aim every git command at the caller's repo). Git config
+ * is the harness's own, never the developer's.
+ */
+function isolatedEnv(): NodeJS.ProcessEnv {
+  const kept = Object.entries(process.env).filter(([key]) => !/^(GH_|GITHUB_|GIT_)/.test(key));
+  return { ...Object.fromEntries(kept), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+}
+
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", "user.name=factory-e2e", "-c", "user.email=factory-e2e@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    env: isolatedEnv(),
   });
 }
 
@@ -78,14 +89,11 @@ export function createHarness(): Harness {
   }
   symlinkSync(cliFromPackageBin(), join(binDir, "shipit-factory"));
 
-  // Only the harness's PATH, HOME and git config: nothing from the developer's gh or git setup.
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GH_") && !key.startsWith("GITHUB_")));
+  // The isolated environment, with the fakes first on PATH and a throwaway HOME.
   const env: NodeJS.ProcessEnv = {
-    ...inherited,
+    ...isolatedEnv(),
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
     HOME: home,
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
   };
 
   const exec = (cmd: string, args: string[]): RunOutput => {

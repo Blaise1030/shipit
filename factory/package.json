@@ -9,7 +9,7 @@
     "shipit-factory": "src/cli.ts"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=24.3.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

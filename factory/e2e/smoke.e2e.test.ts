@@ -21,6 +21,27 @@ describe("shipit-factory smoke", () => {
     expect(h.calls("claude")).toEqual([{ argv: ["-p", "hello"], cwd: h.repo }]);
   });
 
+  it("keeps git inside the temp repo when the caller has GIT_DIR set (as in a git hook)", () => {
+    const outer = createHarness();
+    const outerHead = outer.exec("git", ["rev-parse", "HEAD"]).stdout.trim();
+    const saved = { GIT_DIR: process.env.GIT_DIR, GIT_WORK_TREE: process.env.GIT_WORK_TREE };
+    process.env.GIT_DIR = `${outer.repo}/.git`;
+    process.env.GIT_WORK_TREE = outer.repo;
+    let inner: Harness | undefined;
+    try {
+      inner = createHarness();
+      expect(inner.exec("git", ["rev-parse", "--show-toplevel"]).stdout.trim()).toBe(inner.repo);
+      expect(outer.exec("git", ["--git-dir", `${outer.repo}/.git`, "rev-parse", "HEAD"]).stdout.trim()).toBe(outerHead);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      inner?.cleanup();
+      outer.cleanup();
+    }
+  });
+
   it("runs shipit-factory --help, exits 0 and lists start, status and labels", () => {
     const out = h.run(["--help"]);
     expect(out.stderr).toBe("");

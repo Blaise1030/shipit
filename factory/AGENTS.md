@@ -4,8 +4,8 @@
 
 ## Build and run
 
-- Node 24 or later. Node runs the `.ts` sources directly (type stripping); there is no build step.
-- Install: `npm install`. Put the CLI on `PATH`: `npm link`.
+- Node 24.3 or later. Node runs the `.ts` sources directly (type stripping, without a warning from 24.3); there is no build step.
+- Install: `npm install`. Put the CLI on `PATH`: `npm link` from this clone. That is the only supported install: Node won't strip types in files under `node_modules`, so installing from git or a tarball doesn't work.
 - Typecheck: `npm run typecheck`
 - Unit tests: `npm test` (Vitest, `src/**/*.test.ts`)
 - End-to-end tests: `npm run e2e` (Vitest, `e2e/**/*.e2e.test.ts`)
@@ -13,7 +13,7 @@
 ## Layout
 
 - `src/cli.ts`: the `shipit-factory` entry point (`start`, `status`, `labels`).
-- `src/*.ts`: one module per concern. Only `src/github.ts` runs `gh`; only `src/runner.ts` spawns `claude`.
+- `src/*.ts`: one module per concern. Planned (later slices): only `src/github.ts` runs `gh`; only `src/runner.ts` spawns `claude`.
 - `src/*.test.ts`: unit tests, beside the code.
 - `e2e/*.e2e.test.ts`: end-to-end tests that drive the real CLI.
 - `e2e/harness/`: `createHarness()` makes a temp git repo with a bare `origin`, an isolated `HOME`, fake `gh` and `claude` first on `PATH`, and `shipit-factory` linked onto `PATH`. Each fake records its calls (`argv`, `cwd`), read back with `calls("gh")`.
