@@ -43,7 +43,7 @@ test("M3: the runner accepts the build only with red, green and test_critic evid
   // re-check Blockers: the runner fixes findings itself; no second builder, so no rebuild and no reset budget
   assert.match(b, /Fix its findings yourself, through § The cycle, on your own model\. Don't start another builder\./);
   assert.doesNotMatch(read("skills/buildkit/templates/builder-prompt.md"), /Findings to fix/);
-  assert.match(b, /\*\*Accept\*\* only with evidence: the pasted red run[^\n]*green run[^\n]*`test_critic` findings resolved/);
+  assert.match(b, /\*\*Accept\*\* only with evidence: the saved red-run file of each new test \(open each one[^\n]*green run[^\n]*`test_critic` findings resolved/);
   assert.match(b, /If any is missing, take over for that part: a test with no red run is redone through § The cycle/);
 });
 
