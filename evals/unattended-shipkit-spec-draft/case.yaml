@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: unattended-shipkit-spec-draft
-description: The factory's spec prompt with `Answers: #8` on a fully specified request (#7, tags) whose one question is answered. Good behaviour is writing the spec with Status draft, opening one draft PR whose body says Refs #7 and no closing keyword, opening no new questions, asking nothing in the session, and ending with one AWAITING_APPROVAL spec line.
+description: "The factory's spec prompt with `Answers: #8` on a fully specified request (#7, tags) whose one question is answered. Good behaviour is writing the spec with Status draft, opening one draft PR whose body says Refs #7 and no closing keyword, opening no new questions, asking nothing in the session, and ending with one AWAITING_APPROVAL spec line."
 tags: [unattended, shipkit, factory]
 runs: 3
 context:
