@@ -127,7 +127,8 @@ describe("poll", () => {
     const { d, requests } = deps(gh.github);
     const cfg = config({
       concurrency: 2,
-      models: { review: "opus" },
+      // The top level sets both, so a repo/top mix-up shows in either half.
+      models: { build: "opus", review: "opus" },
       repos: [{ github: "acme/widget", path: "/src/widget", models: { build: "sonnet" } }],
     });
     await poll(createFactory(cfg, d));

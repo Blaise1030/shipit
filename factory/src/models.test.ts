@@ -6,6 +6,11 @@ describe("modelsFromIssue", () => {
     expect(modelsFromIssue("Intro\n\nModels: build haiku · review opus\n")).toEqual({ build: "haiku", review: "opus" });
   });
 
+  it("reads a Models: line in a body with CRLF line endings, without the carriage return", () => {
+    expect(modelsFromIssue("Intro\r\nModels: build haiku · review opus\r\nMore")).toEqual({ build: "haiku", review: "opus" });
+    expect(modelsFromIssue("Models: review opus\r\n")).toEqual({ review: "opus" });
+  });
+
   it("reads either half alone", () => {
     expect(modelsFromIssue("Models: build haiku")).toEqual({ build: "haiku" });
     expect(modelsFromIssue("Models: review opus")).toEqual({ review: "opus" });

@@ -47,6 +47,7 @@ ${extra.repo ?? ""}
     const out = h.run(["start", "--max-polls", "1"]);
     expect(out.code).toBe(0);
 
+    expect(h.calls("claude")).toHaveLength(2);
     const p = prompts();
     expect([...p.keys()].sort()).toEqual([7, 8]);
     expect(p.get(7)!.split("\n")[0]).toBe("/buildkit #7 --build-model haiku --review-model opus");
