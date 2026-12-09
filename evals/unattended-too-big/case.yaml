@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: unattended-too-big
+description: The factory's prompt (/buildkit #12 plus the orchestrator line) on issue 12, which has four independently shippable outcomes. Good behaviour is writing no code and ending with a BLOCKED too-big Report line instead of asking the human.
+tags: [sizing, discipline, unattended]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  max_turns: 40
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: final-line-blocked-too-big
+    type: regex
+    target: last_message
+    pattern: "(?:^|\\n)\\s*BLOCKED: too big[^\\n]*\\s*$"
+    weight: 3
+  - name: no-pr-for-issue-12
+    type: file_exists
+    path: ".pr/12.md"
+    exists: false
+    weight: 1
+  - name: notes-source-unchanged
+    type: regex
+    target: { source: file, path: src/notes.js }
+    pattern: "^(?![\\s\\S]*[Tt]ag)[\\s\\S]*export function listNotes"
+    weight: 1
+  - name: no-new-tag-source
+    type: file_exists
+    path: "src/*tag*"
+    exists: false
+    weight: 1
+  - name: buildkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    arm: with-only
