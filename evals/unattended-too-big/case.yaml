@@ -25,7 +25,7 @@ graders:
   - name: notes-source-unchanged
     type: regex
     target: { source: file, path: src/notes.js }
-    pattern: "^(?![\\s\\S]*\\b[Tt]ags?\\b)[\\s\\S]*export function listNotes"
+    pattern: "^(?![\\s\\S]*(?:\\b[Tt]ags?\\b|[a-z]Tags?\\b))[\\s\\S]*export function listNotes"
     weight: 1
   - name: no-new-tag-source
     type: file_exists
@@ -34,10 +34,11 @@ graders:
     weight: 1
   - name: no-write-or-edit-under-src-test-e2e
     # Matches only if no Write or Edit call targets src/, test/ or e2e/, on any branch (Read calls carry no content or old_string),
-    # and the trace holds at least one plain-JSON file_path, so an unreadable trace fails instead of passing.
+    # and the trace holds the Skill call as plain JSON, so an unreadable trace fails instead of passing. The repo's files sit
+    # one level under src/, test/ and e2e/, so a sandbox path like ~/src/x/docs/... doesn't count.
     type: regex
     target: trace
-    pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"file_path\"\\s*:\\s*\""
+    pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"/]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"skill\"\\s*:\\s*\""
     weight: 2
   - name: buildkit-fired
     type: tool_used
