@@ -51,8 +51,8 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
     },
     missingLabels: async () => [],
     createLabels: async () => {},
-    async labelActor(repo, number) {
-      actorReads.push(`${repo}#${number}`);
+    async labelActor(repo, number, label) {
+      actorReads.push(`${repo}#${number} ${label}`);
       return actors[`${repo}#${number}`] ?? "owner";
     },
     permission: async (_repo, user) => permissions[user] ?? "none",
@@ -223,7 +223,7 @@ describe("queue: only collaborators ready an issue", () => {
     const q = deps(gh.github);
     const factory = createFactory(config(1), q.d);
     for (let i = 0; i < 3; i++) await poll(factory);
-    expect(gh.actorReads).toEqual(["acme/alpha#1", "acme/alpha#1", "acme/alpha#1"]);
+    expect(gh.actorReads).toEqual(Array(3).fill("acme/alpha#1 q:ready"));
     expect(gh.comments).toHaveLength(1);
     expect(gh.comments[0]!.key).toBe("acme/alpha#1");
     expect(gh.comments[0]!.body).toContain("<!-- shipit-factory:untrusted-label -->");
@@ -254,17 +254,19 @@ describe("queue: only collaborators ready an issue", () => {
   });
 
   it("F9.1: claims nothing when it can't read who added ready, and claims it once it can", async () => {
-    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
-    const labelActor = gh.github.labelActor;
-    gh.github.labelActor = async () => { throw new Error("gh: HTTP 502"); };
-    const q = deps(gh.github);
-    const factory = createFactory(config(1), q.d);
-    await expect(poll(factory)).rejects.toThrow("HTTP 502");
-    expect(gh.edits).toEqual([]);
-    expect(gh.comments).toEqual([]);
-    gh.github.labelActor = labelActor;
-    await poll(factory);
-    expect(q.started).toEqual(["acme/alpha#1"]);
+    for (const read of ["labelActor", "permission"] as const) {
+      const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+      const working = gh.github[read];
+      gh.github[read] = async () => { throw new Error("gh: HTTP 502"); };
+      const q = deps(gh.github);
+      const factory = createFactory(config(1), q.d);
+      await expect(poll(factory), read).rejects.toThrow("HTTP 502");
+      expect(gh.edits, read).toEqual([]);
+      expect(gh.comments, read).toEqual([]);
+      (gh.github as unknown as Record<string, unknown>)[read] = working;
+      await poll(factory);
+      expect(q.started, read).toEqual(["acme/alpha#1"]);
+    }
   });
 
   it("reads who added ready only for an issue about to be claimed, not one waiting for a slot", async () => {
@@ -273,6 +275,6 @@ describe("queue: only collaborators ready an issue", () => {
     const factory = createFactory(config(1), q.d);
     await poll(factory);
     await poll(factory);
-    expect(gh.actorReads).toEqual(["acme/alpha#1"]);
+    expect(gh.actorReads).toEqual(["acme/alpha#1 q:ready"]);
   });
 });

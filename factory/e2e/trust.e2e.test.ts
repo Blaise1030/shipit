@@ -58,6 +58,11 @@ repos:
         repo: "acme/widget", number: 10, title: "from maia", createdAt: "2026-12-04T00:00:00Z", labels: [READY],
         labelEvents: [{ event: "labeled", label: READY, actor: "maia" }],
       },
+      // An account GitHub answers 404 for: no permission, and the other issues are still claimed.
+      {
+        repo: "acme/widget", number: 11, title: "from a stranger", createdAt: "2026-12-05T00:00:00Z", labels: [READY],
+        labelEvents: [{ event: "labeled", label: READY, actor: "stranger" }],
+      },
     ]);
     h.setClaude({ result: "DONE: PR https://github.com/acme/widget/pull/9; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
 
@@ -74,12 +79,12 @@ repos:
     // A trusted ready gets no untrusted-label comment.
     for (const n of [8, 10]) expect(byNumber(n).comments ?? []).toEqual([]);
 
-    // #7 and #9 keep their labels, are never edited, and have exactly one comment each: marked,
+    // #7, #9 and #11 keep their labels, are never edited, and have exactly one comment each: marked,
     // naming the label and who may add it.
     const ignored = () => {
       expect(byNumber(7).labels).toEqual([READY, "bug"]);
-      expect(byNumber(9).labels).toEqual([READY]);
-      for (const n of [7, 9]) {
+      for (const n of [9, 11]) expect(byNumber(n).labels).toEqual([READY]);
+      for (const n of [7, 9, 11]) {
         expect(byNumber(n).comments).toHaveLength(1);
         expect(byNumber(n).comments![0]).toContain(MARKER);
         expect(byNumber(n).comments![0]).toContain(`\`${READY}\``);
@@ -87,7 +92,7 @@ repos:
       }
       const edited = h.calls("gh").filter((c) => c.argv[0] === "issue" && c.argv[1] === "edit").map((c) => c.argv[2]);
       expect(edited).not.toContain("7");
-      expect(edited).not.toContain("9");
+      for (const n of ["9", "11"]) expect(edited).not.toContain(n);
     };
     ignored();
 

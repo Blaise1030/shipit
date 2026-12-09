@@ -51,7 +51,7 @@ export interface Harness {
   repoLabels(repo: string): string[];
   /**
    * Each user's permission on `repo`, as `gh api repos/<repo>/collaborators/<user>/permission` answers.
-   * A repo never set has `owner` as admin; a user not listed has `none`.
+   * A repo never set has `owner` as admin; a user not listed gets HTTP 404, like an account GitHub doesn't know.
    */
   setPermissions(repo: string, users: Record<string, string>): void;
   /**
@@ -177,7 +177,9 @@ if (args[0] === "issue" && args[1] === "list") {
     const repos = fs.existsSync(${permState}) ? JSON.parse(fs.readFileSync(${permState}, "utf8")) : {};
     const users = repos[m[1]] ?? { owner: "admin" };
     // Like GitHub: role_name is the level; permission is the legacy one, which folds maintain into write and triage into read.
-    const role = users[decodeURIComponent(m[2])] ?? "none";
+    // A user not listed answers 404, as GitHub does for an account that doesn't exist.
+    const role = users[decodeURIComponent(m[2])];
+    if (role === undefined) notFound();
     const legacy = { maintain: "write", triage: "read" }[role] ?? role;
     process.stdout.write(JSON.stringify({ permission: legacy, role_name: role }) + "\\n");
   } else notFound();
