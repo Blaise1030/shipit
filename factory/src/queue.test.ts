@@ -37,6 +37,7 @@ function memoryGitHub(issues: FakeIssue[]) {
       const i = issues.find((x) => x.repo === repo && x.number === number)!;
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
+    async comment() {},
   };
   return { github, issues, edits };
 }
