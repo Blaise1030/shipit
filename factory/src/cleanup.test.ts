@@ -37,6 +37,8 @@ function memoryGitHub(issues: MemoryIssue[]) {
     async linkedPr(repo, n) { return find(repo, n).pr; },
     async comment(repo, n, body) { find(repo, n).comments.push(body); },
     async hasCommentWithMarker(repo, n, marker) { return find(repo, n).comments.some((c) => c.includes(marker)); },
+    missingLabels: async () => [],
+    createLabels: async () => {},
   };
   return github;
 }

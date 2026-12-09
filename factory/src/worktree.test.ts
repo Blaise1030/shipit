@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NotAWorktreeError, ensureWorktree, fetchDefaultTip, oneAtATimeIn } from "./worktree.ts";
+import { NotAWorktreeError, ensureWorktree, fetchDefaultTip, oneAtATimeIn, readAtCommit } from "./worktree.ts";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
@@ -112,5 +112,22 @@ describe("worktrees", () => {
     rmSync(cloned, { recursive: true, force: true });
     git(root, ["clone", "-q", join(root, "origin.git"), cloned]);
     await expect(ensureWorktree(clone, cloned, tip)).rejects.toThrow(NotAWorktreeError);
+  });
+});
+
+describe("readAtCommit", () => {
+  let repo: string;
+  beforeEach(() => {
+    repo = realpathSync(mkdtempSync(join(tmpdir(), "factory-read-")));
+    git(repo, ["init", "-q", "-b", "main"]);
+  });
+  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+  it("reads a file as it is at the commit, not the checkout, and null when the commit lacks it", async () => {
+    const first = commit(repo, "AGENTS.md");
+    writeFileSync(join(repo, "AGENTS.md"), "edited, not committed");
+    expect(await readAtCommit(repo, first, "AGENTS.md")).toBe("AGENTS.md");
+    expect(await readAtCommit(repo, first, "CLAUDE.md")).toBeNull();
+    expect(await readAtCommit(repo, first, "docs/missing.md")).toBeNull();
   });
 });

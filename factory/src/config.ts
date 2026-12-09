@@ -46,15 +46,107 @@ export function expandHome(path: string): string {
   return path;
 }
 
-// Happy path only: field validation with paths (F5.2) comes in a later slice.
+type Raw = Record<string, unknown>;
+
+const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+const isPositive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
+
+/** Reports any key of `obj` not in `known`, as `<prefix><key>: unknown key`. */
+function unknownKeys(obj: Raw, known: string[], prefix: string, errors: string[]): void {
+  for (const key of Object.keys(obj)) if (!known.includes(key)) errors.push(`${prefix}${key}: unknown key`);
+}
+
+/** A `models` mapping: build and review, each a name or blank (null or ""), which means unset. */
+function checkModels(v: unknown, path: string, errors: string[]): void {
+  if (v === undefined || v === null) return; // blank (every child commented out) means unset
+  if (!isMap(v)) { errors.push(`${path}: must be a mapping`); return; }
+  for (const role of ["build", "review"]) {
+    if (v[role] !== undefined && v[role] !== null && typeof v[role] !== "string") errors.push(`${path}.${role}: must be a string`);
+  }
+  unknownKeys(v, ["build", "review"], `${path}.`, errors);
+}
+
+const LABEL_ROLES = ["ready", "blocked", "building", "inReview"] as const;
+
+/** Each label must reach gh as one name: setLabels joins names with commas. */
+function checkLabels(v: unknown, errors: string[]): void {
+  if (v === undefined || v === null) return; // blank means every default
+  if (!isMap(v)) { errors.push("labels: must be a mapping"); return; }
+  for (const role of LABEL_ROLES) {
+    const name = v[role];
+    if (name === undefined) continue;
+    if (typeof name !== "string") errors.push(`labels.${role}: must be a string`);
+    else if (name.trim() === "") errors.push(`labels.${role}: must not be empty`);
+    else if (name.includes(",")) errors.push(`labels.${role}: must not contain a comma`);
+    else if (name.startsWith("-")) errors.push(`labels.${role}: must not start with -`);
+  }
+  unknownKeys(v, [...LABEL_ROLES], "labels.", errors);
+}
+
+function checkRepos(v: unknown, errors: string[]): void {
+  if (v === undefined || v === null) { errors.push("repos: required"); return; }
+  if (!Array.isArray(v)) { errors.push("repos: must be a list"); return; }
+  if (v.length === 0) { errors.push("repos: must list at least one repo"); return; }
+  // GitHub owner and repo names ignore case.
+  const seen = new Map<string, number>();
+  v.forEach((repo: unknown, i) => {
+    const at = `repos[${i}]`;
+    if (!isMap(repo)) { errors.push(`${at}: must be a mapping`); return; }
+    if (repo.github === undefined || repo.github === null) errors.push(`${at}.github: required`);
+    else if (typeof repo.github !== "string" || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.github) || repo.github.startsWith("-")) errors.push(`${at}.github: must be owner/name`);
+    else if (seen.has(repo.github.toLowerCase())) errors.push(`${at}.github: same repo as repos[${seen.get(repo.github.toLowerCase())}]`);
+    else seen.set(repo.github.toLowerCase(), i);
+    if (repo.path === undefined || repo.path === null) errors.push(`${at}.path: required`);
+    else if (typeof repo.path !== "string" || repo.path === "") errors.push(`${at}.path: must be a string`);
+    checkModels(repo.models, `${at}.models`, errors);
+    unknownKeys(repo, ["github", "path", "models"], `${at}.`, errors);
+  });
+}
+
+/** Every problem in a parsed shipit.yml, each as `<field path>: <what's wrong>`, in the order the README lists the fields. */
+function validate(raw: Raw): string[] {
+  const errors: string[] = [];
+  for (const key of ["pollIntervalSeconds", "concurrency", "runTimeoutMinutes", "budgetUsd"]) {
+    if (raw[key] === undefined || isPositive(raw[key]) && (key !== "concurrency" || Number.isInteger(raw[key]))) continue;
+    errors.push(key === "concurrency" ? "concurrency: must be a whole number greater than 0" : `${key}: must be a number greater than 0`);
+  }
+  for (const key of ["worktreeRoot", "logDir"]) {
+    if (raw[key] !== undefined && (typeof raw[key] !== "string" || raw[key] === "")) errors.push(`${key}: must be a string`);
+  }
+  checkModels(raw.models, "models", errors);
+  checkLabels(raw.labels, errors);
+  if (raw.allowedTools !== undefined) {
+    if (!Array.isArray(raw.allowedTools)) errors.push("allowedTools: must be a list");
+    else raw.allowedTools.forEach((t: unknown, i) => { if (typeof t !== "string") errors.push(`allowedTools[${i}]: must be a string`); });
+  }
+  unknownKeys(raw, ["pollIntervalSeconds", "concurrency", "runTimeoutMinutes", "budgetUsd", "worktreeRoot", "logDir", "models", "labels", "allowedTools", "repos"], "", errors);
+  checkRepos(raw.repos, errors);
+  return errors;
+}
+
+/** Two roles sharing one name would make the factory read its own writes as another state. */
+function duplicateLabels(labels: Labels): string[] {
+  const errors: string[] = [];
+  LABEL_ROLES.forEach((role, i) => {
+    const first = LABEL_ROLES.slice(0, i).find((other) => labels[other].toLowerCase() === labels[role].toLowerCase());
+    if (first) errors.push(`labels.${role}: same name as labels.${first}`);
+  });
+  return errors;
+}
+
+/** Reads and validates shipit.yml: a config with defaults filled, or every bad field by its path. */
 export function loadConfig(path: string): LoadResult {
-  let raw: Record<string, unknown>;
+  let parsed: unknown;
   try {
-    raw = (parse(readFileSync(expandHome(path), "utf8")) ?? {}) as Record<string, unknown>;
+    parsed = parse(readFileSync(expandHome(path), "utf8")) ?? {};
   } catch (err) {
     return { ok: false, errors: [`${path}: ${(err as Error).message}`] };
   }
-  const repos = (raw.repos ?? []) as RepoConfig[];
+  if (!isMap(parsed)) return { ok: false, errors: ["(top level): must be a mapping"] };
+  const raw = parsed;
+  const errors = validate(raw);
+  if (errors.length) return { ok: false, errors };
+  const repos = raw.repos as RepoConfig[];
   const config: FactoryConfig = {
     pollIntervalSeconds: (raw.pollIntervalSeconds as number | undefined) ?? 60,
     concurrency: (raw.concurrency as number | undefined) ?? 3,
@@ -67,5 +159,7 @@ export function loadConfig(path: string): LoadResult {
     repos: repos.map((r) => ({ ...r, path: expandHome(r.path) })),
   };
   if (raw.budgetUsd !== undefined) config.budgetUsd = raw.budgetUsd as number;
+  const duplicates = duplicateLabels(config.labels);
+  if (duplicates.length) return { ok: false, errors: duplicates };
   return { ok: true, config };
 }

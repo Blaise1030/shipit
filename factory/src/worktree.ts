@@ -90,3 +90,11 @@ async function isLinkedWorktreeOf(clone: string, path: string): Promise<boolean>
     return false; // not inside any repository
   }
 }
+
+/** A file's text (trimmed) at `commit` in `clone`, or null when the commit has no such file. */
+export async function readAtCommit(clone: string, commit: string, path: string): Promise<string | null> {
+  // ls-tree first, so a missing file is null while any other git failure still throws.
+  // Literal pathspecs: a path from a markdown link is a name, never a glob.
+  if (!(await git(clone, ["--literal-pathspecs", "ls-tree", "--name-only", commit, "--", path]))) return null;
+  return git(clone, ["cat-file", "blob", `${commit}:${path}`]);
+}

@@ -4,8 +4,9 @@
 import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.ts";
 import { createGitHub } from "./github.ts";
 import { createFactory, runLoop, startupReport } from "./poll.ts";
+import { checkRepos, createMissingLabels } from "./repoHealth.ts";
 import { startRun } from "./runner.ts";
-import { ensureWorktree, fetchDefaultTip } from "./worktree.ts";
+import { ensureWorktree, fetchDefaultTip, readAtCommit } from "./worktree.ts";
 
 const HELP = `Usage:
   shipit-factory start [--config <path>] [--max-polls <n>]
@@ -46,17 +47,37 @@ async function start(args: string[]): Promise<number> {
     process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
     return 1;
   }
-  process.stdout.write(`${startupReport(loaded.config)}\n`);
   const factory = createFactory(loaded.config, {
     github: createGitHub(),
     startRun,
     fetchDefaultTip,
+    readAtCommit,
     ensureWorktree,
     log: (line) => process.stdout.write(`${line}\n`),
     warn: (line) => process.stderr.write(`${line}\n`),
   });
+  process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
   await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
   return 0;
+}
+
+/** `labels`: creates the configured labels any watched repo lacks, printing each one created. */
+async function labels(args: string[]): Promise<number> {
+  let configPath = DEFAULT_CONFIG_PATH;
+  if (args.length === 2 && args[0] === "--config") configPath = args[1]!;
+  else if (args.length) return fail(`shipit-factory labels: bad argument '${args[0]}'\n\n${HELP}`);
+  const loaded = loadConfig(configPath);
+  if (!loaded.ok) {
+    process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
+    return 1;
+  }
+  const ok = await createMissingLabels(
+    loaded.config,
+    createGitHub(),
+    (line) => process.stdout.write(`${line}\n`),
+    (line) => process.stderr.write(`${line}\n`),
+  );
+  return ok ? 0 : 1;
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -66,6 +87,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (command === "start") return start(rest);
+  if (command === "labels") return labels(rest);
   if (COMMANDS.has(command)) {
     process.stderr.write(`shipit-factory ${command}: not implemented yet\n`);
     return 1;

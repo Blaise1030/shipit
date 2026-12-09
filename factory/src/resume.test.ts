@@ -39,6 +39,8 @@ function memoryGitHub(issues: FakeIssue[]) {
     async comment() {},
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
+    missingLabels: async () => [],
+    createLabels: async () => {},
   };
   return { github, issues, lists };
 }
@@ -51,6 +53,11 @@ function deps(github: GitHub) {
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
+    // Every repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    readAtCommit: async (_clone, _commit, path) => ({
+      "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+      "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+    } as Record<string, string>)[path] ?? null,
     ensureWorktree: async (_clone, path) => { worktrees.push(path); return "reused"; },
     startRun: (req) => {
       requests.push(req);
@@ -86,6 +93,8 @@ describe("resume after a restart (F3.4)", () => {
       async comment() {},
       linkedPr: async () => null,
       hasCommentWithMarker: async () => false,
+      missingLabels: async () => [],
+      createLabels: async () => {},
     };
     const { d, requests } = deps(github);
     const cfg = { ...config(3), repos: [{ github: "acme/widget", path: "/src/widget" }, { github: "acme/gadget", path: "/src/gadget" }] };

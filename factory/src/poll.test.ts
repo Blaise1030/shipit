@@ -35,12 +35,19 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
     },
     ...noPrs,
+    missingLabels: async () => [],
+    createLabels: async () => {},
   };
   return { github, issues, listCalls };
 }
 
 // No issue here has a linked PR, so cleanup (cleanup.test.ts) leaves every one alone.
 const noPrs = { linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false };
+/** Every repo has run /shipkit init with LABELS, so repo health lets its issues through. */
+const HEALTHY_FILES: Record<string, string> = {
+  "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+  "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+};
 
 const issue = (number: number, labels: string[]) => ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels });
 
@@ -52,6 +59,7 @@ function deps(github: GitHub) {
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
+    readAtCommit: async (_clone, _commit, path) => HEALTHY_FILES[path] ?? null,
     ensureWorktree: async (clone, path, commit) => { worktrees.push([clone, path, commit]); return "created"; },
     startRun: (req) => {
       requests.push(req);
@@ -149,6 +157,8 @@ describe("poll", () => {
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
       ...noPrs,
+      missingLabels: async () => [],
+      createLabels: async () => {},
     };
     const { d, requests } = deps(github);
     const cfg = config({

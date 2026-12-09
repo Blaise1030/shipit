@@ -7,6 +7,7 @@ import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, settleUnfinished } from "./blocked.ts";
+import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
@@ -14,6 +15,8 @@ export interface PollDeps {
   github: GitHub;
   startRun(req: RunRequest, cfg: FactoryConfig): Run;
   fetchDefaultTip(clone: string): Promise<string>;
+  /** A file's text at `commit` in `clone`, or null when it isn't there. */
+  readAtCommit(clone: string, commit: string, path: string): Promise<string | null>;
   ensureWorktree(clone: string, path: string, commit: string): Promise<"created" | "reused">;
   /** Progress, to stdout. */
   log(line: string): void;
@@ -38,8 +41,9 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 export async function poll(f: Factory): Promise<void> {
   await finish(f);
   await cleanup(f);
+  const watching = await healthyOnly(f); // repo health: only watching repos are resumed or claimed
   await resumeLeftovers(f);
-  await claimOldest(f);
+  await claimOldest(watching);
   await run(f);
 }
 
@@ -100,10 +104,11 @@ async function run(f: Factory): Promise<void> {
   }
 }
 
-export function startupReport(config: FactoryConfig): string {
+/** `states`: each repo's health from checkRepos; a repo without one shows as watching. */
+export function startupReport(config: FactoryConfig, states?: Map<string, string>): string {
   const { ready, blocked, building, inReview } = config.labels;
   return [
-    ...config.repos.map((r) => `${r.github}  watching`),
+    ...config.repos.map((r) => `${r.github}  ${states?.get(r.github) ?? "watching"}`),
     `Labels: ready ${ready} · blocked ${blocked} · building ${building} · in review ${inReview}`,
     `Concurrency: ${config.concurrency}`,
     `Poll interval: ${config.pollIntervalSeconds}s`,

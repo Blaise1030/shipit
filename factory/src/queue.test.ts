@@ -41,6 +41,8 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     comment: async () => {},
     hasCommentWithMarker: async () => false,
+    missingLabels: async () => [],
+    createLabels: async () => {},
   };
   return { github, issues, edits };
 }
@@ -54,6 +56,11 @@ function deps(github: GitHub) {
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
+    // Every repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    readAtCommit: async (_clone, _commit, path) => ({
+      "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+      "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+    } as Record<string, string>)[path] ?? null,
     ensureWorktree: async () => "created",
     startRun: (req) => {
       const key = `${req.repo}#${req.issue}`;

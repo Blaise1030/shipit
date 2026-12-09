@@ -4,7 +4,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PACKAGE_DIR = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -45,6 +45,15 @@ export interface Harness {
   setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
+  /** Sets the labels `repo` has on the fake GitHub. A repo never set has the four `factory:*` defaults. */
+  setRepoLabels(repo: string, names: string[]): void;
+  /** The labels `repo` has on the fake GitHub now, with any `gh label create` applied. */
+  repoLabels(repo: string): string[];
+  /**
+   * Another local clone with its own bare origin, holding `files` in one commit on `main`, pushed.
+   * Returns the clone's path.
+   */
+  addRepo(name: string, files: Record<string, string>): string;
   cleanup(): void;
 }
 
@@ -76,7 +85,20 @@ export interface FakeClaude { result: string; exitCode?: number; holdUntil?: str
 const RECORD = (log: string) =>
   `require("node:fs").appendFileSync(${log}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");`;
 
-function fakeGh(log: string, state: string): string {
+/**
+ * What `/shipkit init` leaves in a repo: root agent instructions linking the SDLC doc,
+ * whose Labels row names the ready and blocked labels.
+ */
+export function sdlcFiles(ready = "factory:ready", blocked = "factory:blocked"): Record<string, string> {
+  return {
+    "AGENTS.md": "# fixture\n\nRules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).\n",
+    "docs/conventions/ai-sdlc.md": `# SDLC\n\n| Rule | Here |\n|---|---|\n| Tracker | GitHub Issues |\n| Labels | ready: \`${ready}\` · blocked: \`${blocked}\` · lanes: none |\n`,
+  };
+}
+
+const DEFAULT_REPO_LABELS = ["factory:ready", "factory:blocked", "factory:building", "factory:in-review"];
+
+function fakeGh(log: string, state: string, labelState: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
 const fs = require("node:fs");
@@ -93,6 +115,20 @@ if (args[0] === "issue" && args[1] === "list") {
   if (fields.length) {
     const pick = (i) => Object.fromEntries(fields.map((f) => [f, f === "labels" ? i.labels.map((name) => ({ name })) : i[f] ?? ""]));
     process.stdout.write(JSON.stringify(hits.map(pick)) + "\\n");
+  }
+} else if (args[0] === "label" && (args[1] === "list" || args[1] === "create")) {
+  const repos = fs.existsSync(${labelState}) ? JSON.parse(fs.readFileSync(${labelState}, "utf8")) : {};
+  const have = repos[repo] ?? ${JSON.stringify(DEFAULT_REPO_LABELS)};
+  if (args[1] === "list") {
+    // Like gh: 30 labels unless --limit says otherwise.
+    const limit = Number(values("--limit")[0] ?? 30);
+    if (list("--json").length) process.stdout.write(JSON.stringify(have.slice(0, limit).map((name) => ({ name }))) + "\\n");
+  } else {
+    // gh label create <name> [flags]: the name is the first argument that isn't a flag or a flag's value.
+    const name = args.slice(2).find((a, i, rest) => !a.startsWith("-") && !["-R", "--repo", "--color", "--description"].includes(rest[i - 1]));
+    if (!name || have.some((l) => l.toLowerCase() === name.toLowerCase())) { process.stderr.write("fake gh: can't create label " + name + "\\n"); process.exit(1); }
+    repos[repo] = [...have, name];
+    fs.writeFileSync(${labelState}, JSON.stringify(repos));
   }
 } else if (args[0] === "issue" && args[1] === "edit") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
@@ -188,29 +224,42 @@ function git(cwd: string, args: string[]): string {
 
 export function createHarness(): Harness {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "shipit-factory-e2e-")));
-  const origin = join(root, "origin.git");
+  const origin = join(root, "repo.git");
   const repo = join(root, "repo");
   const home = join(root, "home");
   const binDir = join(root, "bin");
   const callsDir = join(root, "calls");
   const fixturesDir = join(root, "fixtures");
-  for (const dir of [repo, home, binDir, callsDir, fixturesDir]) mkdirSync(dir);
+  for (const dir of [home, binDir, callsDir, fixturesDir]) mkdirSync(dir);
   const ghState = join(fixturesDir, "gh.json");
+  const ghLabels = join(fixturesDir, "gh-labels.json");
   const claudeRunning = join(root, "running");
   const claudePeakFile = join(callsDir, "claude-peak.txt");
   mkdirSync(claudeRunning);
 
-  git(root, ["init", "--bare", "-b", "main", origin]);
-  git(repo, ["init", "-b", "main"]);
-  writeFileSync(join(repo, "README.md"), "# fixture\n");
-  git(repo, ["add", "README.md"]);
-  git(repo, ["commit", "-m", "init"]);
-  git(repo, ["remote", "add", "origin", origin]);
-  git(repo, ["push", "-q", "-u", "origin", "main"]);
+  /** A clone at <root>/<name> with a bare origin at <root>/<name>.git, holding `files` on `main`. */
+  const addRepo = (name: string, files: Record<string, string>): string => {
+    const clone = join(root, name);
+    const bare = join(root, `${name}.git`);
+    mkdirSync(clone);
+    git(root, ["init", "--bare", "-b", "main", bare]);
+    git(clone, ["init", "-b", "main"]);
+    for (const [path, content] of Object.entries({ "README.md": "# fixture\n", ...files })) {
+      mkdirSync(dirname(join(clone, path)), { recursive: true });
+      writeFileSync(join(clone, path), content);
+    }
+    git(clone, ["add", "-A"]);
+    git(clone, ["commit", "-m", "init"]);
+    git(clone, ["remote", "add", "origin", bare]);
+    git(clone, ["push", "-q", "-u", "origin", "main"]);
+    return clone;
+  };
+  // The default repo has run /shipkit init with the default labels, so the factory watches it.
+  addRepo("repo", sdlcFiles());
 
   const fakes = {
-    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState)),
     claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(fixturesDir), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
+    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels)),
   };
   for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
@@ -263,6 +312,13 @@ export function createHarness(): Harness {
     issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),
     setClaude: (fixture, issue) => writeFileSync(join(fixturesDir, issue === undefined ? "claude.json" : `claude-${issue}.json`), JSON.stringify(fixture)),
     claudePeak: () => (existsSync(claudePeakFile) ? Math.max(0, ...readFileSync(claudePeakFile, "utf8").trim().split("\n").map(Number)) : 0),
+    setRepoLabels(repoName, names) {
+      const repos = existsSync(ghLabels) ? (JSON.parse(readFileSync(ghLabels, "utf8")) as Record<string, string[]>) : {};
+      writeFileSync(ghLabels, JSON.stringify({ ...repos, [repoName]: names }));
+    },
+    repoLabels: (repoName) =>
+      (existsSync(ghLabels) ? (JSON.parse(readFileSync(ghLabels, "utf8")) as Record<string, string[]>)[repoName] : undefined) ?? DEFAULT_REPO_LABELS,
+    addRepo,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
 }
