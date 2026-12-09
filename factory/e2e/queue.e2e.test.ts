@@ -1,0 +1,94 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHarness, type Harness } from "./harness/index.ts";
+
+const READY = "factory:ready";
+
+/** Waits until `check` is true, polling every 50 ms; fails after `ms`. */
+async function until(what: string, check: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+describe("the queue runs a few at a time", () => {
+  let h: Harness;
+  beforeEach(() => { h = createHarness(); });
+  afterEach(() => h.cleanup());
+
+  it("runs at most 2 at once, oldest first across repos, and leaves waiting issues' labels alone", async () => {
+    // Two watched repos, each its own clone of origin. acme/alpha is listed first, but
+    // acme/beta holds the two oldest issues: a repo-by-repo claim would take alpha's.
+    const beta = join(h.root, "beta");
+    expect(h.exec("git", ["clone", "-q", h.origin, beta]).code).toBe(0);
+    mkdirSync(join(h.home, ".shipit"));
+    writeFileSync(
+      join(h.home, ".shipit", "shipit.yml"),
+      `pollIntervalSeconds: 0.2
+concurrency: 2
+repos:
+  - github: acme/alpha
+    path: ${h.repo}
+  - github: acme/beta
+    path: ${beta}
+`,
+    );
+    h.setIssues([
+      { repo: "acme/alpha", number: 1, title: "a1", createdAt: "2026-12-03T00:00:00Z", labels: [READY] },
+      { repo: "acme/alpha", number: 3, title: "a3", createdAt: "2026-12-05T00:00:00Z", labels: [READY] },
+      { repo: "acme/alpha", number: 5, title: "a5", createdAt: "2026-12-04T00:00:00Z", labels: [READY] },
+      { repo: "acme/beta", number: 2, title: "b2", createdAt: "2026-12-01T00:00:00Z", labels: [READY] },
+      { repo: "acme/beta", number: 4, title: "b4", createdAt: "2026-12-02T00:00:00Z", labels: [READY] },
+    ]);
+    const release = join(h.root, "release");
+    mkdirSync(release);
+    const releaseIssue = (n: number) => writeFileSync(join(release, String(n)), "");
+    h.setClaude({ holdUntil: join(release, "{issue}"), result: "DONE: PR https://github.com/acme/x/pull/1; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
+    const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)![1]);
+    const labels = (repo: string, n: number) => h.issues().find((i) => i.repo === repo && i.number === n)!.labels;
+
+    const factory = h.start(["start", "--max-polls", "40"], { timeoutMs: 30_000 });
+    try {
+      // The first poll fills both slots with beta's two oldest issues, each in its own worktree.
+      await until("two runs", () => started().length === 2);
+      expect(started().sort()).toEqual(["2", "4"]);
+      const tip = h.exec("git", ["--git-dir", h.origin, "rev-parse", "main"]).stdout.trim();
+      for (const n of [2, 4]) {
+        const worktree = join(h.home, ".shipit", "worktrees", "acme-beta", `issue-${n}`);
+        expect(existsSync(worktree)).toBe(true);
+        expect(h.exec("git", ["-C", worktree, "rev-parse", "HEAD"]).stdout.trim()).toBe(tip);
+      }
+
+      // More polls while both slots are busy: no third run, and the waiting issues keep their labels.
+      await pause(1000);
+      expect(started()).toHaveLength(2);
+      for (const n of [1, 3, 5]) expect(labels("acme/alpha", n)).toEqual([READY]);
+      const edited = h.calls("gh").filter((c) => c.argv[1] === "edit").map((c) => `${c.argv[4]}#${c.argv[2]}`);
+      expect(edited.sort()).toEqual(["acme/beta#2", "acme/beta#4"]);
+
+      // Release one: the slot goes to the oldest waiting issue, alpha#1, not alpha's first listed.
+      releaseIssue(2);
+      await until("a third run", () => started().length === 3);
+      expect(started()[2]).toBe("1");
+      expect(labels("acme/alpha", 3)).toEqual([READY]);
+      expect(labels("acme/alpha", 5)).toEqual([READY]);
+
+      // Release the rest as they start: the queue drains oldest first.
+      for (const n of [4, 1]) releaseIssue(n);
+      await until("all five runs", () => started().length === 5);
+      expect(started().slice(3)).toEqual(["5", "3"]);
+    } finally {
+      for (const n of [1, 2, 3, 4, 5]) releaseIssue(n);
+    }
+    const out = await factory;
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+    expect(h.claudePeak()).toBe(2);
+    expect(h.issues().map((i) => i.labels)).toEqual(Array(5).fill(["factory:in-review"]));
+  }, 40_000);
+});
