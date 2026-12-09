@@ -137,10 +137,15 @@ repos:
     models:
       build: ${"x".repeat(65)}
       review: claude-opus-4-1
+  - github: acme/gadget
+    path: /src/gadget
+    models:
+      review: haiku;rm
 `)).toEqual([
       "models.build: must be 1 to 64 letters, digits, '.', '_' or '-'",
       "models.review: must be 1 to 64 letters, digits, '.', '_' or '-'",
       "repos[0].models.build: must be 1 to 64 letters, digits, '.', '_' or '-'",
+      "repos[1].models.review: must be 1 to 64 letters, digits, '.', '_' or '-'",
     ]);
   });
 
