@@ -15,10 +15,17 @@ export const ORCHESTRATOR_LINE =
 
 export interface RunRequest { repo: string; issue: number; worktree: string; models: Models }
 
-// `failed` is the fallback for anything but DONE until runs can be blocked (a later slice).
-export type RunResult = { kind: "done"; prUrl: string } | { kind: "failed"; exitCode: number | null; tail: string[] };
+// Spec § Approach. `failed` is any end without a DONE or BLOCKED report on an exit 0.
+export type RunResult =
+  | { kind: "done"; prUrl: string }
+  | { kind: "blocked"; line: string }
+  | { kind: "failed"; exitCode: number | null; tail: string[] }
+  | { kind: "timedOut"; minutes: number };
 
 export interface Run { result: Promise<RunResult>; logFile: string; stop(): void }
+
+/** How long a timed-out run gets to end after SIGTERM before it is killed. */
+const KILL_AFTER_MS = 5_000;
 
 /** owner/name → owner-name: one path segment per repo. */
 export function repoSlug(repo: string): string {
@@ -53,9 +60,12 @@ function finalResult(stream: string): string {
 }
 
 export function toRunResult(stream: string, exitCode: number | null): RunResult {
-  const lines = finalResult(stream).trimEnd().split("\n");
-  const done = /^DONE: PR (\S+?);?(?:\s|$)/.exec(lines.at(-1) ?? "");
+  const text = finalResult(stream).trimEnd();
+  const lines = text ? text.split("\n") : [];
+  const last = lines.at(-1) ?? "";
+  const done = /^DONE: PR (\S+?);?(?:\s|$)/.exec(last);
   if (exitCode === 0 && done) return { kind: "done", prUrl: done[1]! };
+  if (exitCode === 0 && last.startsWith("BLOCKED:")) return { kind: "blocked", line: last };
   return { kind: "failed", exitCode, tail: lines.slice(-20) };
 }
 
@@ -76,7 +86,20 @@ export function startRun(req: RunRequest, cfg: FactoryConfig): Run {
     child.on("close", (code) => resolve(code));
   });
   const logged = new Promise<void>((resolve) => log.on("close", () => resolve()));
-  const result = Promise.all([exited, logged]).then(([code]) => toRunResult(stream, code));
+
+  // F2.3: each run gets the full runTimeoutMinutes from its own start. SIGTERM first, then
+  // SIGKILL if the run hasn't ended KILL_AFTER_MS later.
+  let timedOut = false;
+  let killer: NodeJS.Timeout | undefined;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGTERM");
+    killer = setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS);
+  }, cfg.runTimeoutMinutes * 60_000);
+  void exited.then(() => { clearTimeout(timer); clearTimeout(killer); });
+
+  const result = Promise.all([exited, logged]).then(([code]): RunResult =>
+    timedOut ? { kind: "timedOut", minutes: cfg.runTimeoutMinutes } : toRunResult(stream, code));
 
   return { result, logFile, stop: () => { child.kill("SIGTERM"); } };
 }

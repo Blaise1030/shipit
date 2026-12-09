@@ -104,4 +104,56 @@ process.stdout.write(${JSON.stringify(STREAM)});
     const onlyAssistant = line({ type: "assistant", message: { content: [{ type: "text", text: "DONE: PR https://x/pull/1" }] } }) + line({ type: "result", result: "stopped" });
     expect(toRunResult(onlyAssistant, 0).kind).not.toBe("done");
   });
+
+  it("F2.1: reads a last line starting BLOCKED: as blocked, keeping the line", () => {
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    const stream = line({ type: "result", result: "Couldn't.\nBLOCKED: too big, 2 outcomes; run /shipkit #7\n" });
+    expect(toRunResult(stream, 0)).toEqual({ kind: "blocked", line: "BLOCKED: too big, 2 outcomes; run /shipkit #7" });
+    // BLOCKED anywhere but the last line is not a report.
+    expect(toRunResult(line({ type: "result", result: "BLOCKED: x\nthen more" }), 0).kind).toBe("failed");
+  });
+
+  it("F2.2: a non-zero exit, or no DONE/BLOCKED last line (a budget stop too), fails with the exit code and the last 20 lines", () => {
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    const text = Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n");
+    expect(toRunResult(line({ type: "result", result: text }), 0)).toEqual({
+      kind: "failed", exitCode: 0, tail: Array.from({ length: 20 }, (_, i) => `line ${i + 6}`),
+    });
+    // A report line with a non-zero exit is still a failure.
+    expect(toRunResult(line({ type: "result", result: "BLOCKED: x" }), 1)).toEqual({ kind: "failed", exitCode: 1, tail: ["BLOCKED: x"] });
+    expect(toRunResult(line({ type: "result", result: "DONE: PR https://x/pull/1" }), 2).kind).toBe("failed");
+    // A budget stop: the result event carries no text at all.
+    expect(toRunResult(line({ type: "result", subtype: "error_max_budget_usd", is_error: true }), 1)).toEqual({ kind: "failed", exitCode: 1, tail: [] });
+  });
+
+  /** Replaces the fake claude with one that writes its pid, then outlives any test timeout. */
+  const hangingClaude = (opts: { ignoreTerm?: boolean } = {}) => {
+    writeFileSync(join(root, "bin", "claude"), `#!/usr/bin/env node
+require("node:fs").writeFileSync(${JSON.stringify(join(root, "pid"))}, String(process.pid));
+${opts.ignoreTerm ? 'process.on("SIGTERM", () => {});' : ""}
+process.stdout.write(JSON.stringify({ type: "system", subtype: "init" }) + "\\n");
+setTimeout(() => {}, 60_000);
+`);
+  };
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+  it("F2.3: stops a run that outlives runTimeoutMinutes, and gives each run (a resumed one too) the full timeout", async () => {
+    hangingClaude();
+    for (const attempt of [1, 2]) {
+      const started = Date.now();
+      const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
+      const elapsed = Date.now() - started;
+      expect(result, `run ${attempt}`).toEqual({ kind: "timedOut", minutes: 0.02 });
+      expect(elapsed, `run ${attempt}`).toBeGreaterThanOrEqual(1_150);
+      expect(elapsed, `run ${attempt}`).toBeLessThan(5_000);
+      expect(alive(Number(readFileSync(join(root, "pid"), "utf8"))), `run ${attempt}`).toBe(false);
+    }
+  });
+
+  it("F2.3: kills a timed-out run that ignores SIGTERM", async () => {
+    hangingClaude({ ignoreTerm: true });
+    const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
+    expect(result).toEqual({ kind: "timedOut", minutes: 0.02 });
+    expect(alive(Number(readFileSync(join(root, "pid"), "utf8")))).toBe(false);
+  }, 15_000);
 });
