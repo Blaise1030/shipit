@@ -29,6 +29,8 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     // No linked PR, so cleanup (cleanup.test.ts) leaves the issue alone.
     async linkedPr() { return null; },
     async hasCommentWithMarker() { return false; },
+    missingLabels: async () => [],
+    createLabels: async () => {},
   };
   const gh: GitHub = { ...memory, ...wrap(memory) };
   let end: (r: RunResult) => void = () => {};
@@ -36,6 +38,11 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
   const deps: PollDeps = {
     github: gh,
     fetchDefaultTip: async () => "abc123",
+    // The repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    readAtCommit: async (_clone, _commit, path) => ({
+      "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+      "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+    } as Record<string, string>)[path] ?? null,
     ensureWorktree: async () => "created",
     startRun: () => ({ result: new Promise<RunResult>((resolve) => { end = resolve; }), logFile: LOG, stop() {} }),
     log: () => {},

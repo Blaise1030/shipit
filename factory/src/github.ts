@@ -16,6 +16,10 @@ export interface GitHub {
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
   comment(repo: string, issue: number, body: string): Promise<void>;
   hasCommentWithMarker(repo: string, issue: number, marker: string): Promise<boolean>;
+  /** Which of `names` `repo` doesn't have as labels: one `gh label list` call. */
+  missingLabels(repo: string, names: string[]): Promise<string[]>;
+  /** Creates each label in `repo`. Only `shipit-factory labels` calls this. */
+  createLabels(repo: string, names: string[]): Promise<void>;
 }
 
 // Closing references with closed-unmerged PRs included (`gh issue view`'s field has no PR state).
@@ -62,6 +66,14 @@ export function createGitHub(): GitHub {
     async hasCommentWithMarker(repo, issue, marker) {
       const out = await gh(["issue", "view", String(issue), "-R", repo, "--json", "comments"]);
       return (JSON.parse(out) as { comments: { body: string }[] }).comments.some((c) => c.body.includes(marker));
+    },
+    async missingLabels(repo, names) {
+      const out = await gh(["label", "list", "-R", repo, "--json", "name", "--limit", "1000"]);
+      const have = new Set((JSON.parse(out) as { name: string }[]).map((l) => l.name));
+      return names.filter((n) => !have.has(n));
+    },
+    async createLabels(repo, names) {
+      for (const name of names) await gh(["label", "create", name, "-R", repo]);
     },
   };
 }
