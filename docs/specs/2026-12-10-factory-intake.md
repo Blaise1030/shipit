@@ -18,7 +18,7 @@ A request is an issue. Its **stage** is one label (`request`, `spec`, `plan`, `t
 
 **Rules that hold in every stage:**
 1. **Open question** means an open sub-issue with the `question` label. Nothing else counts.
-2. **Runnable** means: exactly one of `ready`, `request`, `spec`, `plan`, `tracking`; no `building`; no `blocked`; for `request`, `spec` and `plan`, no open question; for `spec` and `plan`, either no `awaitingApproval`, or `awaitingApproval` with `changesRequested`.
+2. **Runnable** means: exactly one of `ready`, `request`, `spec`, `plan`, `tracking`, and it isn't `tracking` (a tracking parent has no run); no `building`; no `blocked`; for `request`, `spec` and `plan`, no open question; for `spec` and `plan`, either no `awaitingApproval`, or `awaitingApproval` with `changesRequested`.
 3. **Claim** adds `building` and keeps the stage label. Runnable issues share part 1's queue and concurrency limit, oldest issue first. Only resume (P1-F3.4) claims an issue that already has `building`.
 4. **Conflicting labels:** an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking` isn't runnable and gets one comment marked `<!-- shipit-factory:conflict -->` naming the labels.
 5. **Gates:** on an issue with `awaitingApproval`, `changesRequested` wins over `approved`, and the factory removes `approved` in the same relabel. When the factory adds `awaitingApproval`, it removes any `approved` and `changesRequested` in the same relabel, so only a gate added after the document was posted counts.
@@ -67,6 +67,7 @@ Every ending not listed for its row follows rule 6.
 
 - F2.1: Given a runnable issue labelled `request` and a free slot, when a poll runs, then it is claimed (`building` added, `request` kept) and `/buildkit #<n>` runs as in P1-F1.2–F1.4, taking its turn in the shared oldest-first queue.
 - F2.2: Given a `request` run that ends `DONE: PR <url>`, when it finishes, then the issue has `inReview` and no longer has `request` or `building`.
+- F2.3 (added at planning): Given an issue with `building` and a stage label (`request`, `spec` or `plan`) and no live run when the factory starts, when the first poll runs, then it runs again (P1-F3.4) with the prompt its stage and labels give (including `Answers:`, approval and `Revise:` lines).
 
 ### F3: A big request becomes a feature with questions
 `Owner submits a request bigger than one PR → the factory opens question issues, each with a recommended answer`
@@ -115,6 +116,7 @@ Answering is a label, not just closing the issue, because the owner asked for ev
 
 - F8.1: Given an open sub-issue of a `tracking` issue whose body has the marker `<!-- shipit-factory:slice -->` and a line `Blocked by: #a, #b`, with no factory label, when a poll runs and `#a` and `#b` are closed (read from the parent's sub-issues), then it gains `ready`.
 - F8.2: Given the same sub-issue while any blocker is still open, when a poll runs, then its labels are unchanged.
+- F8.4 (added at planning): Given an issue labelled `tracking`, when a poll runs with a free slot, then it is never claimed and no `claude` starts for it.
 - F8.3: Given a `tracking` issue whose sub-issues are all closed, when a poll runs, then it is closed with a comment listing them, and its worktree is removed as in P1-F4.
 
 ### F9: Only collaborators steer the factory
