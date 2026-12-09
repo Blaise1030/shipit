@@ -82,6 +82,8 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 
 ## Dispatch (parallel slices)
 
+**Builder first.** Read the SDLC doc's `Builder` row. `shipit factory`: the factory watches this repo and builds every slice marked ready, so start no slice agents and no `/buildkit` runs, here or in the review row of **State**; leave each tracked slice marked ready, end the state report's `Next:` line with `The shipit factory builds ready slices (Builder: shipit factory)`, and go on to the merge gate for PRs the factory opened. `shipkit`, or no `Builder` row, runs the steps below.
+
 1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
 2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
 3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildkit` on it. Copy this run's build and review models into the prompt (flag, then the `Models` rule, else `session`).

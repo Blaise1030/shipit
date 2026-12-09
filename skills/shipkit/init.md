@@ -55,6 +55,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 | 13 | Deployment: how changes reach production, and in what order | a Deployment section in the SDLC doc | plan, release | deploy workflows, infra folders, runbooks, release docs |
 | 14 | Cost recording: whether agents record generation cost on gate artifacts and in the trial log | a row in the SDLC doc | spec, plan, buildkit, demokit, retro | existing cost or spend docs |
 | 15 | Models (optional): the build model and the review model. The audit counts it **set** even when absent (absent = session's model), so the wizard never asks; the owner adds the row by hand | a row in the SDLC doc | spec, plan, buildkit | existing agent or model settings |
+| 16 | Builder: who builds ready slices, `/shipkit` itself (`shipkit`) or the shipit factory watching this repo (`shipit factory`) | a row in the SDLC doc | dispatch | the factory's `shipit.yml`, existing docs |
 
 **The routing line** sits next to the SDLC doc link, so agents pick the right skill even when none loads on its own:
 
@@ -96,6 +97,9 @@ Go through the rules that aren't **set**, in table order. For each:
 | 12 | The release checklist: security audits, full regression, announcements and docs, and who merges and publishes | Release workflows, existing release docs |
 | 13 | Does merging deploy? If not, what gets deployed by hand (migrations, config, infra, flags) and in what order | Deploy workflows (on push or manual), migration folders, infra-as-code files, runbooks |
 | 14 | Record generation cost on each gate artifact (spec, plan, PR Cost section, demo sidecar) and in the trial log? On (Recommended), or off | Existing spend or cost docs; default on |
+| 16 | Who builds ready slices: `shipkit` (`/shipkit` dispatches them itself), or `shipit factory` (the factory watches this repo and builds every ready slice; `/shipkit` only tracks them)? `shipkit` is Recommended unless the owner runs the factory on this repo | Whether the owner names this repo in their factory's `shipit.yml`; default `shipkit` |
+
+Rule 16 has no **Skip this rule**: its two answers are its only values, so the written doc always says who builds.
 
 For a rule written fresh, offer its default path from the audit table first. Only offer commands, paths and labels that exist. When the owner picks "Other", take their words as written.
 
