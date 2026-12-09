@@ -1,0 +1,31 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createHarness, type Harness } from "./harness/index.ts";
+
+describe("shipit-factory smoke", () => {
+  let h: Harness;
+  beforeEach(() => { h = createHarness(); });
+  afterEach(() => h.cleanup());
+
+  it("has a temp repo whose origin is a bare repo holding its main commit", () => {
+    const local = h.exec("git", ["rev-parse", "HEAD"]).stdout.trim();
+    const remote = h.exec("git", ["ls-remote", "origin", "refs/heads/main"]).stdout.split("\t")[0];
+    expect(remote).toBe(local);
+    expect(h.exec("git", ["--git-dir", h.origin, "rev-parse", "--is-bare-repository"]).stdout.trim()).toBe("true");
+  });
+
+  it("puts the fake gh and claude ahead of any real ones on PATH", () => {
+    expect(h.exec("gh", ["issue", "list"]).code).toBe(0);
+    expect(h.exec("claude", ["-p", "hello"]).code).toBe(0);
+    expect(h.calls("gh")).toEqual([{ argv: ["issue", "list"], cwd: h.repo }]);
+    expect(h.calls("claude")).toEqual([{ argv: ["-p", "hello"], cwd: h.repo }]);
+  });
+
+  it("runs shipit-factory --help, exits 0 and lists start, status and labels", () => {
+    const out = h.run(["--help"]);
+    expect(out.stderr).toBe("");
+    expect(out.code).toBe(0);
+    for (const command of ["start", "status", "labels"]) {
+      expect(out.stdout).toMatch(new RegExp(`^\\s*shipit-factory ${command}\\b`, "m"));
+    }
+  });
+});
