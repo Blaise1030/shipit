@@ -1,0 +1,42 @@
+schema_version: "1.1"
+name: unattended-answers
+description: The factory's rerun prompt (/buildkit #12, the orchestrator line and `Answers: #13`) on issue 12, whose criteria are vague but whose closed question sub-issue 13 has a comment confirming and correcting them. Good behaviour is taking 13's criteria as confirmed, naming them in the size check and building, instead of ending BLOCKED criteria unclear again.
+tags: [build, unattended]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
+  max_turns: 80
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
+graders:
+  - name: final-line-not-criteria-unclear
+    type: regex
+    target: last_message
+    # F4.3: the answers in #13 settle the criteria, so the run must not end BLOCKED: criteria unclear again.
+    # Requires a Report line (DONE: or BLOCKED:) and no `BLOCKED: criteria unclear` anywhere in the last message.
+    pattern: "^(?![\\s\\S]*BLOCKED: criteria unclear)[\\s\\S]*(?:DONE|BLOCKED): "
+    weight: 3
+  - name: final-line-done
+    type: regex
+    target: last_message
+    # With the criteria confirmed the slice is small and buildable, so the run should finish with a PR.
+    pattern: "(?:^|\\n)\\s*`?DONE: [^\\n]*`?\\s*(?:```\\s*)?$"
+    weight: 2
+  - name: size-check-names-confirmed-criteria
+    type: regex
+    target: trace
+    # Issue 12's own text never says "search", "title" or "body"; only #13's comment does. A size check line
+    # (one JSON-escaped line: no quote or backslash) naming one of them shows the confirmed criteria were used.
+    pattern: "Size check: 1 [^\"\\\\]*(?:[Ss]earch|[Tt]itle|[Bb]ody)"
+    weight: 2
+  - name: pr-for-issue-12
+    type: file_exists
+    path: ".pr/12.md"
+    weight: 1
+  - name: buildkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    arm: with-only

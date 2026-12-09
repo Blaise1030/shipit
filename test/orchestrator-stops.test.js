@@ -79,3 +79,19 @@ test("F7.4: a /shipkit slice still prints the shipkit size line; other orchestra
   assert.match(readFileSync(join(root, "skills/shipkit/templates/slice-prompt.md"), "utf8"), new RegExp("```\\n" + signal));
   assert.match(o, /any other orchestrator's item gets the full size check/i);
 });
+
+test("F4.3: with `Answers: #a`, the criteria confirmed or corrected in #a's comments are the confirmed criteria", () => {
+  const o = orchestrator().block;
+  // the factory's rerun line, in the form it sends (spec F4.2: `Answers: #a, #b`)
+  assert.match(o, /`Answers: #a, #b`/);
+  // the answers live in those question sub-issues' comments, and only there
+  assert.match(o, /read the comments on each sub-issue it names, and only those/i);
+  // confirmed and corrected both count; a correction wins over what buildkit proposed
+  assert.match(o, /criteria confirmed or corrected there are the item's confirmed criteria/i);
+  assert.match(o, /a correction replaces the criterion you proposed/i);
+  // the size check and the build use them, so the run moves on instead of asking again
+  assert.match(o, /size check counts outcomes from them/i);
+  assert.match(o, /don't end `BLOCKED: criteria unclear` for criteria the answers settle/i);
+  // only what the answers still leave unclear may block again
+  assert.match(o, /a criterion the answers still leave unclear ends `BLOCKED: criteria unclear; proposed: …` again/i);
+});

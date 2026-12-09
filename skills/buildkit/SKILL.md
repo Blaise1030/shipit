@@ -94,6 +94,8 @@ When it's too big, say which of these applies (`→ too big, stopping: <reason>`
 
 If check 1 or 2 ends `BLOCKED`, write no code. In these lines `#<n>` is the item's number, not the outcome count. For any other reason to stop in check 1, end `BLOCKED: too big, <reason>; run /shipkit #<n>`. A `/shipkit` slice (its prompt contains `You are building one slice of`) was already sized and its criteria approved: print `Size check: shipkit slice → OK, one PR` and go on to check 2. Any other orchestrator's item gets the full size check.
 
+**Answers.** After a `criteria unclear` stop, the factory reruns the item once the owner has answered, with a prompt line like `Answers: #a, #b` naming the question sub-issues. Read the comments on each sub-issue it names, and only those. The criteria confirmed or corrected there are the item's confirmed criteria: a correction replaces the criterion you proposed. The size check counts outcomes from them, and check 2 takes them as confirmed, so don't end `BLOCKED: criteria unclear` for criteria the answers settle. Only a criterion the answers still leave unclear ends `BLOCKED: criteria unclear; proposed: …` again.
+
 ## State
 
 Nothing is stored except the branch, the PR and the tracker item.
