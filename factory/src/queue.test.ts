@@ -245,6 +245,28 @@ describe("queue: only collaborators ready an issue", () => {
     expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
   });
 
+  it("F9.3: claims a collaborator's ready issue without the untrusted-label comment", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    await poll(createFactory(config(1), q.d));
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.comments).toEqual([]);
+  });
+
+  it("F9.1: claims nothing when it can't read who added ready, and claims it once it can", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const labelActor = gh.github.labelActor;
+    gh.github.labelActor = async () => { throw new Error("gh: HTTP 502"); };
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await expect(poll(factory)).rejects.toThrow("HTTP 502");
+    expect(gh.edits).toEqual([]);
+    expect(gh.comments).toEqual([]);
+    gh.github.labelActor = labelActor;
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+  });
+
   it("reads who added ready only for an issue about to be claimed, not one waiting for a slot", async () => {
     const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/beta", 2, "2026-12-02T00:00:00Z")]);
     const q = deps(gh.github);

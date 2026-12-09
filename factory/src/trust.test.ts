@@ -28,6 +28,7 @@ describe("trusted", () => {
       const { github, reads } = fakeGitHub("mallory", { mallory: level });
       expect(await trusted(github, "acme/widget", 7, "factory:ready"), level).toBe(false);
       expect(reads.actor).toEqual(["acme/widget#7 factory:ready"]);
+      expect(reads.permission).toEqual(["acme/widget mallory"]);
     }
     // No event names an actor (a deleted account, a label added before the events kept): not trusted.
     const { github, reads } = fakeGitHub(null, {});
@@ -37,24 +38,38 @@ describe("trusted", () => {
 
   it("F9.3: accepts a label whose latest actor has write, maintain or admin", async () => {
     for (const level of ["write", "maintain", "admin"] as const) {
-      const { github } = fakeGitHub("dev", { dev: level });
+      const { github, reads } = fakeGitHub("dev", { dev: level });
       expect(await trusted(github, "acme/widget", 7, "factory:ready"), level).toBe(true);
+      expect(reads.permission).toEqual(["acme/widget dev"]);
     }
+  });
+
+  it("F9.1: trusts nothing when GitHub can't say who added the label or what they may do", async () => {
+    const down = (what: "labelActor" | "permission") => {
+      const { github } = fakeGitHub("dev", { dev: "admin" });
+      github[what] = async () => { throw new Error("gh: HTTP 502"); };
+      return github;
+    };
+    await expect(trusted(down("labelActor"), "acme/widget", 7, "factory:ready")).rejects.toThrow("HTTP 502");
+    await expect(trusted(down("permission"), "acme/widget", 7, "factory:ready")).rejects.toThrow("HTTP 502");
   });
 
   it("reads a user's permission on a repo once per 10 minutes, and the label's actor every time", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-10T09:00:00Z"));
-    const { github, reads } = fakeGitHub("dev", { dev: "write" });
-    await trusted(github, "acme/widget", 7, "factory:ready");
+    const permissions: Record<string, Permission> = { dev: "write" };
+    const { github, reads } = fakeGitHub("dev", permissions);
+    expect(await trusted(github, "acme/widget", 7, "factory:ready")).toBe(true);
+    // Write taken away: the cached answer holds for the rest of the 10 minutes.
+    permissions.dev = "read";
     vi.setSystemTime(new Date("2026-12-10T09:09:59Z"));
-    await trusted(github, "acme/widget", 7, "factory:ready");
+    expect(await trusted(github, "acme/widget", 7, "factory:ready")).toBe(true);
     // The same user on another repo is its own permission.
     await trusted(github, "acme/other", 7, "factory:ready");
     expect(reads.permission).toEqual(["acme/widget dev", "acme/other dev"]);
-    // Ten minutes on, a lost permission counts again.
+    // Ten minutes on, the lost permission counts.
     vi.setSystemTime(new Date("2026-12-10T09:10:00Z"));
-    await trusted(github, "acme/widget", 7, "factory:ready");
+    expect(await trusted(github, "acme/widget", 7, "factory:ready")).toBe(false);
     expect(reads.permission).toEqual(["acme/widget dev", "acme/other dev", "acme/widget dev"]);
     expect(reads.actor).toHaveLength(4);
   });

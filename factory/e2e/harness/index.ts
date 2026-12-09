@@ -80,7 +80,7 @@ export interface FakeIssue {
    * The issue's label events, oldest first, as `gh api repos/<repo>/issues/<n>/events` serves them.
    * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
    */
-  labelEvents?: { event: "labeled" | "unlabeled"; label: string; actor: string }[];
+  labelEvents?: { event: "labeled" | "unlabeled"; label: string; actor: string | null }[];
 }
 
 /**
@@ -169,14 +169,17 @@ if (args[0] === "issue" && args[1] === "list") {
     const issue = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
     if (!issue) notFound();
     const events = (issue.labelEvents ?? issue.labels.map((label) => ({ event: "labeled", label, actor: "owner" })))
-      .map((e) => ({ event: e.event, actor: { login: e.actor }, label: { name: e.label } }));
+      .map((e) => ({ event: e.event, actor: e.actor === null ? null : { login: e.actor }, label: { name: e.label } }));
     const per = Math.min(Number(q.get("per_page") ?? 30), 100);
     const page = Number(q.get("page") ?? 1);
     process.stdout.write(JSON.stringify(events.slice((page - 1) * per, page * per)) + "\\n");
   } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/collaborators\\/([^/]+)\\/permission$/.exec(path))) {
     const repos = fs.existsSync(${permState}) ? JSON.parse(fs.readFileSync(${permState}, "utf8")) : {};
     const users = repos[m[1]] ?? { owner: "admin" };
-    process.stdout.write(JSON.stringify({ permission: users[decodeURIComponent(m[2])] ?? "none" }) + "\\n");
+    // Like GitHub: role_name is the level; permission is the legacy one, which folds maintain into write and triage into read.
+    const role = users[decodeURIComponent(m[2])] ?? "none";
+    const legacy = { maintain: "write", triage: "read" }[role] ?? role;
+    process.stdout.write(JSON.stringify({ permission: legacy, role_name: role }) + "\\n");
   } else notFound();
 } else if (args[0] === "api" && args[1] === "graphql") {
   // Only the linked-PR query, answered the way GitHub would: the issue named by owner/name/number,
