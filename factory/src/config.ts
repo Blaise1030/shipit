@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
+import { isModelName } from "./models.ts";
 
-/** Model names pass through as written; buildkit validates them. */
+/** Model names: 1 to 64 of [A-Za-z0-9._-], checked at start (F1.4d). */
 export interface Models { build?: string; review?: string }
 
 export interface Labels { ready: string; blocked: string; building: string; inReview: string }
@@ -61,7 +62,11 @@ function checkModels(v: unknown, path: string, errors: string[]): void {
   if (v === undefined || v === null) return; // blank (every child commented out) means unset
   if (!isMap(v)) { errors.push(`${path}: must be a mapping`); return; }
   for (const role of ["build", "review"]) {
-    if (v[role] !== undefined && v[role] !== null && typeof v[role] !== "string") errors.push(`${path}.${role}: must be a string`);
+    const name = v[role];
+    if (name === undefined || name === null || name === "") continue;
+    if (typeof name !== "string") errors.push(`${path}.${role}: must be a string`);
+    // The name goes into the run's prompt, so it can carry nothing but a model name.
+    else if (!isModelName(name)) errors.push(`${path}.${role}: must be 1 to 64 letters, digits, '.', '_' or '-'`);
   }
   unknownKeys(v, ["build", "review"], `${path}.`, errors);
 }
