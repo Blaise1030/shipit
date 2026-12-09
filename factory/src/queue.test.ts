@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, poll, type PollDeps } from "./poll.ts";
+import type { RunResult } from "./runner.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+
+type FakeIssue = Issue & { repo: string; labels: string[] };
+
+const issue = (repo: string, number: number, createdAt: string): FakeIssue =>
+  ({ repo, number, title: `#${number}`, body: "", createdAt, labels: [LABELS.ready] });
+
+function config(concurrency: number): FactoryConfig {
+  return {
+    pollIntervalSeconds: 60,
+    concurrency,
+    runTimeoutMinutes: 90,
+    worktreeRoot: "/wt",
+    logDir: "/logs",
+    models: {},
+    labels: LABELS,
+    allowedTools: ["Read"],
+    repos: [{ github: "acme/alpha", path: "/src/alpha" }, { github: "acme/beta", path: "/src/beta" }],
+  };
+}
+
+/** Issues across repos in memory; setLabels really changes them and is recorded. */
+function memoryGitHub(issues: FakeIssue[]) {
+  const edits: string[] = [];
+  const github: GitHub = {
+    async issuesWithLabel(repo, label) {
+      return issues.filter((i) => i.repo === repo && i.labels.includes(label));
+    },
+    async setLabels(repo, number, add, remove) {
+      edits.push(`${repo}#${number}`);
+      const i = issues.find((x) => x.repo === repo && x.number === number)!;
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
+    },
+  };
+  return { github, issues, edits };
+}
+
+/** Deps with no git or claude: each run ends when the test calls `end(<repo>#<n>)`. */
+function deps(github: GitHub) {
+  const started: string[] = [];
+  const enders = new Map<string, (r: RunResult) => void>();
+  let live = 0;
+  let peak = 0;
+  const d: PollDeps = {
+    github,
+    fetchDefaultTip: async () => "abc123",
+    ensureWorktree: async () => "created",
+    startRun: (req) => {
+      const key = `${req.repo}#${req.issue}`;
+      started.push(key);
+      peak = Math.max(peak, ++live);
+      const result = new Promise<RunResult>((resolve) => enders.set(key, (r) => { live--; resolve(r); }));
+      return { result, logFile: "/logs/x.jsonl", stop() {} };
+    },
+    log: () => {},
+    warn: (line) => { throw new Error(line); },
+  };
+  const end = (key: string) => enders.get(key)!({ kind: "done", prUrl: "https://github.com/acme/x/pull/1" });
+  return { d, started, end, peak: () => peak };
+}
+
+describe("queue", () => {
+  it("F3.1: never has more than `concurrency` runs active, however many issues are ready", async () => {
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-01T00:00:00Z"),
+      issue("acme/alpha", 2, "2026-12-02T00:00:00Z"),
+      issue("acme/beta", 3, "2026-12-03T00:00:00Z"),
+      issue("acme/beta", 4, "2026-12-04T00:00:00Z"),
+      issue("acme/beta", 5, "2026-12-05T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(2), q.d);
+    for (let i = 0; i < 3; i++) await poll(factory);
+    expect(q.started).toHaveLength(2);
+    q.end(q.started[0]!);
+    for (let i = 0; i < 3; i++) await poll(factory);
+    expect(q.started).toHaveLength(3);
+    expect(q.peak()).toBe(2);
+  });
+
+  it("F3.2: gives each free slot to the oldest ready issue by creation time, across repos", async () => {
+    // alpha is listed first in the config, but beta's issue is older.
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-03T00:00:00Z"),
+      issue("acme/alpha", 2, "2026-12-01T09:00:00Z"),
+      issue("acme/beta", 7, "2026-12-01T08:00:00Z"),
+      issue("acme/beta", 8, "2026-12-02T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#7"]);
+    q.end("acme/beta#7");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#7", "acme/alpha#2"]);
+    q.end("acme/alpha#2");
+    await poll(factory);
+    q.end("acme/beta#8");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#7", "acme/alpha#2", "acme/beta#8", "acme/alpha#1"]);
+  });
+
+  it("F3.2: picks from the ready issues as they are when the slot frees, not as they were queued", async () => {
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-01T00:00:00Z"),
+      issue("acme/alpha", 2, "2026-12-02T00:00:00Z"),
+      issue("acme/beta", 3, "2026-12-03T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    // While the slot is busy, #2 loses ready and an older ready issue appears in beta.
+    gh.issues[1]!.labels = [];
+    gh.issues.push(issue("acme/beta", 9, "2026-11-30T00:00:00Z"));
+    q.end("acme/alpha#1");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1", "acme/beta#9"]);
+    q.end("acme/beta#9");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1", "acme/beta#9", "acme/beta#3"]);
+  });
+
+  it("F3.2: compares creation times as instants, not as text", async () => {
+    // beta's 01:00+02:00 is 23:00Z the day before: older than alpha's issue, though it sorts later as text.
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-01T23:30:00Z"),
+      issue("acme/beta", 2, "2026-12-02T01:00:00+02:00"),
+    ]);
+    const q = deps(gh.github);
+    await poll(createFactory(config(1), q.d));
+    expect(q.started).toEqual(["acme/beta#2"]);
+  });
+
+  it("F3.1: doesn't claim a running issue again when it gets the ready label back", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(2), q.d);
+    await poll(factory);
+    gh.issues[0]!.labels.push(LABELS.ready);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.edits).toEqual(["acme/alpha#1"]);
+  });
+
+  it("F3.1: doesn't claim an issue again while its claim is waiting to start", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    const warnings: string[] = [];
+    q.d.warn = (line) => { warnings.push(line); };
+    let broken = true;
+    q.d.ensureWorktree = async () => { if (broken) throw new Error("worktree add failed"); return "created"; };
+    const factory = createFactory(config(2), q.d);
+    await poll(factory);
+    gh.issues[0]!.labels.push(LABELS.ready);
+    broken = false;
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.edits).toEqual(["acme/alpha#1"]);
+  });
+
+  it("F3.3: leaves the labels of ready issues waiting for a slot unchanged", async () => {
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-01T00:00:00Z"),
+      issue("acme/beta", 2, "2026-12-02T00:00:00Z"),
+      issue("acme/beta", 3, "2026-12-03T00:00:00Z"),
+    ]);
+    gh.issues[2]!.labels.push("bug");
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    await poll(factory);
+    expect(gh.edits).toEqual(["acme/alpha#1"]);
+    expect(gh.issues.slice(1).map((i) => i.labels)).toEqual([[LABELS.ready], [LABELS.ready, "bug"]]);
+  });
+});

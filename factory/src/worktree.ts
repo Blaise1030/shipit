@@ -6,12 +6,25 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** Git in `clone`, ignoring any GIT_DIR or GIT_WORK_TREE the factory was started with. */
-async function git(clone: string, args: string[]): Promise<string> {
+// The last task queued in each clone. Runs in one repo share its clone's .git, so its
+// fetches and worktree adds, removes and prunes take turns rather than race for its locks.
+const turns = new Map<string, Promise<unknown>>();
+
+/** Runs `task` once every task queued before it in `clone` has settled. */
+export function oneAtATimeIn<T>(clone: string, task: () => Promise<T>): Promise<T> {
+  const prev = turns.get(clone) ?? Promise.resolve();
+  const mine = prev.then(task, task);
+  const settled = mine.catch(() => {});
+  turns.set(clone, settled);
+  void settled.then(() => { if (turns.get(clone) === settled) turns.delete(clone); });
+  return mine;
+}
+
+/** Git in `clone`, one command at a time, ignoring any GIT_DIR or GIT_WORK_TREE the factory was started with. */
+function git(clone: string, args: string[]): Promise<string> {
   const env = { ...process.env };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[key];
-  const { stdout } = await run("git", ["-C", clone, ...args], { env });
-  return stdout.trim();
+  return oneAtATimeIn(clone, async () => (await run("git", ["-C", clone, ...args], { env })).stdout.trim());
 }
 
 /** Fetches origin's default branch and returns the commit it points at. */

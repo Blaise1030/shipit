@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ensureWorktree, fetchDefaultTip } from "./worktree.ts";
+import { ensureWorktree, fetchDefaultTip, oneAtATimeIn } from "./worktree.ts";
 
 function git(cwd: string, args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
@@ -59,5 +59,24 @@ describe("worktrees", () => {
     expect(git(path, ["rev-parse", "HEAD"])).toBe(local);
     expect(existsSync(join(path, "work-in-progress"))).toBe(true);
     expect(git(path, ["status", "--porcelain"]).split("\n").map((l) => l.trim()).sort()).toEqual(["?? untracked", "M a"]);
+  });
+
+  it("runs git in a clone one command at a time: a worktree add and a fetch wait for the clone's running command", async () => {
+    // Hold the clone's turn, as a fetch in flight would.
+    let release!: () => void;
+    const held = oneAtATimeIn(clone, () => new Promise<void>((r) => { release = r; }));
+    const tip = git(clone, ["rev-parse", "HEAD"]);
+    const settled: string[] = [];
+    const adding = ensureWorktree(clone, join(root, "worktrees", "acme-widget", "issue-8"), tip).finally(() => settled.push("add"));
+    const fetching = fetchDefaultTip(clone).finally(() => settled.push("fetch"));
+    // Another clone isn't held up: by the time its add is done, the held clone's git would have run.
+    expect(await ensureWorktree(other, join(root, "worktrees", "other", "issue-8"), tip)).toBe("created");
+    expect(await fetchDefaultTip(other)).toBe(tip);
+    expect(settled).toEqual([]);
+    release();
+    await held;
+    expect(await adding).toBe("created");
+    expect(await fetching).toBe(tip);
+    expect(settled).toEqual(["add", "fetch"]);
   });
 });

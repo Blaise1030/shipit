@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
-import { resolveModels } from "./models.ts";
+import { claimOldest } from "./queue.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 
 export interface PollDeps {
@@ -33,7 +33,7 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 
 export async function poll(f: Factory): Promise<void> {
   await finish(f);
-  await claim(f);
+  await claimOldest(f);
   await run(f);
 }
 
@@ -64,19 +64,6 @@ async function finish(f: Factory): Promise<void> {
       f.warn(`${a.repo}#${a.issue} ended without DONE (exit ${result.exitCode}); log ${a.run.logFile}`);
     }
     f.active.splice(f.active.indexOf(a), 1);
-  }
-}
-
-/** Takes ready issues into free slots: building on, ready and blocked off. */
-async function claim(f: Factory): Promise<void> {
-  const { ready, blocked, building } = f.config.labels;
-  for (const repo of f.config.repos) {
-    for (const issue of await f.github.issuesWithLabel(repo.github, ready)) {
-      if (f.active.length + f.claimed.length >= f.config.concurrency) return;
-      await f.github.setLabels(repo.github, issue.number, [building], [ready, blocked]);
-      f.claimed.push({ repo: repo.github, clone: repo.path, issue: issue.number, models: resolveModels(issue.body, repo.models, f.config.models) });
-      f.log(`${repo.github}#${issue.number} claimed`);
-    }
   }
 }
 
