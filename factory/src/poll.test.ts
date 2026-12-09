@@ -78,6 +78,46 @@ describe("poll", () => {
     await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
   });
+
+  it("keeps a DONE run until its relabel succeeds, so a gh failure is retried on the next poll", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready])]);
+    const { d, finish } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    const setLabels = gh.github.setLabels;
+    let failNext = false;
+    d.github = { ...gh.github, setLabels: async (...args) => {
+      if (failNext) { failNext = false; throw new Error("gh: network down"); }
+      return setLabels(...args);
+    } };
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    finish({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    failNext = true;
+    await poll(factory).catch(() => {});
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
+  });
+
+  it("still starts the other claimed issues when one can't start, and retries that one next poll", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready]), issue(8, [LABELS.ready])]);
+    const { d, requests } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    let broken = true;
+    const ensure = d.ensureWorktree;
+    d.ensureWorktree = async (clone, path, commit) => {
+      if (broken && path.endsWith("issue-7")) throw new Error("worktree add failed");
+      return ensure(clone, path, commit);
+    };
+    const factory = createFactory(config({ concurrency: 2 }), d);
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([8]);
+    expect(warnings.join("\n")).toMatch(/acme\/widget#7.*worktree add failed/);
+    broken = false;
+    await poll(factory);
+    expect(requests.map((r) => r.issue)).toEqual([8, 7]);
+  });
 });
 
 describe("start", () => {

@@ -55,13 +55,14 @@ async function finish(f: Factory): Promise<void> {
     // An already-settled result wins the race against the sentinel.
     const result: RunResult | typeof PENDING = await Promise.race([a.run.result, Promise.resolve(PENDING)]);
     if (result === PENDING) continue;
-    f.active.splice(f.active.indexOf(a), 1);
     if (result.kind === "done") {
+      // Relabel first: if gh fails, the run stays active and the next poll tries again.
       await f.github.setLabels(a.repo, a.issue, [inReview], [building]);
       f.log(`${a.repo}#${a.issue} done: ${result.prUrl}`);
     } else {
       f.warn(`${a.repo}#${a.issue} ended without DONE (exit ${result.exitCode}); log ${a.run.logFile}`);
     }
+    f.active.splice(f.active.indexOf(a), 1);
   }
 }
 
@@ -78,17 +79,25 @@ async function claim(f: Factory): Promise<void> {
   }
 }
 
-/** Starts a run for each claimed issue in its worktree, made from origin's tip as fetched now. */
+/**
+ * Starts a run for each claimed issue in its worktree, made from origin's tip as fetched now.
+ * One that can't start stays claimed for the next poll; the others still start.
+ */
 async function run(f: Factory): Promise<void> {
   const tips = new Map<string, string>();
-  for (const c of f.claimed.splice(0)) {
-    let tip = tips.get(c.clone);
-    if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
-    const worktree = worktreePath(f.config, c.repo, c.issue);
-    await f.ensureWorktree(c.clone, worktree, tip);
-    const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, models: {} }, f.config);
-    f.active.push({ ...c, run });
-    f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);
+  for (const c of [...f.claimed]) {
+    try {
+      let tip = tips.get(c.clone);
+      if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
+      const worktree = worktreePath(f.config, c.repo, c.issue);
+      await f.ensureWorktree(c.clone, worktree, tip);
+      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, models: {} }, f.config);
+      f.claimed.splice(f.claimed.indexOf(c), 1);
+      f.active.push({ ...c, run });
+      f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);
+    } catch (err) {
+      f.warn(`${c.repo}#${c.issue} couldn't start, retrying next poll: ${(err as Error).message}`);
+    }
   }
 }
 
@@ -113,5 +122,9 @@ export async function runLoop(f: Factory, opts: { maxPolls?: number; sleep(ms: n
     if (opts.maxPolls !== undefined && n >= opts.maxPolls) break;
     await opts.sleep(f.config.pollIntervalSeconds * 1000);
   }
-  await drain(f);
+  try {
+    await drain(f);
+  } catch (err) {
+    f.warn(`last poll failed: ${(err as Error).message}`);
+  }
 }

@@ -50,7 +50,7 @@ A session-start hook tells the agent to route code work through the skills: `/sh
 
 ## Factory
 
-`shipit-factory` is a local loop that builds GitHub issues into PRs without anyone starting each run. Label an issue `factory:ready` in a watched repo; when a build slot is free the factory claims it (`factory:building`), makes a worktree for it, and runs `/buildkit #<n>` there with `claude -p`. When the run ends `DONE: PR <url>`, the issue moves to `factory:in-review`. It runs on your machine, never merges, and pushes nothing itself.
+`shipit-factory` is a local loop that builds GitHub issues into PRs without anyone starting each run. Label an issue `factory:ready` in a watched repo; when a build slot is free the factory claims it (`factory:building`), makes a worktree for it, and runs `/buildkit #<n>` there with `claude -p`. When the run ends `DONE: PR <url>`, the issue moves to `factory:in-review`. It runs on your machine and never merges. The factory itself pushes nothing; the `/buildkit` run pushes its branch and opens the PR.
 
 **Setup** (Node 24.3 or later):
 
@@ -73,7 +73,9 @@ repos:
 
 **Run** `shipit-factory start` in a terminal. It prints each watched repo, the labels, the concurrency limit and the poll interval, then polls until you stop it. `--config <path>` reads another file; `--max-polls <n>` stops after n polls once their runs end. Each run's worktree is `<worktreeRoot>/<owner>-<name>/issue-<n>` and its full log is `<logDir>/<owner>-<name>/issue-<n>-<UTC time>.jsonl`.
 
-`--allowedTools` limits what a run can call, but `Bash(node:*)` and `Bash(npx:*)` can run any code, and a worktree isn't a sandbox: a run can do anything your user account can.
+`--allowedTools` limits what a run can call, but `Bash(node:*)` and `Bash(npx:*)` can run any code, and a worktree isn't a sandbox: a run can do anything your user account can. The run reads the issue's body and comments when it starts, so whoever can write those, or add the ready label, can steer code on your machine. Watch only repos where you trust everyone who can open, edit, comment on or label issues.
+
+For now, a run that ends any way other than `DONE: PR <url>` (`BLOCKED:`, a failure, no report) leaves its issue on `factory:building` and prints the log path. Remove the label by hand. Handling those runs is still to come.
 
 **Update** with `git pull`, then `npm install` in `factory/`.
 
