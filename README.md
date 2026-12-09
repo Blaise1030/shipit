@@ -66,13 +66,32 @@ runTimeoutMinutes: 90             # default; a run past this is stopped and bloc
 budgetUsd: 10                     # optional; passed as --max-budget-usd
 worktreeRoot: ~/.shipit/worktrees # default
 logDir: ~/.shipit/logs            # default
+labels:                           # optional; these are the defaults
+  ready: factory:ready            # must match the Labels row in each repo's SDLC doc
+  blocked: factory:blocked        # must match the Labels row in each repo's SDLC doc
+  building: factory:building
+  inReview: factory:in-review
 allowedTools: [Read, Edit, Write, Glob, Grep, Agent, Skill, "Bash(git:*)", "Bash(gh:*)", "Bash(node:*)", "Bash(npm:*)", "Bash(npx:*)"]
 repos:
   - github: owner/name
     path: ~/Developer/name        # local clone; worktrees are made from it
 ```
 
-**Run** `shipit-factory start` in a terminal. It prints each watched repo, the labels, the concurrency limit and the poll interval, then polls until you stop it. `--config <path>` reads another file; `--max-polls <n>` stops after n polls once their runs end. Each run's worktree is `<worktreeRoot>/<owner>-<name>/issue-<n>` and its full log is `<logDir>/<owner>-<name>/issue-<n>-<UTC time>.jsonl`.
+5. Run `shipit-factory labels` to create any of those labels a watched repo doesn't have yet. It prints each label it creates.
+
+**Run** `shipit-factory start` in a terminal. It refuses a `shipit.yml` with an unknown key, a wrong type or a missing field, and names each one by its path (for example `repos[1].path: required`). Otherwise it prints each watched repo with its state, the labels, the concurrency limit and the poll interval, then polls until you stop it. `--config <path>` reads another file; `--max-polls <n>` stops after n polls once their runs end. Each run's worktree is `<worktreeRoot>/<owner>-<name>/issue-<n>` and its full log is `<logDir>/<owner>-<name>/issue-<n>-<UTC time>.jsonl`.
+
+A repo's state is checked against its default branch as fetched from `origin`, at start and on every poll. The factory claims issues only from a repo that is `watching`:
+
+| State | Meaning | Fix |
+|---|---|---|
+| `watching` | Ready: its issues are claimed | |
+| `needs /shipkit init` | Neither `AGENTS.md` nor `CLAUDE.md` links an SDLC doc with a Labels row | Run `/shipkit init` and merge it |
+| `label mismatch: …` | The SDLC doc's ready or blocked label differs from `shipit.yml`; both names are shown | Make them agree |
+| `missing labels: …` | GitHub lacks a configured label | `shipit-factory labels` |
+| `can't check: …` | Fetching or reading the repo failed | See the message |
+
+A change of state during a run is printed when the poll sees it.
 
 `--allowedTools` limits what a run can call, but `Bash(node:*)` and `Bash(npx:*)` can run any code, and a worktree isn't a sandbox: a run can do anything your user account can. The run reads the issue's body and comments when it starts, so whoever can write those, or add the ready label, can steer code on your machine. Watch only repos where you trust everyone who can open, edit, comment on or label issues.
 
