@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -63,11 +64,15 @@ describe("shipit-factory status shows what a running factory is doing", () => {
 
       // A second factory refuses before it checks a repo or claims anything. With its own slot
       // free it would claim #2, the only ready issue; the first factory's one slot is taken.
+      const firstPid = (JSON.parse(readFileSync(statusFile, "utf8")) as { pid: number }).pid;
       const second = h.run(["start", "--max-polls", "1"]);
       expect(second.code).not.toBe(0);
       expect(second.stderr).toMatch(/already running/);
       expect(second.stdout).toBe("");
       expect(h.calls("claude")).toHaveLength(1);
+      // The refused start leaves the running factory's status in place.
+      expect((JSON.parse(readFileSync(statusFile, "utf8")) as { pid: number }).pid).toBe(firstPid);
+      expect(section(h.run(["status"]).stdout, "Running")).toHaveLength(1);
       expect(h.issues().find((i) => i.number === 2)!.labels).toEqual(["factory:ready"]);
     } finally {
       writeFileSync(release, "");
@@ -78,6 +83,15 @@ describe("shipit-factory status shows what a running factory is doing", () => {
 
     const after = h.run(["status"]);
     expect(after.code).not.toBe(0);
-    expect(after.stdout + after.stderr).toMatch(/isn't running/);
+    expect(after.stdout).toBe("");
+    expect(after.stderr).toMatch(/isn't running/);
+
+    // A factory that died without cleaning up leaves its file behind, holding a dead pid.
+    const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+    writeFileSync(statusFile, JSON.stringify({ pid: Number(dead), startedAt: "2026-12-10T00:00:00.000Z", lastPollAt: null, repos: [] }));
+    const crashed = h.run(["status"]);
+    expect(crashed.code).not.toBe(0);
+    expect(crashed.stdout).toBe("");
+    expect(crashed.stderr).toMatch(/isn't running/);
   }, 40_000);
 });

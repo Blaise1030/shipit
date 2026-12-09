@@ -112,10 +112,11 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
     attachStatus(f, claim.holder);
     await poll(f);
     const first = read().repos[0]!.running[0]!.startedAt;
+    const firstPoll = read().lastPollAt!;
     await new Promise((r) => setTimeout(r, 15));
     await poll(f);
     expect(read().repos[0]!.running[0]!.startedAt).toBe(first);
-    expect(read().lastPollAt).not.toBe(first);
+    expect(Date.parse(read().lastPollAt!)).toBeGreaterThan(Date.parse(firstPoll));
   });
 
   it("shows an issue labelled both blocked and ready only as queued: it is waiting to be retried", async () => {
