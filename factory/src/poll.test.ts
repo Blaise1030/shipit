@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, poll, runLoop, startupReport, type PollDeps } from "./poll.ts";
+import type { RunRequest, RunResult } from "./runner.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+
+function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
+  return {
+    pollIntervalSeconds: 45,
+    concurrency: 1,
+    runTimeoutMinutes: 90,
+    worktreeRoot: "/wt",
+    logDir: "/logs",
+    models: {},
+    labels: LABELS,
+    allowedTools: ["Read"],
+    repos: [{ github: "acme/widget", path: "/src/widget" }],
+    ...over,
+  };
+}
+
+/** GitHub as one repo's issues in memory, with labels that setLabels really changes. */
+function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
+  const listCalls: string[] = [];
+  const github: GitHub = {
+    async issuesWithLabel(repo, label) {
+      listCalls.push(`${repo} ${label}`);
+      return issues.filter((i) => repo === "acme/widget" && i.labels.includes(label));
+    },
+    async setLabels(repo, number, add, remove) {
+      const issue = issues.find((i) => repo === "acme/widget" && i.number === number)!;
+      issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add];
+    },
+  };
+  return { github, issues, listCalls };
+}
+
+const issue = (number: number, labels: string[]) => ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels });
+
+/** Deps with no git or claude: runs end when `finishRun` is called. */
+function deps(github: GitHub) {
+  const requests: RunRequest[] = [];
+  let finishRun: (r: RunResult) => void = () => {};
+  const d: PollDeps = {
+    github,
+    fetchDefaultTip: async () => "abc123",
+    ensureWorktree: async () => "created",
+    startRun: (req) => {
+      requests.push(req);
+      return { result: new Promise<RunResult>((resolve) => { finishRun = resolve; }), logFile: "/logs/x.jsonl", stop() {} };
+    },
+    log: () => {},
+    warn: (line) => { throw new Error(line); },
+  };
+  return { d, requests, finish: (r: RunResult) => finishRun(r) };
+}
+
+describe("poll", () => {
+  it("claims a ready issue when a slot is free: adds building, removes ready and blocked", async () => {
+    const gh = memoryGitHub([issue(7, ["bug", LABELS.ready, LABELS.blocked])]);
+    const { d, requests } = deps(gh.github);
+    await poll(createFactory(config(), d));
+    expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", models: {} }]);
+  });
+
+  it("moves an issue whose run ended DONE: PR <url> from building to in review on the next poll", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.ready])]);
+    const { d, finish } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    finish({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
+  });
+});
+
+describe("start", () => {
+  it("reports each repo as watching with the labels, concurrency and poll interval", () => {
+    const report = startupReport(config({ concurrency: 2, repos: [{ github: "acme/widget", path: "/a" }, { github: "acme/gadget", path: "/b" }] }));
+    expect(report).toMatch(/^acme\/widget\s+watching$/m);
+    expect(report).toMatch(/^acme\/gadget\s+watching$/m);
+    for (const name of Object.values(LABELS)) expect(report).toContain(name);
+    expect(report).toMatch(/^Concurrency: 2$/m);
+    expect(report).toMatch(/^Poll interval: 45s$/m);
+  });
+
+  it("polls every pollIntervalSeconds until --max-polls is reached", async () => {
+    const gh = memoryGitHub([]);
+    const sleeps: number[] = [];
+    await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
+    expect(gh.listCalls).toHaveLength(3);
+    expect(sleeps).toEqual([45_000, 45_000]);
+  });
+});

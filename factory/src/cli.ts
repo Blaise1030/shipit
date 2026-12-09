@@ -1,6 +1,11 @@
 #!/usr/bin/env node
-// shipit-factory: command skeleton. Each command is filled in by a later slice
-// of docs/plans/2026-12-10-factory-loop.md.
+// shipit-factory: the CLI. Commands not built yet are filled in by later slices of
+// docs/plans/2026-12-10-factory-loop.md.
+import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.ts";
+import { createGitHub } from "./github.ts";
+import { createFactory, runLoop, startupReport } from "./poll.ts";
+import { startRun } from "./runner.ts";
+import { ensureWorktree, fetchDefaultTip } from "./worktree.ts";
 
 const HELP = `Usage:
   shipit-factory start [--config <path>] [--max-polls <n>]
@@ -16,12 +21,51 @@ Options:
 
 const COMMANDS = new Set(["start", "status", "labels"]);
 
-function main(argv: string[]): number {
-  const [command] = argv;
+function fail(message: string): number {
+  process.stderr.write(`${message}\n`);
+  return 2;
+}
+
+async function start(args: string[]): Promise<number> {
+  let configPath = DEFAULT_CONFIG_PATH;
+  let maxPolls: number | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const value = args[i + 1];
+    if (args[i] === "--config" && value !== undefined) {
+      configPath = value;
+      i++;
+    } else if (args[i] === "--max-polls" && value !== undefined && /^[1-9]\d*$/.test(value)) {
+      maxPolls = Number(value);
+      i++;
+    } else {
+      return fail(`shipit-factory start: bad argument '${args[i]}'\n\n${HELP}`);
+    }
+  }
+  const loaded = loadConfig(configPath);
+  if (!loaded.ok) {
+    process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
+    return 1;
+  }
+  process.stdout.write(`${startupReport(loaded.config)}\n`);
+  const factory = createFactory(loaded.config, {
+    github: createGitHub(),
+    startRun,
+    fetchDefaultTip,
+    ensureWorktree,
+    log: (line) => process.stdout.write(`${line}\n`),
+    warn: (line) => process.stderr.write(`${line}\n`),
+  });
+  await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+  return 0;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
   if (command === undefined || command === "--help" || command === "-h" || command === "help") {
     process.stdout.write(HELP);
     return 0;
   }
+  if (command === "start") return start(rest);
   if (COMMANDS.has(command)) {
     process.stderr.write(`shipit-factory ${command}: not implemented yet\n`);
     return 1;
@@ -30,4 +74,4 @@ function main(argv: string[]): number {
   return 2;
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));

@@ -13,7 +13,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --project unit --passWithNoTests",
+    "test": "vitest run --project unit",
     "e2e": "vitest run --project e2e"
   },
   "devDependencies": {
