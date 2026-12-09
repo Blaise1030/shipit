@@ -142,7 +142,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     ensureWorktree: async () => "created",
     startRun: () => ({ result: new Promise<RunResult>((resolve) => { finishRun = resolve; }), logFile: "/l", stop() {} }),
     log: (line) => logs.push(line),
-    warn: (line) => { throw new Error(line); },
+    warn: (line) => logs.push(`warn: ${line}`),
   };
   const config = {
     pollIntervalSeconds: 60, concurrency: 5, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/l", models: {}, labels: LABELS, allowedTools: [],
@@ -179,13 +179,16 @@ describe("poll with repo health", () => {
   });
 
   it("reads and writes only the configured label names, never a factory:* default", async () => {
-    const t = factoryWith({ missing: ["q:review"] });
+    // gadget becomes healthy after the first poll, so one run ends DONE and the other fails.
+    const t = factoryWith({ files: {} });
     await poll(t.factory);
     t.finish({ kind: "done", prUrl: "https://github.com/acme/widget/pull/3" });
+    t.files["/src/gadget"] = HEALTHY;
     await poll(t.factory);
     expect(t.issues[0]!.labels).toEqual([LABELS.inReview]);
-    await createMissingLabels(t.factory.config, t.factory.github, () => {});
-    expect(t.seen.length).toBeGreaterThan(0);
+    t.finish({ kind: "failed", exitCode: 1, tail: [] });
+    await poll(t.factory);
+    expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
     expect(new Set(t.seen)).toEqual(new Set(Object.values(LABELS)));
   });

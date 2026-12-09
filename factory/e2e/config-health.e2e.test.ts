@@ -80,9 +80,11 @@ repos:
     // Each unhealthy repo shows its state instead of watching, never as well.
     expect(out.stdout).not.toMatch(/^acme\/(noinit|mismatch|missing)\s+watching/m);
 
-    // Only the healthy repo's issue is claimed and built.
+    // Only the healthy repo's issue is claimed and built. Its run ends BLOCKED, which takes
+    // building off and leaves the blocked label to buildkit, so it ends with no factory label.
+    expect(out.stdout.match(/^\S+#\d+ claimed$/gm)).toEqual(["acme/healthy#1 claimed"]);
     expect(h.issues().map((i) => [i.repo, i.labels])).toEqual([
-      ["acme/healthy", ["q:building"]],
+      ["acme/healthy", []],
       ["acme/noinit", ["q:ready"]],
       ["acme/mismatch", ["q:ready"]],
       ["acme/missing", ["q:ready"]],
