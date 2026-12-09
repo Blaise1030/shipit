@@ -38,6 +38,16 @@ test("F11.1: with Builder `shipit factory`, Dispatch starts no slice agents and 
   assert.match(dispatch, new RegExp("`Next:`[^\\n]*`" + FACTORY_REPORT));
   // `shipkit`, and a doc with no row, keep today's behaviour instead of stopping to ask
   assert.match(dispatch, /`shipkit`, or no `Builder` row[^\n]*steps below/i);
+  // slices that wait on others still get the ready mark once unblocked, or the factory never sees them
+  assert.match(dispatch, /`shipit factory`[^\n]*step 1 still runs[^\n]*ready/i);
+
+  // State is read first and its first matching row wins, so the rule must be visible there,
+  // before the rows that dispatch slices or run `/buildkit review` on a slice PR
+  const state = section(read("skills/shipkit/SKILL.md"), "State");
+  const pointer = state.search(/`Builder`[^\n]*`shipit factory`/);
+  assert.ok(pointer >= 0, "State doesn't point at the Builder rule");
+  assert.ok(pointer < state.indexOf("| A slice is ready and not running"), "the Builder pointer must come before the State rows");
+  assert.match(state.slice(pointer).split("\n")[0], /`\/buildkit review`/);
 });
 
 test("F11.2: /shipkit init writes a Builder row (`shipit factory` or `shipkit`), asked as one more wizard question", () => {
