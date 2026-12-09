@@ -27,6 +27,12 @@ export interface Run { result: Promise<RunResult>; logFile: string; stop(): void
 /** How long a timed-out run gets to end after SIGTERM before it is killed. */
 const KILL_AFTER_MS = 5_000;
 
+/** How long to keep reading a run's output after claude exits, if something else holds it open. */
+const OUTPUT_GRACE_MS = 1_000;
+
+/** Node fires a longer timer after 1 ms, so a longer runTimeoutMinutes waits this long (about 24 days). */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /** owner/name → owner-name: one path segment per repo. */
 export function repoSlug(repo: string): string {
   return repo.replaceAll("/", "-");
@@ -89,23 +95,27 @@ export function startRun(req: RunRequest, cfg: FactoryConfig): Run {
 
   // F2.3: each run gets the full runTimeoutMinutes from its own start. SIGTERM first, then
   // SIGKILL if the run hasn't ended KILL_AFTER_MS later. A process claude started can outlive
-  // it and hold stdout open, so once claude itself has exited, stop waiting for its output.
+  // it and hold stdout open, so once claude itself has exited, read what's left for
+  // OUTPUT_GRACE_MS (none after a timeout), then stop waiting for more.
   let timedOut = false;
   let killer: NodeJS.Timeout | undefined;
+  let grace: NodeJS.Timeout | undefined;
   const release = () => {
     child.stdout.unpipe(log);
     child.stdout.destroy();
     log.end();
   };
-  const hasExited = () => child.exitCode !== null || child.signalCode !== null;
   const timer = setTimeout(() => {
     timedOut = true;
-    if (hasExited()) return release();
-    child.once("exit", release);
     child.kill("SIGTERM");
     killer = setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_MS);
-  }, cfg.runTimeoutMinutes * 60_000);
-  void exited.then(() => { clearTimeout(timer); clearTimeout(killer); });
+  }, Math.min(cfg.runTimeoutMinutes * 60_000, MAX_TIMER_MS));
+  child.once("exit", () => {
+    clearTimeout(timer);
+    clearTimeout(killer);
+    grace = setTimeout(release, timedOut ? 0 : OUTPUT_GRACE_MS);
+  });
+  void exited.then(() => clearTimeout(grace));
 
   const result = Promise.all([exited, logged]).then(([code]): RunResult =>
     timedOut ? { kind: "timedOut", minutes: cfg.runTimeoutMinutes } : toRunResult(stream, code));

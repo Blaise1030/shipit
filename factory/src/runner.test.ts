@@ -174,16 +174,24 @@ setTimeout(() => {}, 60_000);
     process.kill(Number(readFileSync(join(root, "pid"), "utf8")), "SIGKILL");
   }, 15_000);
 
-  it("F2.3: ends at the timeout a run whose claude exited but left a process holding its output open", async () => {
+  it("reads the report of a run whose claude exited but left a process holding its output open, without waiting for the timeout", async () => {
     writeFileSync(join(root, "bin", "claude"), `#!/usr/bin/env node
 const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: ["ignore", "inherit", "inherit"], detached: true });
 require("node:fs").writeFileSync(${JSON.stringify(join(root, "pid"))}, String(child.pid));
 child.unref();
+process.stdout.write(${JSON.stringify(STREAM)});
 `);
     const started = Date.now();
-    const result = await startRun(request(), config({ runTimeoutMinutes: 0.02 })).result;
-    expect(result).toEqual({ kind: "timedOut", minutes: 0.02 });
-    expect(Date.now() - started).toBeLessThan(5_000);
+    const result = await startRun(request(), config({ runTimeoutMinutes: 0.2 })).result;
+    expect(result).toEqual({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    expect(Date.now() - started).toBeLessThan(6_000);
     process.kill(Number(readFileSync(join(root, "pid"), "utf8")), "SIGKILL");
-  }, 15_000);
+  }, 20_000);
+
+  it("F2.3: a runTimeoutMinutes too large for a timer doesn't stop runs at once", async () => {
+    writeFileSync(join(root, "bin", "claude"), `#!/usr/bin/env node
+setTimeout(() => process.stdout.write(${JSON.stringify(STREAM)}), 300);
+`);
+    expect(await startRun(request(), config({ runTimeoutMinutes: 100_000 })).result).toEqual({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+  });
 });
