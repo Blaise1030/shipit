@@ -1,0 +1,85 @@
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { FactoryConfig } from "./config.ts";
+import { ORCHESTRATOR_LINE, startRun } from "./runner.ts";
+
+const STREAM = [
+  { type: "system", subtype: "init" },
+  { type: "assistant", message: { content: [{ type: "text", text: "working" }] } },
+  { type: "result", subtype: "success", result: "Built it.\nDONE: PR https://github.com/acme/widget/pull/8; e2e x; review passes 1" },
+].map((e) => JSON.stringify(e) + "\n").join("");
+
+describe("startRun", () => {
+  let root: string, worktree: string, savedPath: string | undefined;
+  const callFile = () => join(root, "claude-call.json");
+  const config = (over: Partial<FactoryConfig> = {}): FactoryConfig => ({
+    pollIntervalSeconds: 60,
+    concurrency: 1,
+    runTimeoutMinutes: 90,
+    worktreeRoot: join(root, "worktrees"),
+    logDir: join(root, "logs"),
+    models: {},
+    labels: { ready: "r", blocked: "b", building: "g", inReview: "i" },
+    allowedTools: ["Read", "Bash(git:*)"],
+    repos: [],
+    ...over,
+  });
+  const request = () => ({ repo: "acme/widget", issue: 7, worktree, models: {} });
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "factory-runner-")));
+    worktree = join(root, "wt");
+    mkdirSync(worktree);
+    const bin = join(root, "bin");
+    mkdirSync(bin);
+    // A fake claude that records how it was called and prints a fixed stream.
+    writeFileSync(join(bin, "claude"), `#!/usr/bin/env node
+require("node:fs").writeFileSync(${JSON.stringify(callFile())}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));
+process.stdout.write(${JSON.stringify(STREAM)});
+`);
+    chmodSync(join(bin, "claude"), 0o755);
+    savedPath = process.env.PATH;
+    process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+  });
+  afterEach(() => {
+    process.env.PATH = savedPath;
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("runs claude -p in the worktree with /buildkit #<n>, the orchestrator line, the allowlist and the budget", async () => {
+    await startRun(request(), config({ budgetUsd: 10 })).result;
+    const call = JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[]; cwd: string };
+    expect(call.cwd).toBe(worktree);
+    expect(call.argv).toEqual([
+      "-p", `/buildkit #7\n\n${ORCHESTRATOR_LINE}`,
+      "--output-format", "stream-json", "--verbose",
+      "--allowedTools", "Read", "Bash(git:*)",
+      "--max-budget-usd", "10",
+    ]);
+    expect(ORCHESTRATOR_LINE).toMatch(/^You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human\. You are in an isolated worktree for this item\./);
+    expect(ORCHESTRATOR_LINE).toMatch(/End with exactly one Report line\.$/);
+
+    // No budget set: no --max-budget-usd.
+    await startRun(request(), config()).result;
+    expect((JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[] }).argv).not.toContain("--max-budget-usd");
+  });
+
+  it("writes the full stream to <logDir>/<owner>-<repo>/issue-<n>-<UTC timestamp>.jsonl", async () => {
+    const before = new Date();
+    const run = startRun(request(), config());
+    await run.result;
+    const dir = join(root, "logs", "acme-widget");
+    expect(readdirSync(dir)).toEqual([run.logFile.slice(dir.length + 1)]);
+    const stamp = /^issue-7-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z\.jsonl$/.exec(run.logFile.slice(dir.length + 1));
+    expect(stamp).not.toBeNull();
+    const [, y, mo, d, h, mi, s] = stamp!.map(Number);
+    expect(Math.abs(Date.UTC(y!, mo! - 1, d!, h!, mi!, s!) - before.getTime())).toBeLessThan(5_000);
+    expect(readFileSync(run.logFile, "utf8")).toBe(STREAM);
+  });
+
+  it("reads DONE: PR <url> off the last line of the final result", async () => {
+    expect(await startRun(request(), config()).result).toEqual({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+  });
+});
