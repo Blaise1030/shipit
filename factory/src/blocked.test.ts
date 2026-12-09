@@ -26,6 +26,9 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     async issuesWithLabel(_repo, label) { return issue.labels.includes(label) ? [issue] : []; },
     async setLabels(_repo, _n, add, remove) { issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add]; },
     async comment(_repo, _n, body) { issue.comments.push(body); },
+    // No linked PR, so cleanup (cleanup.test.ts) leaves the issue alone.
+    async linkedPr() { return null; },
+    async hasCommentWithMarker() { return false; },
   };
   const gh: GitHub = { ...memory, ...wrap(memory) };
   let end: (r: RunResult) => void = () => {};

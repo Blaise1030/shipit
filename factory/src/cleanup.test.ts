@@ -1,0 +1,192 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, WORKTREE_KEPT_MARKER } from "./cleanup.ts";
+import type { FactoryConfig } from "./config.ts";
+import type { GitHub, LinkedPr } from "./github.ts";
+
+const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  }).trim();
+}
+
+interface MemoryIssue { number: number; labels: string[]; pr: LinkedPr | null; comments: string[] }
+
+/** GitHub as acme/widget's issues in memory: labels and comments really change. */
+function memoryGitHub(issues: MemoryIssue[]) {
+  const find = (n: number) => issues.find((i) => i.number === n)!;
+  const github: GitHub = {
+    async issuesWithLabel(_repo, label) {
+      return issues.filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "" }));
+    },
+    async setLabels(_repo, n, add, remove) {
+      const i = find(n);
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
+    },
+    async linkedPr(_repo, n) { return find(n).pr; },
+    async comment(_repo, n, body) { find(n).comments.push(body); },
+    async hasCommentWithMarker(_repo, n, marker) { return find(n).comments.some((c) => c.includes(marker)); },
+  };
+  return github;
+}
+
+const merged = (n: number): LinkedPr => ({ url: `https://github.com/acme/widget/pull/${n}`, state: "MERGED" });
+const closed = (n: number): LinkedPr => ({ url: `https://github.com/acme/widget/pull/${n}`, state: "CLOSED" });
+
+describe("cleanup", () => {
+  let root: string, clone: string, worktreeRoot: string;
+  const wt = (n: number) => join(worktreeRoot, "acme-widget", `issue-${n}`);
+  const listed = () => git(clone, ["worktree", "list", "--porcelain"]).match(/^worktree .*$/gm)!.map((l) => l.slice("worktree ".length));
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "factory-cleanup-")));
+    const origin = join(root, "origin.git");
+    clone = join(root, "clone");
+    worktreeRoot = join(root, "worktrees");
+    git(root, ["init", "-q", "--bare", "-b", "trunk", origin]);
+    mkdirSync(clone);
+    git(clone, ["init", "-q", "-b", "trunk"]);
+    writeFileSync(join(clone, "a"), "a");
+    git(clone, ["add", "a"]);
+    git(clone, ["commit", "-q", "-m", "a"]);
+    git(clone, ["remote", "add", "origin", origin]);
+    git(clone, ["push", "-q", "-u", "origin", "trunk"]);
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  function factory(issues: MemoryIssue[]) {
+    const warnings: string[] = [];
+    const config = { worktreeRoot, labels: LABELS, repos: [{ github: "acme/widget", path: clone }] } as unknown as FactoryConfig;
+    return { f: { config, github: memoryGitHub(issues), log: () => {}, warn: (l: string) => { warnings.push(l); } }, warnings };
+  }
+
+  const addWorktree = (n: number) => git(clone, ["worktree", "add", "-q", "--detach", wt(n), "trunk"]);
+
+  it("F4.1: removes a merged PR's worktree, prunes the repo's worktrees and takes in-review off", async () => {
+    addWorktree(7);
+    addWorktree(99);
+    rmSync(wt(99), { recursive: true, force: true }); // stale: only a prune clears it
+    const issues = [{ number: 7, labels: ["bug", LABELS.inReview], pr: merged(8), comments: [] }];
+    const { f, warnings } = factory(issues);
+    await cleanup(f);
+    expect(warnings).toEqual([]);
+    expect(existsSync(wt(7))).toBe(false);
+    expect(listed()).toEqual([clone]);
+    expect(issues[0]!.labels).toEqual(["bug"]);
+    expect(issues[0]!.comments).toEqual([]);
+  });
+
+  it("F4.2: removes a closed-without-merge PR's worktree and comments once how to try again", async () => {
+    addWorktree(7);
+    const issues = [{ number: 7, labels: [LABELS.inReview], pr: closed(8), comments: [] }];
+    const { f } = factory(issues);
+    await cleanup(f);
+    await cleanup(f);
+    expect(existsSync(wt(7))).toBe(false);
+    expect(listed()).toEqual([clone]);
+    expect(issues[0]!.labels).toEqual([]);
+    expect(issues[0]!.comments).toEqual(["PR closed without merge; worktree removed. Add q:ready to try again."]);
+  });
+
+  it("leaves an issue alone while its PR is open or it has none", async () => {
+    addWorktree(7);
+    addWorktree(9);
+    const issues = [
+      { number: 7, labels: [LABELS.inReview], pr: { url: "https://github.com/acme/widget/pull/8", state: "OPEN" as const }, comments: [] },
+      { number: 9, labels: [LABELS.inReview], pr: null, comments: [] },
+    ];
+    const { f } = factory(issues);
+    await cleanup(f);
+    expect(listed()).toEqual([clone, wt(7), wt(9)]);
+    expect(issues.map((i) => [i.labels, i.comments])).toEqual([[[LABELS.inReview], []], [[LABELS.inReview], []]]);
+  });
+
+  it("takes in-review off a merged issue whose worktree is already gone", async () => {
+    const issues = [{ number: 7, labels: [LABELS.inReview], pr: merged(8), comments: [] }];
+    const { f, warnings } = factory(issues);
+    await cleanup(f);
+    expect(warnings).toEqual([]);
+    expect(issues[0]!.labels).toEqual([]);
+  });
+
+  it("removes a worktree whose commits are all pushed to a branch on the remote", async () => {
+    addWorktree(7);
+    writeFileSync(join(wt(7), "b"), "b");
+    git(wt(7), ["add", "b"]);
+    git(wt(7), ["commit", "-q", "-m", "b"]);
+    git(wt(7), ["push", "-q", "origin", "HEAD:refs/heads/feat-b"]);
+    const issues = [{ number: 7, labels: [LABELS.inReview], pr: merged(8), comments: [] }];
+    const { f } = factory(issues);
+    await cleanup(f);
+    expect(existsSync(wt(7))).toBe(false);
+    expect(issues[0]!.labels).toEqual([]);
+  });
+
+  it("removes a worktree whose only extra files are ignored ones, like an npm install's node_modules", async () => {
+    addWorktree(7);
+    writeFileSync(join(clone, ".git", "info", "exclude"), "node_modules\n");
+    mkdirSync(join(wt(7), "node_modules"));
+    writeFileSync(join(wt(7), "node_modules", "x.js"), "x");
+    const issues = [{ number: 7, labels: [LABELS.inReview], pr: merged(8), comments: [] }];
+    const { f, warnings } = factory(issues);
+    await cleanup(f);
+    expect(warnings).toEqual([]);
+    expect(existsSync(wt(7))).toBe(false);
+    expect(issues[0]!.labels).toEqual([]);
+  });
+
+  describe("F4.3: keeps a worktree with work that exists nowhere else", () => {
+    const cases: [string, (path: string) => void][] = [
+      ["a changed tracked file", (p) => writeFileSync(join(p, "a"), "edited")],
+      ["an untracked file", (p) => writeFileSync(join(p, "notes"), "new")],
+      ["a commit on no remote", (p) => { writeFileSync(join(p, "b"), "b"); git(p, ["add", "b"]); git(p, ["commit", "-q", "-m", "b"]); }],
+    ];
+    for (const [what, dirty] of cases) {
+      it(`with ${what}: keeps it, stays in review, and comments the path once with the marker`, async () => {
+        addWorktree(7);
+        dirty(wt(7));
+        const issues = [{ number: 7, labels: [LABELS.inReview], pr: closed(8), comments: [] as string[] }];
+        const { f } = factory(issues);
+        await cleanup(f);
+        await cleanup(f);
+        expect(listed()).toEqual([clone, wt(7)]);
+        expect(issues[0]!.labels).toEqual([LABELS.inReview]);
+        expect(issues[0]!.comments).toHaveLength(1);
+        expect(issues[0]!.comments[0]).toContain(wt(7));
+        expect(issues[0]!.comments[0]).toContain("<!-- shipit-factory:worktree-kept -->");
+      });
+    }
+
+    it("doesn't comment again when a marker comment is already there, say from an earlier factory", async () => {
+      addWorktree(7);
+      writeFileSync(join(wt(7), "notes"), "new");
+      const earlier = `kept ${WORKTREE_KEPT_MARKER}`;
+      const issues = [{ number: 7, labels: [LABELS.inReview], pr: merged(8), comments: ["hi", earlier] }];
+      await cleanup(factory(issues).f);
+      expect(issues[0]!.comments).toEqual(["hi", earlier]);
+    });
+  });
+
+  it("still cleans up the other issues when one fails, and warns about that one", async () => {
+    addWorktree(7);
+    addWorktree(9);
+    const issues = [
+      { number: 7, labels: [LABELS.inReview], pr: merged(8), comments: [] },
+      { number: 9, labels: [LABELS.inReview], pr: merged(10), comments: [] },
+    ];
+    const { f, warnings } = factory(issues);
+    const linkedPr = f.github.linkedPr;
+    f.github.linkedPr = async (repo, n) => { if (n === 7) throw new Error("gh: network down"); return linkedPr(repo, n); };
+    await cleanup(f);
+    expect(listed()).toEqual([clone, wt(7)]);
+    expect(issues.map((i) => i.labels)).toEqual([[LABELS.inReview], []]);
+    expect(warnings.join("\n")).toMatch(/acme\/widget#7.*network down/);
+  });
+});

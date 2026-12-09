@@ -1,6 +1,7 @@
-// One poll is a fixed list of steps (finish, claim, run). A later slice adds its step as
+// One poll is a fixed list of steps (finish, cleanup, claim, run). A later slice adds its step as
 // one line in poll(), so parallel slices touch this file by a line each.
 import { join } from "node:path";
+import { cleanup } from "./cleanup.ts";
 import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
@@ -34,6 +35,7 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 
 export async function poll(f: Factory): Promise<void> {
   await finish(f);
+  await cleanup(f);
   await claimOldest(f);
   await run(f);
 }
