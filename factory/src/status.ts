@@ -93,7 +93,9 @@ export function claimStatus(path: string, opts: { pid?: number; now?: Date; aliv
       } catch (err) {
         if (!isCode(err, "EEXIST")) throw err;
       }
-      const other = pidIn(readOrNull(path));
+      const seen = readOrNull(path);
+      if (seen === null) continue; // gone since the link: try the link again
+      const other = pidIn(seen);
       if (other !== null && alive(other)) return { ok: false, pid: other };
       try {
         writeFileSync(takeover, String(pid), { flag: "wx" });
@@ -104,9 +106,12 @@ export function claimStatus(path: string, opts: { pid?: number; now?: Date; aliv
         continue;
       }
       try {
-        // Checked again under the takeover lock: nobody else removes it, and a new claim can't land while it's there.
-        const now = pidIn(readOrNull(path));
-        if (now === null || !alive(now)) rmSync(path, { force: true });
+        // Checked again under the takeover lock. Only a file that is there and stale is removed:
+        // nobody else removes it, and no new claim can land while it is there. A missing file
+        // is left alone, since another start's claim can land in it at any moment.
+        const text = readOrNull(path);
+        const holderPid = pidIn(text);
+        if (text !== null && (holderPid === null || !alive(holderPid))) rmSync(path, { force: true });
       } finally {
         unlinkSync(takeover);
       }
