@@ -6,7 +6,7 @@ runs: 1
 context:
   scaffold_script: setup.sh
 execution:
-  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, use /opt/homebrew/bin/git instead."
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
   max_turns: 60
   timeout_seconds: 1200
   allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash]
