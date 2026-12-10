@@ -1,6 +1,6 @@
 # Factory: add repos from GitHub: slice plan
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-repos.md](../specs/2026-12-10-factory-repos.md)
 - Parent: #112
 
