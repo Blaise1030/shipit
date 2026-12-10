@@ -371,6 +371,34 @@ describe("F2.2: finding the clone of a repo", () => {
     expect(found).toEqual([join(home, "Developer", "b")]);
   });
 
+  it("shares the 100-folder budget between the search places, so a big ~/Developer does not hide a watched repo's parent", async () => {
+    const { home, file } = layout(Array.from({ length: 120 }, (_, i) => `d${String(i).padStart(3, "0")}`), ["zz-clone"]);
+    const seen: string[] = [];
+    const found = await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return folder.endsWith("zz-clone") ? "acme/gadget" : null; }, home);
+    expect(found).toEqual([join(dir, "work", "zz-clone")]);
+    expect(seen.length).toBeLessThanOrEqual(100);
+  });
+
+  it("does not search your home folder or the filesystem root because a watched repo sits directly in one", async () => {
+    const home = join(dir, "home");
+    mkdirSync(join(home, "Documents"), { recursive: true });
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: zeta/last\n    path: ${join(home, "last")}\n  - github: acme/first\n    path: /first\n`);
+    const seen: string[] = [];
+    await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return null; }, home);
+    expect(seen).toEqual([]);
+  });
+
+  it("looks inside a folder that is a symlink to a clone", async () => {
+    const { home, file } = layout([]);
+    const real = join(dir, "elsewhere", "gadget");
+    mkdirSync(real, { recursive: true });
+    execFileSync("git", ["init", "-q", real]);
+    execFileSync("git", ["-C", real, "remote", "add", "origin", "https://github.com/acme/gadget.git"]);
+    symlinkSync(real, join(dir, "work", "gadget-link"));
+    expect(await findClones({ configPath: file }, "acme/gadget", undefined, home)).toEqual([join(dir, "work", "gadget-link")]);
+  });
+
   it("finds nothing when the factory has no shipit.yml and ~/Developer is missing", async () => {
     expect(await findClones({}, "acme/gadget", undefined, join(dir, "nohome"))).toEqual([]);
   });

@@ -24,7 +24,7 @@ export interface ListedRepo { github: string; pushedAt: string }
 
 export interface Reply { status: number; body: unknown }
 
-/** config.ts's repo-name pattern: no value matching it can be read by gh as a flag. */
+/** config.ts's repo-name pattern; `isRepoName` also refuses a leading `-`, so no value passing it can be read by gh as a flag. */
 const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const OWNER = /^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/;
 const NAME = "[A-Za-z0-9_.-]+";
@@ -129,18 +129,25 @@ const cloneProbe: CloneProbe = async (folder) => ((await isCloneRoot(folder)) ? 
  * a match is returned, so the browser never learns of any other folder.
  */
 export async function findClones(f: Pick<Factory, "configPath">, github: string, probe: CloneProbe = cloneProbe, home: string = homedir()): Promise<string[]> {
-  const parents = new Set([join(home, "Developer")]);
+  // The watched repos' parents first, then ~/Developer; never your home folder or the root itself, which a repo
+  // sitting directly in one would otherwise make a search place (Documents, Library, ...).
+  const parents = new Set<string>();
   if (f.configPath !== undefined) for (const r of readSettings(f.configPath).repos) parents.add(dirname(resolve(expandHome(r.path))));
-  const folders: string[] = [];
+  parents.delete(resolve(home));
+  parents.delete(resolve("/"));
+  parents.add(join(home, "Developer"));
+  const lists: string[][] = [];
   for (const parent of parents) {
-    let names: string[];
     try {
-      names = readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort();
+      // A symlink may point at a clone: the probe decides.
+      lists.push(readdirSync(parent, { withFileTypes: true }).filter((e) => (e.isDirectory() || e.isSymbolicLink()) && !e.name.startsWith(".")).map((e) => join(parent, e.name)).sort());
     } catch {
       continue;
     }
-    for (const name of names) folders.push(join(parent, name));
   }
+  // One folder from each place in turn, so a big place can't use the whole budget of 100.
+  const folders: string[] = [];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) folders.push(l[i]!);
   const queue = folders.slice(0, MAX_FOLDERS);
   const found = new Set<string>();
   const want = lower(github);
