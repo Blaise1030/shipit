@@ -31,7 +31,12 @@ repos:
         worktreeRoot: join(homedir(), ".shipit", "worktrees"),
         logDir: join(homedir(), ".shipit", "logs"),
         models: {},
-        labels: { ready: "factory:ready", blocked: "factory:blocked", building: "factory:building", inReview: "factory:in-review" },
+        labels: {
+          ready: "factory:ready", blocked: "factory:blocked", building: "factory:building", inReview: "factory:in-review",
+          request: "factory:request", spec: "factory:spec", plan: "factory:plan", tracking: "factory:tracking",
+          question: "factory:question", answered: "factory:answered", awaitingApproval: "factory:awaiting-approval",
+          approved: "factory:approved", changesRequested: "factory:changes-requested",
+        },
         allowedTools: ["Read", "Bash(git:*)"],
         repos: [{ github: "acme/widget", path: join(homedir(), "src", "widget") }],
       },
@@ -167,6 +172,22 @@ repos:
   it("refuses the same repo listed twice, which would claim its issues twice", () => {
     expect(errorsFor("repos:\n  - github: acme/widget\n    path: /a\n  - github: Acme/Widget\n    path: /b\n")).toEqual([
       "repos[1].github: same repo as repos[0]",
+    ]);
+  });
+
+  it("reads every intake label role, each optional, and checks them like the others", () => {
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, "labels:\n  request: q:request\n  changesRequested: q:changes\nrepos:\n  - github: acme/widget\n    path: /w\n");
+    const loaded = loadConfig(file);
+    if (!loaded.ok) throw new Error(loaded.errors.join("\n"));
+    expect(loaded.config.labels.request).toBe("q:request");
+    expect(loaded.config.labels.changesRequested).toBe("q:changes");
+    expect(loaded.config.labels.spec).toBe("factory:spec");
+    expect(errorsFor("labels:\n  question: a,b\n  approved: factory:request\nrepos:\n  - github: acme/widget\n    path: /w\n")).toEqual([
+      "labels.question: must not contain a comma",
+    ]);
+    expect(errorsFor("labels:\n  approved: factory:request\nrepos:\n  - github: acme/widget\n    path: /w\n")).toEqual([
+      "labels.approved: same name as labels.request",
     ]);
   });
 

@@ -8,7 +8,7 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Rule | Here |
 |---|---|
 | Tracker | GitHub Issues on `Blaise1030/shipit`, through the `gh` CLI |
-| Labels | ready: `factory:ready` · blocked: `factory:blocked` · building: `factory:building` · in review: `factory:in-review` · lanes: none |
+| Labels | ready: `factory:ready` · blocked: `factory:blocked` · building: `factory:building` · in review: `factory:in-review` · request: `factory:request` · spec: `factory:spec` · plan: `factory:plan` · tracking: `factory:tracking` · question: `factory:question` · answered: `factory:answered` · awaiting approval: `factory:awaiting-approval` · approved: `factory:approved` · changes requested: `factory:changes-requested` · lanes: none |
 | Specs | `docs/specs/<yyyy-mm-dd>-<slug>.md` |
 | Plans | `docs/plans/<yyyy-mm-dd>-<slug>.md` |
 | Demos | `docs/demos/<slug>/` |

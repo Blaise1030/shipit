@@ -2,7 +2,7 @@
 // A repo is checked against its fetched default branch, never the clone's checkout, because that
 // is what each run's worktree starts from and what buildkit will read its rules from.
 import { posix } from "node:path";
-import type { FactoryConfig, Labels, RepoConfig } from "./config.ts";
+import { allLabels, type FactoryConfig, type Labels, type RepoConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import type { Factory } from "./poll.ts";
 
@@ -66,7 +66,7 @@ export async function checkRepo(repo: RepoConfig, labels: Labels, deps: HealthDe
       .filter((role) => doc.rule[role] !== labels[role])
       .map((role) => ({ role, doc: doc.rule[role], config: labels[role] }));
     if (mismatches.length) return { kind: "labelMismatch", doc: doc.path, mismatches };
-    const missing = await deps.github.missingLabels(repo.github, [labels.ready, labels.blocked, labels.building, labels.inReview]);
+    const missing = await deps.github.missingLabels(repo.github, allLabels(labels));
     if (missing.length) return { kind: "missingLabels", names: missing };
     return { kind: "watching" };
   } catch (err) {
@@ -128,11 +128,10 @@ export async function createMissingLabels(
   log: (line: string) => void,
   warn: (line: string) => void,
 ): Promise<boolean> {
-  const { ready, blocked, building, inReview } = config.labels;
   let ok = true;
   for (const repo of config.repos) {
     try {
-      const missing = await github.missingLabels(repo.github, [ready, blocked, building, inReview]);
+      const missing = await github.missingLabels(repo.github, allLabels(config.labels));
       if (!missing.length) { log(`${repo.github}  all labels present`); continue; }
       for (const name of missing) {
         await github.createLabels(repo.github, [name]);

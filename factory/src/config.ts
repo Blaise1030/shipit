@@ -8,7 +8,12 @@ import { isModelName } from "./models.ts";
 /** Model names: 1 to 64 of [A-Za-z0-9._-], checked at start (F1.4d). */
 export interface Models { build?: string; review?: string }
 
-export interface Labels { ready: string; blocked: string; building: string; inReview: string }
+/** Each label role's name on GitHub. request to changesRequested are a request's stages and gates (intake spec § The stages). */
+export interface Labels {
+  ready: string; blocked: string; building: string; inReview: string;
+  request: string; spec: string; plan: string; tracking: string;
+  question: string; answered: string; awaitingApproval: string; approved: string; changesRequested: string;
+}
 
 export interface RepoConfig { github: string; path: string; models?: Models }
 
@@ -30,11 +35,20 @@ export type LoadResult = { ok: true; config: FactoryConfig } | { ok: false; erro
 
 export const DEFAULT_CONFIG_PATH = "~/.shipit/shipit.yml";
 
-const DEFAULT_LABELS: Labels = {
+export const DEFAULT_LABELS: Labels = {
   ready: "factory:ready",
   blocked: "factory:blocked",
   building: "factory:building",
   inReview: "factory:in-review",
+  request: "factory:request",
+  spec: "factory:spec",
+  plan: "factory:plan",
+  tracking: "factory:tracking",
+  question: "factory:question",
+  answered: "factory:answered",
+  awaitingApproval: "factory:awaiting-approval",
+  approved: "factory:approved",
+  changesRequested: "factory:changes-requested",
 };
 
 // Decision 3 in the spec: widened per repo in shipit.yml when needed.
@@ -71,7 +85,12 @@ function checkModels(v: unknown, path: string, errors: string[]): void {
   unknownKeys(v, ["build", "review"], `${path}.`, errors);
 }
 
-const LABEL_ROLES = ["ready", "blocked", "building", "inReview"] as const;
+const LABEL_ROLES = Object.keys(DEFAULT_LABELS) as (keyof Labels)[];
+
+/** Every configured label name, in role order: what repo health checks and `labels` creates. */
+export function allLabels(labels: Labels): string[] {
+  return LABEL_ROLES.map((role) => labels[role]);
+}
 
 /** Each label must reach gh as one name: setLabels joins names with commas. */
 function checkLabels(v: unknown, errors: string[]): void {
@@ -85,7 +104,7 @@ function checkLabels(v: unknown, errors: string[]): void {
     else if (name.includes(",")) errors.push(`labels.${role}: must not contain a comma`);
     else if (name.startsWith("-")) errors.push(`labels.${role}: must not start with -`);
   }
-  unknownKeys(v, [...LABEL_ROLES], "labels.", errors);
+  unknownKeys(v, LABEL_ROLES, "labels.", errors);
 }
 
 function checkRepos(v: unknown, errors: string[]): void {

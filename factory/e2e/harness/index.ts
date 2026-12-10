@@ -45,7 +45,7 @@ export interface Harness {
   setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
-  /** Sets the labels `repo` has on the fake GitHub. A repo never set has the four `factory:*` defaults. */
+  /** Sets the labels `repo` has on the fake GitHub. A repo never set has every `factory:*` default role. */
   setRepoLabels(repo: string, names: string[]): void;
   /** The labels `repo` has on the fake GitHub now, with any `gh label create` applied. */
   repoLabels(repo: string): string[];
@@ -106,7 +106,11 @@ export function sdlcFiles(ready = "factory:ready", blocked = "factory:blocked"):
   };
 }
 
-const DEFAULT_REPO_LABELS = ["factory:ready", "factory:blocked", "factory:building", "factory:in-review"];
+const DEFAULT_REPO_LABELS = [
+  "factory:ready", "factory:blocked", "factory:building", "factory:in-review",
+  "factory:request", "factory:spec", "factory:plan", "factory:tracking", "factory:question",
+  "factory:answered", "factory:awaiting-approval", "factory:approved", "factory:changes-requested",
+];
 
 function fakeGh(log: string, state: string, labelState: string, permState: string): string {
   return `#!/usr/bin/env node
@@ -146,6 +150,16 @@ if (args[0] === "issue" && args[1] === "list") {
   const remove = list("--remove-label");
   issue.labels = [...new Set([...issue.labels.filter((l) => !remove.includes(l)), ...list("--add-label")])];
   fs.writeFileSync(${state}, JSON.stringify(state));
+} else if (args[0] === "issue" && args[1] === "create") {
+  // gh issue create -R <repo> --title <t> --body <b> --label <a,b>: the next number in the repo, its URL printed.
+  const flag = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1) ?? values(name)[0];
+  const title = flag("--title");
+  const body = flag("--body");
+  if (title === undefined || body === undefined) { process.stderr.write("fake gh: issue create needs --title and --body\\n"); process.exit(1); }
+  const number = Math.max(0, ...state.issues.filter((i) => i.repo === repo).map((i) => i.number)) + 1;
+  state.issues.push({ repo, number, title, body, createdAt: new Date().toISOString(), labels: list("--label") });
+  fs.writeFileSync(${state}, JSON.stringify(state));
+  process.stdout.write("https://github.com/" + repo + "/issues/" + number + "\\n");
 } else if (args[0] === "issue" && args[1] === "comment") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
@@ -344,7 +358,10 @@ export function createHarness(): Harness {
     calls(name) {
       const file = join(callsDir, `${name}.jsonl`);
       if (!existsSync(file)) return [];
-      return readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Call);
+      // Only whole lines: a fake that is recording right now has created the file (or started its
+      // line) but not finished writing it, and "" or half a line isn't JSON.
+      const text = readFileSync(file, "utf8");
+      return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Call);
     },
     setIssues: (issues) => writeFileSync(ghState, JSON.stringify({ issues })),
     issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),

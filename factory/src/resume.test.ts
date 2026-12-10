@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
-import type { RunRequest, RunResult } from "./runner.ts";
+import { ORCHESTRATOR_LINE, type RunRequest, type RunResult } from "./runner.ts";
 
-const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 
 type FakeIssue = Issue & { labels: string[] };
 
@@ -40,7 +40,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
     missingLabels: async () => [],
-    createLabels: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -93,7 +93,7 @@ describe("resume after a restart (F3.4)", () => {
     const { d, requests, worktrees } = deps(gh.github);
     await poll(createFactory(config(2), d));
     expect(worktrees).toEqual(["/wt/acme-widget/issue-4"]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", models: { build: "sonnet" } }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", prompt: `/buildkit #4 --build-model sonnet\n\n${ORCHESTRATOR_LINE}` }]);
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
   });
 
@@ -111,7 +111,7 @@ describe("resume after a restart (F3.4)", () => {
       linkedPr: async () => null,
       hasCommentWithMarker: async () => false,
       missingLabels: async () => [],
-      createLabels: async () => {},
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",
@@ -177,6 +177,31 @@ describe("resume after a restart (F3.4)", () => {
     await poll(factory);
     await poll(factory);
     expect(gh.lists.filter((l) => l === LABELS.building)).toHaveLength(1);
+  });
+});
+
+describe("resume a request", () => {
+  it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run yet alone", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.spec, LABELS.building])]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildkit #4 --build-model sonnet"]);
+    end(4);
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
+    expect(gh.issues[1]!.labels).toEqual([LABELS.spec, LABELS.building]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("F7.4: doesn't resume an issue left building with conflicting stage labels", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.ready, LABELS.building])]);
+    const { d, requests } = deps(gh.github);
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests).toEqual([]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.request, LABELS.ready, LABELS.building]);
   });
 });
 

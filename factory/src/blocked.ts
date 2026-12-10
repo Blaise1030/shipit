@@ -3,6 +3,7 @@
 // A failure or a timeout: buildkit couldn't, so the factory blocks it with one comment.
 import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";
+import type { Stage } from "./stages.ts";
 
 type Unfinished = Exclude<RunResult, { kind: "done" }>;
 
@@ -37,7 +38,7 @@ export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinish
  * giving `why` and what to `fix`. Same relabel-then-comment order.
  * False when the relabel fails, so the caller keeps the claim and the next poll tries again.
  */
-export async function blockUnstartable(f: Factory, c: { repo: string; issue: number }, why: string, fix: string): Promise<boolean> {
+export async function blockUnstartable(f: Factory, c: { repo: string; issue: number; stage: Stage | null }, why: string, fix: string): Promise<boolean> {
   const { blocked, building } = f.config.labels;
   try {
     await f.github.setLabels(c.repo, c.issue, [blocked], [building]);
@@ -45,8 +46,10 @@ export async function blockUnstartable(f: Factory, c: { repo: string; issue: num
     f.warn(`${c.repo}#${c.issue} couldn't be marked ${blocked}: ${(err as Error).message}`);
     return false;
   }
+  // A request keeps its label, so removing blocked retries it; a ready issue lost ready at its claim.
+  const retry = c.stage === null ? "add the ready label again" : `remove the \`${blocked}\` label`;
   try {
-    await f.github.comment(c.repo, c.issue, `shipit-factory: the run couldn't start: ${why}. ${fix}, then add the ready label again.`);
+    await f.github.comment(c.repo, c.issue, `shipit-factory: the run couldn't start: ${why}. ${fix}, then ${retry}.`);
   } catch (err) {
     f.warn(`${c.repo}#${c.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }

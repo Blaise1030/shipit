@@ -9,6 +9,7 @@ import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, settleUnfinished } from "./blocked.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
+import { onReport, promptFor, type Stage } from "./stages.ts";
 import { writeStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
@@ -25,8 +26,8 @@ export interface PollDeps {
   warn(line: string): void;
 }
 
-/** `invalid`: why the issue's models can't be used (F1.4c); it's blocked instead of run. */
-interface Claim { repo: string; clone: string; issue: number; models: Models; invalid?: string }
+/** `stage`: the issue's stage when claimed, null for a ready issue. `invalid`: why the issue's models can't be used (F1.4c); it's blocked instead of run. */
+interface Claim { repo: string; clone: string; issue: number; stage: Stage | null; models: Models; invalid?: string }
 interface ActiveRun extends Claim { run: Run }
 
 export interface Factory extends PollDeps {
@@ -64,16 +65,17 @@ const PENDING = Symbol("pending");
 
 /** Labels each ended run's issue by its result, and frees its slot. */
 async function finish(f: Factory): Promise<void> {
-  const { building, inReview } = f.config.labels;
   for (const a of [...f.active]) {
     // An already-settled result wins the race against the sentinel.
     const result: RunResult | typeof PENDING = await Promise.race([a.run.result, Promise.resolve(PENDING)]);
     if (result === PENDING) continue;
-    if (result.kind === "done") {
+    const relabel = onReport(a.stage, result, f.config);
+    if (relabel !== null) {
       // Relabel first: if gh fails, the run stays active and the next poll tries again.
-      await f.github.setLabels(a.repo, a.issue, [inReview], [building]);
-      f.log(`${a.repo}#${a.issue} done: ${result.prUrl}`);
-    } else {
+      await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
+      const what = result.kind === "done" ? `done: ${result.prUrl}` : result.kind === "blocked" ? `blocked: ${result.line}` : result.kind;
+      f.log(`${a.repo}#${a.issue} ${what}`);
+    } else if (result.kind !== "done") {
       await settleUnfinished(f, a, result);
     }
     f.active.splice(f.active.indexOf(a), 1);
@@ -97,7 +99,7 @@ async function run(f: Factory): Promise<void> {
       if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
       const worktree = worktreePath(f.config, c.repo, c.issue);
       await f.ensureWorktree(c.clone, worktree, tip);
-      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, models: c.models }, f.config);
+      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt: promptFor(c.stage, c.issue, { models: c.models }) }, f.config);
       f.claimed.splice(f.claimed.indexOf(c), 1);
       f.active.push({ ...c, run });
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);

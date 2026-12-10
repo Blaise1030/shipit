@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
 
-const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 const LOG = "/logs/acme-widget/issue-7-20261210T010203Z.jsonl";
 
 const config: FactoryConfig = {
@@ -30,7 +30,7 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     async linkedPr() { return null; },
     async hasCommentWithMarker() { return false; },
     missingLabels: async () => [],
-    createLabels: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",

@@ -4,13 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
 import { attachStatus, claimStatus, releaseStatus, renderStatus, statusCommand, type StatusFile } from "./status.ts";
 
-const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 const HEALTHY_FILES: Record<string, string> = {
   "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
   "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
@@ -41,7 +41,7 @@ function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
-    missingLabels: async () => [], createLabels: async () => {},
+    missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner",
   };
 }
