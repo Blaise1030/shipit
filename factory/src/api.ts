@@ -1,10 +1,11 @@
 // The UI's JSON API (part 3, docs/specs/2026-12-10-factory-ui.md § Approach). server.ts has already
 // checked the Host, Origin and token. Reads answer from memory: no read runs gh (F6.1). Writes go
-// through actions.ts.
+// through actions.ts, and settings through settings.ts.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
+import { readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -49,18 +50,50 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** POST /api/actions (F3): 204, 400, 409 { stage, wait } or 502; any other gh failure is a 502 with its first line. */
-async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  let body: unknown;
+/** The body, or null once it has answered 415, 413 or 400 for a body it can't take. */
+async function bodyOf(req: IncomingMessage, res: ServerResponse): Promise<{ body: unknown } | null> {
   try {
-    body = await readJson(req);
+    return { body: await readJson(req) };
   } catch (err) {
-    if (err instanceof BodyError) return json(res, err.status, { error: err.message });
+    if (err instanceof BodyError) {
+      json(res, err.status, { error: err.message });
+      return null;
+    }
     throw err;
   }
+}
+
+/** The shipit.yml `start` read: settings read and write that file. */
+function configFile(f: Factory, res: ServerResponse): string | null {
+  if (f.configPath === undefined) json(res, 404, { error: "no shipit.yml" });
+  return f.configPath ?? null;
+}
+
+/** GET /api/settings (F5.1): the settings in shipit.yml now, and no other field (F5.7). */
+function getSettings(f: Factory, res: ServerResponse): void {
+  const file = configFile(f, res);
+  if (file !== null) json(res, 200, readSettings(file));
+}
+
+/** PUT /api/settings (F5.2, F5.3): 204 once written, or 400 with each error by field path and the file unchanged. */
+async function putSettings(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const file = configFile(f, res);
+  if (file === null) return;
+  const got = await bodyOf(req, res);
+  if (got === null) return;
+  const saved = writeSettings(file, got.body as Settings, []);
+  if (!saved.ok) return json(res, 400, { errors: saved.errors });
+  f.log(`Settings saved to ${file}`);
+  res.writeHead(204, { "Cache-Control": "no-store" }).end();
+}
+
+/** POST /api/actions (F3): 204, 400, 409 { stage, wait } or 502; any other gh failure is a 502 with its first line. */
+async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const got = await bodyOf(req, res);
+  if (got === null) return;
   let reply;
   try {
-    reply = await act(f, body);
+    reply = await act(f, got.body);
   } catch (err) {
     const why = (err as Error).message.split("\n")[0]!;
     f.warn(`UI action failed: ${why}`);
@@ -73,6 +106,7 @@ async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse)
 const ROUTES: Record<string, Partial<Record<string, (f: Factory, req: IncomingMessage, res: ServerResponse) => void | Promise<void>>>> = {
   "/api/state": { GET: (f, _req, res) => getState(f, res) },
   "/api/actions": { POST: postAction },
+  "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };
 
 export async function handleApi(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {

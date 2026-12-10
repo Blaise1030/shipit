@@ -42,6 +42,8 @@ export interface Factory extends PollDeps {
   /** Claimed this poll, not yet started. */
   claimed: Claim[];
   active: ActiveRun[];
+  /** The shipit.yml it was started with: the UI's Settings read and write it (part 3, F5). */
+  configPath?: string;
 }
 
 export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
