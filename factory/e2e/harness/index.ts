@@ -358,7 +358,10 @@ export function createHarness(): Harness {
     calls(name) {
       const file = join(callsDir, `${name}.jsonl`);
       if (!existsSync(file)) return [];
-      return readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Call);
+      // Only whole lines: a fake that is recording right now has created the file (or started its
+      // line) but not finished writing it, and "" or half a line isn't JSON.
+      const text = readFileSync(file, "utf8");
+      return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Call);
     },
     setIssues: (issues) => writeFileSync(ghState, JSON.stringify({ issues })),
     issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),
