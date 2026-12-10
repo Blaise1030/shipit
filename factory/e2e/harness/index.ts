@@ -70,7 +70,7 @@ export interface Harness {
   /**
    * The interactive fake `claude` sessions started so far (a `claude` run without `-p`, as the UI's Terminal tab starts one): its pid,
    * argv, folder and the whole environment it got. Such a `claude` prints `fake claude ready`, answers each line it reads with
-   * `echo:<line>`, and exits 0 on `exit`.
+   * `echo:<line>`, exits 0 on `exit`, and ignores SIGHUP (so only a SIGKILL ends it).
    */
   claudeSessions(): { pid: number; argv: string[]; cwd: string; env: Record<string, string> }[];
   /** Sets the labels `repo` has on the fake GitHub. A repo never set has every `factory:*` default role. */
@@ -335,6 +335,8 @@ if (!process.argv.includes("-p")) {
   // Interactive, as the UI's Terminal tab runs it: record the session, echo each line, exit on "exit".
   fs.writeFileSync(path.join(path.dirname(${log}), "claude-session-" + process.pid + ".json"), JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }));
   process.stdout.write("fake claude ready\\r\\n");
+  // Ignores the hangup a closed PTY sends, as a claude busy with a tool might: only the factory's SIGKILL ends it.
+  process.on("SIGHUP", () => {});
   let pending = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk) => {

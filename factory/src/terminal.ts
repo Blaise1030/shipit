@@ -129,6 +129,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   const authMs = opts.authMs ?? 5_000;
   const killGraceMs = opts.killGraceMs ?? 3_000;
   const sessions = new Map<string, Session>();
+  let stopped = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   // The PTY library loads once; a failure is the answer for every request (F2.7), never a crash.
   const loaded = (opts.loadPty ?? loadNodePty)().then(
@@ -142,11 +143,16 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     if (s.timer !== null) clearTimeout(s.timer);
     s.timer = null;
   };
+  /** Frees a session's slot. Once the server has stopped and the last session is gone, so is the exit net below. */
+  const drop = (s: Session) => {
+    sessions.delete(s.id);
+    if (stopped && sessions.size === 0) process.off("exit", onProcessExit);
+  };
   /** Ends a session: frees its slot at once if it never ran, else when its process exits. */
   const end = (s: Session) => {
     clearTimer(s);
     if (s.pty === null || s.exited) {
-      sessions.delete(s.id);
+      drop(s);
       return;
     }
     // F2.4: the process dies within the grace period, with SIGKILL if SIGHUP didn't do it.
@@ -182,7 +188,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     pty.onData((data) => send(ws, Buffer.from(data, "utf8"), true));
     pty.onExit(({ exitCode }) => {
       s.exited = true;
-      sessions.delete(s.id);
+      drop(s);
       send(ws, JSON.stringify({ type: "exit", code: exitCode }), false);
       ws.close(1000, "exited");
     });
@@ -264,12 +270,13 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     },
 
     closeAll() {
-      process.off("exit", onProcessExit);
+      stopped = true;
       for (const s of sessions.values()) {
         s.ws?.close(1012, "factory restarted"); // F3.4
         end(s);
       }
       for (const ws of wss.clients) ws.close(1012, "factory restarted");
+      if (sessions.size === 0) process.off("exit", onProcessExit);
     },
   };
 }

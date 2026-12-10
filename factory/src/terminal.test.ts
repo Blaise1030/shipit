@@ -302,6 +302,7 @@ describe("F3.3: the token and the lists on every route", () => {
   it("refuses POST without the token, a folder that isn't a watched repo's path, and a model other than the default", async () => {
     const s = await serve();
     expect((await s.post({ folder: repoPath }, {})).status).toBe(401);
+    expect((await fetch(`${s.base}/api/terminal`)).status).toBe(401); // the folder list too
     expect((await s.post({ folder: repoPath }, { "X-Shipit-Token": "0".repeat(64) })).status).toBe(401);
     for (const body of [
       { folder: "/etc" }, { folder: join(repoPath, "..") }, { folder: `${repoPath}/../widget` }, { folder: join(repoPath, "sub") }, {}, { folder: 5 },
@@ -314,36 +315,66 @@ describe("F3.3: the token and the lists on every route", () => {
 });
 
 describe("F3.4: a factory restart ends every session", () => {
-  it("closes each socket with 1012 and kills each claude when the server stops", async () => {
+  it("closes every live socket with 1012 and kills every claude when the server stops", async () => {
     const s = await serve();
+    const a = connect(s.port, await session(s));
+    const b = connect(s.port, await session(s));
+    await session(s); // a third, held and never connected
+    await Promise.all([a.opened, b.opened]);
+    a.ws.send(auth());
+    b.ws.send(auth());
+    await until(() => spawned.length === 2, "both PTYs");
+    await closeServer!();
+    closeServer = null;
+    await until(() => a.state.closed !== null && b.state.closed !== null, "both closes");
+    expect([a.state.closed!.code, b.state.closed!.code]).toEqual([1012, 1012]);
+    expect(spawned.map((p) => p.pty.kills.length > 0)).toEqual([true, true]);
+  });
+});
+
+describe("timers end with their purpose", () => {
+  it("leaves a session running past the auth wait and the slot hold once it has connected and authenticated", async () => {
+    const s = await serve({ authMs: 100, holdMs: 100 });
     const c = connect(s.port, await session(s));
     await c.opened;
     c.ws.send(auth());
     await until(() => spawned.length === 1, "the PTY");
-    await closeServer!();
-    closeServer = null;
-    await until(() => c.state.closed !== null, "the close");
-    expect(c.state.closed!.code).toBe(1012);
-    expect(spawned[0]!.pty.kills.length).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 400)); // well past both timers
+    expect(c.state.closed).toBeNull();
+    expect(spawned[0]!.pty.kills).toEqual([]);
+    c.ws.send(Buffer.from("still here"), { binary: true });
+    await until(() => spawned[0]!.pty.written.length > 0, "the keystrokes after the timers");
   });
 });
 
 describe("F3.5: a session id holds a slot for one websocket", () => {
   it("answers distinct random 128-bit ids", async () => {
     const s = await serve();
-    const a = await session(s);
-    const b = await session(s);
-    expect(a).toMatch(/^[0-9a-f]{32}$/);
-    expect(b).toMatch(/^[0-9a-f]{32}$/);
-    expect(a).not.toBe(b);
+    const ids: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      ids.push(await session(s));
+      // Free the slot again, so 40 can be made: each is held 30 s by default but a connection that ends frees it.
+      const c = connect(s.port, ids[i]!);
+      await c.opened;
+      c.ws.terminate();
+      await until(() => c.state.closed !== null, "the close");
+    }
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set(ids).size).toBe(40);
+    expect(new Set(ids.map((id) => id.slice(0, 8))).size).toBeGreaterThan(35); // not a counter or a timestamp
   });
 
   it("frees the slot when no websocket comes in time, and the id stops working", async () => {
     const s = await serve({ holdMs: 100 });
     const ids = [await session(s), await session(s), await session(s)];
     expect((await s.post({ folder: repoPath })).status).toBe(429);
-    await new Promise((r) => setTimeout(r, 250));
-    expect((await s.post({ folder: repoPath })).status).toBe(200);
+    // Polled, not slept: the slot is free once the hold has passed.
+    let status = 429;
+    for (const end = Date.now() + 3000; status === 429 && Date.now() < end; ) {
+      await new Promise((r) => setTimeout(r, 20));
+      status = (await s.post({ folder: repoPath })).status;
+    }
+    expect(status).toBe(200);
     const late = connect(s.port, ids[0]!);
     late.ws.on("error", () => {});
     await until(() => late.state.refused !== null, "a refusal");
