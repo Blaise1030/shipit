@@ -24,16 +24,24 @@ const OTHERS: ListedRepo[] = [
   { github: "me/Notes", pushedAt: daysAgo(30) },
 ];
 
-interface Api { clones?: string[]; watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown } }
+interface Api { clones?: string[]; watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown }; labels?: { status: number; body: unknown }; del?: { status: number; body: unknown } }
 
 /** GET /api/repos, GET /api/github/repos and POST /api/repos answer from `api`; every call is recorded. */
 function stub(api: Api = {}) {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/repos/labels" && init?.method === "POST") {
+      const reply = api.labels ?? { status: 200, body: { created: [], state: "watching" } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     if (path === "/api/repos" && init?.method === "POST") {
       const reply = api.post ?? { status: 201, body: { ...JSON.parse(init.body as string), state: "watching" } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     if (path.startsWith("/api/clones?")) return new Response(JSON.stringify({ folders: api.clones ?? [] }), { status: 200 });
+    if (path.startsWith("/api/repos/") && init?.method === "DELETE") {
+      const reply = api.del ?? { status: 200, body: { github: path.slice("/api/repos/".length) } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     if (path === "/api/repos") return new Response(JSON.stringify(api.watched ?? WATCHED), { status: 200 });
     if (path === "/api/github/repos") {
       const reply = api.github ?? { status: 200, body: { repos: OTHERS, truncated: false } };
@@ -279,6 +287,59 @@ describe("Add a repo that is not in the list (F1.3b)", () => {
   });
 });
 
+describe("Create labels (F2.6)", () => {
+  const MISSING: WatchedRepo[] = [
+    { github: "acme/first", path: "/src/first", state: "missing labels: q:review, q:question" },
+    { github: "acme/second", path: "/src/second", state: "missing labels: q:spec" },
+    { github: "acme/third", path: "/src/third", state: "watching" },
+    { github: "acme/fourth", path: "/src/fourth", state: null },
+    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipkit init" },
+    { github: "acme/sixth", path: "/src/sixth", state: "can't check: fetch failed" },
+  ];
+  const row = (name: string) => within(watching()).getByText(name).closest("li")!;
+
+  it("shows Create labels on a row whose state is missing labels, and on no other row", async () => {
+    await open({ watched: MISSING }, ["acme/first", "acme/second", "acme/third", "acme/fourth", "acme/fifth", "acme/sixth"]);
+    expect(within(row("acme/first")).getByRole("button", { name: "Create labels" })).toBeTruthy();
+    expect(within(row("acme/second")).getByRole("button", { name: "Create labels" })).toBeTruthy();
+    for (const other of ["acme/third", "acme/fourth", "acme/fifth", "acme/sixth"]) expect(within(row(other)).queryByRole("button", { name: "Create labels" }), other).toBeNull();
+  });
+
+  it("sends only that repo, shows each name created and the row's new state", async () => {
+    const fetch = await open({ watched: MISSING, labels: { status: 200, body: { github: "acme/first", created: ["q:review", "q:question"], state: "watching" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    const post = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([path]) => path === "/api/repos/labels")!;
+    expect(JSON.parse(post[1].body as string)).toEqual({ github: "acme/first" });
+    expect(row("acme/first").textContent).toContain("created q:review, q:question");
+    expect(row("acme/first").textContent).toContain("watching");
+    expect(row("acme/first").textContent).not.toContain("missing labels");
+    expect(within(row("acme/first")).queryByRole("button", { name: "Create labels" })).toBeNull();
+    // The other row is untouched.
+    expect(row("acme/second").textContent).toContain("missing labels: q:spec");
+  });
+
+  it("when creating fails partway, shows the labels already created with the reason, and the row's re-checked state", async () => {
+    await open({ watched: MISSING, labels: { status: 502, body: { error: "HTTP 502: bad gateway", created: ["q:review"], state: "missing labels: q:question" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(within(row("acme/first")).getByRole("alert").textContent).toBe("created q:review; HTTP 502: bad gateway");
+    expect(row("acme/first").textContent).toContain("missing labels: q:question");
+    expect(row("acme/first").textContent).not.toContain("q:review, q:question");
+  });
+
+  it("says nothing needed creating when the server created none", async () => {
+    await open({ watched: MISSING, labels: { status: 200, body: { github: "acme/first", created: [], state: "watching" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(row("acme/first").textContent).toContain("no labels needed creating");
+  });
+
+  it("shows the server's reason in the row when it refuses or gh fails, and keeps the button", async () => {
+    await open({ watched: MISSING, labels: { status: 502, body: { error: "HTTP 403: no admin rights" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(within(row("acme/first")).getByRole("alert").textContent).toContain("HTTP 403: no admin rights");
+    expect(within(row("acme/first")).getByRole("button", { name: "Create labels" })).toBeTruthy();
+  });
+});
+
 describe("the token", () => {
   it("a 401 on a read calls onRejected", async () => {
     sessionStorage.setItem(TOKEN_KEY, "t");
@@ -286,6 +347,41 @@ describe("the token", () => {
     const onRejected = vi.fn();
     render(<Repos token="t" liveRepos={[]} onRejected={onRejected} />);
     await act(async () => {});
+    expect(onRejected).toHaveBeenCalled();
+  });
+});
+
+describe("Stop watching (F3.1, F3.2)", () => {
+  const stopButton = (name: string) => within(within(watching()).getByText(name).closest("li")!).getByRole("button", { name: "Stop watching" });
+
+  it("F3.1: each watched row has a Stop watching button; clicking sends DELETE with the token and drops the row, with no menu or dialog", async () => {
+    const fetch = await open();
+    expect(within(watching()).getAllByRole("button", { name: "Stop watching" })).toHaveLength(2);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
+    const del = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([, init]) => init?.method === "DELETE")!;
+    expect(del[0]).toBe("/api/repos/acme/first");
+    expect(del[1].headers).toMatchObject({ "X-Shipit-Token": "t" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(watching()).queryByText("acme/first")).toBeNull();
+    expect(within(watching()).getByText("acme/second")).toBeTruthy();
+  });
+
+  it("F3.2: a 409 shows the server's reason in the row and keeps the row", async () => {
+    await open({ del: { status: 409, body: { error: "acme/first has running or in-review issues; stop watching it when they're done" } } });
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
+    const row = within(watching()).getByText("acme/first").closest("li")!;
+    expect(within(row).getByRole("alert").textContent).toContain("acme/first has running or in-review issues");
+    expect(within(watching()).getByText("acme/second")).toBeTruthy();
+  });
+
+  it("a 401 calls onRejected", async () => {
+    stub({ del: { status: 401, body: {} } });
+    const onRejected = vi.fn();
+    sessionStorage.setItem(TOKEN_KEY, "t");
+    render(<Repos token="t" liveRepos={[]} onRejected={onRejected} />);
+    await act(async () => {});
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
     expect(onRejected).toHaveBeenCalled();
   });
 });

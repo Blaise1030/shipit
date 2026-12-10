@@ -190,3 +190,31 @@ export async function fetchClones(token: string, repo: string): Promise<string[]
   const reply = (await res.json().catch(() => ({}))) as { folders?: unknown };
   return Array.isArray(reply.folders) ? reply.folders.filter((x): x is string => typeof x === "string") : [];
 }
+
+/**
+ * POST /api/repos/labels with the token (repos F2.6): the label names created and the repo's new state, or the API's own reason word
+ * for word, with any labels made before it failed and the repo's state after. Throws TokenRejected on 401.
+ */
+export async function postCreateLabels(token: string, github: string): Promise<{ created: string[]; state: string } | { error: string; created: string[]; state: string | null }> {
+  const res = await fetch("/api/repos/labels", {
+    method: "POST",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify({ github }),
+  });
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as { created?: string[]; state?: string; error?: string };
+  if (res.ok && Array.isArray(reply.created) && typeof reply.state === "string") return { created: reply.created, state: reply.state };
+  return { error: reply.error ?? `POST /api/repos/labels: ${res.status}`, created: reply.created ?? [], state: reply.state ?? null };
+}
+
+/**
+ * DELETE /api/repos/<owner>/<name> with the token (repos F3.1, F3.2): null once it is no longer watched, or the API's own reason word for word
+ * (a 409 when work is in flight). Throws TokenRejected on 401.
+ */
+export async function deleteRepo(token: string, repo: string): Promise<string | null> {
+  const res = await fetch(`/api/repos/${repo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE", headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (res.ok) return null;
+  const reply = (await res.json().catch(() => ({}))) as { error?: string };
+  return reply.error ?? `DELETE /api/repos: ${res.status}`;
+}

@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, RepoCatalog } from "./github.ts";
 import { createFactory, type Factory } from "./poll.ts";
-import { addRepo, cloneOrigin, findClones, listGithubRepos, parseOrigin, watchedRepos } from "./repos.ts";
+import { checkRepo, keepState } from "./repoHealth.ts";
+import { addRepo, cloneOrigin, createLabelsFor, findClones, listGithubRepos, parseOrigin, removeRepo, watchedRepos } from "./repos.ts";
+import { noteLabelled } from "./settings.ts";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "repos-")); });
@@ -401,5 +403,173 @@ describe("F2.2: finding the clone of a repo", () => {
 
   it("finds nothing when the factory has no shipit.yml and ~/Developer is missing", async () => {
     expect(await findClones({}, "acme/gadget", undefined, join(dir, "nohome"))).toEqual([]);
+  });
+});
+
+describe("F2.6: Create labels for one repo", () => {
+  const ALL = Object.values(DEFAULT_LABELS);
+  const AGENTS = "See [the rules](docs/ai-sdlc.md).";
+  const DOC = `| Labels | ready: \`${DEFAULT_LABELS.ready}\` · blocked: \`${DEFAULT_LABELS.blocked}\` |`;
+
+  /** A factory whose fake GitHub has per-repo labels (`have`), records every label created, and whose clones have run /shipkit init. */
+  function labelled(have: Record<string, string[]>) {
+    const { f } = setup();
+    const made: string[] = [];
+    f.github = {
+      missingLabels: async (repo: string, names: string[]) => names.filter((n) => !(have[repo] ?? ALL).includes(n)),
+      createLabels: async (repo: string, names: string[]) => {
+        for (const n of names) { (have[repo] ??= [...ALL]).push(n); made.push(`${repo} ${n}`); }
+      },
+    } as unknown as GitHub;
+    f.readAtCommit = async (_clone, _tip, path) => (path === "AGENTS.md" ? AGENTS : path === "docs/ai-sdlc.md" ? DOC : null);
+    return { f, made, have };
+  }
+
+  it("creates only that repo's missing labels, lists each name, and checks the repo again so its row shows the new state", async () => {
+    const missing = [DEFAULT_LABELS.inReview, DEFAULT_LABELS.question];
+    const { f, made } = labelled({
+      "acme/first": ALL.filter((n) => !missing.includes(n)),
+      "zeta/last": ALL.filter((n) => n !== DEFAULT_LABELS.spec),
+    });
+    // The row first says what is missing.
+    keepState(f, "acme/first", await checkRepo({ github: "acme/first", path: "/x" }, DEFAULT_LABELS, f));
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe(`missing labels: ${missing.join(", ")}`);
+
+    const reply = await createLabelsFor(f, { github: "acme/first" });
+    expect(reply).toEqual({ status: 200, body: { github: "acme/first", created: missing, state: "watching" } });
+    expect(made).toEqual(missing.map((n) => `acme/first ${n}`)); // nothing in zeta/last, which also lacks one
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe("watching");
+    expect(watchedRepos(f).find((r) => r.github === "zeta/last")?.state).toBeNull();
+  });
+
+  it("shows what the second check finds, not what creating implies: a label still missing after creating stays in the row's state", async () => {
+    const { f } = labelled({ "acme/first": ALL.filter((n) => n !== DEFAULT_LABELS.spec) });
+    const base = f.github.missingLabels;
+    let checks = 0;
+    // The second check still finds one label missing (say GitHub hasn't listed it yet).
+    f.github.missingLabels = async (repo, names) => (++checks <= 2 ? base(repo, names) : [DEFAULT_LABELS.plan]);
+    const reply = await createLabelsFor(f, { github: "acme/first" });
+    expect(checks).toBe(3); // the check before, the one create reads, the check after
+    expect(reply.body).toMatchObject({ created: [DEFAULT_LABELS.spec], state: `missing labels: ${DEFAULT_LABELS.plan}` });
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe(`missing labels: ${DEFAULT_LABELS.plan}`);
+  });
+
+  it("refuses a repo that isn't watched or isn't owner/name, and creates nothing", async () => {
+    const { f, made } = labelled({ "acme/other": [] });
+    expect(await createLabelsFor(f, { github: "acme/other" })).toMatchObject({ status: 400, body: { field: "github" } });
+    expect(await createLabelsFor(f, { github: "--help" })).toMatchObject({ status: 400, body: { field: "github" } });
+    expect(await createLabelsFor(f, {})).toMatchObject({ status: 400, body: { field: "github" } });
+    expect(made).toEqual([]);
+  });
+
+  it("answers 409 for a repo with no missing labels, and creates nothing", async () => {
+    const { f, made } = labelled({});
+    expect(await createLabelsFor(f, { github: "acme/first" })).toMatchObject({ status: 409, body: { state: "watching" } });
+    expect(made).toEqual([]);
+  });
+
+  it("answers 502 with gh's message when creating fails", async () => {
+    const { f } = labelled({ "acme/first": [] });
+    f.github.createLabels = async () => { throw new Error("HTTP 403: no admin rights"); };
+    expect(await createLabelsFor(f, { github: "acme/first" })).toMatchObject({ status: 502, body: { error: "HTTP 403: no admin rights", created: [] } });
+  });
+
+  it("when creating fails partway, still names the labels already created and re-checks, so the row drops them", async () => {
+    const missing = [DEFAULT_LABELS.spec, DEFAULT_LABELS.plan, DEFAULT_LABELS.tracking];
+    const { f, have } = labelled({ "acme/first": ALL.filter((n) => !missing.includes(n)) });
+    const create = f.github.createLabels;
+    f.github.createLabels = async (repo, names) => {
+      if (names[0] === DEFAULT_LABELS.plan) throw new Error("HTTP 502: bad gateway");
+      return create(repo, names);
+    };
+    const reply = await createLabelsFor(f, { github: "acme/first" });
+    expect(reply).toEqual({
+      status: 502,
+      body: { error: "HTTP 502: bad gateway", created: [DEFAULT_LABELS.spec], state: `missing labels: ${DEFAULT_LABELS.plan}, ${DEFAULT_LABELS.tracking}` },
+    });
+    expect(have["acme/first"]).toContain(DEFAULT_LABELS.spec);
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe(`missing labels: ${DEFAULT_LABELS.plan}, ${DEFAULT_LABELS.tracking}`);
+  });
+
+  it("answers 404 when the factory has no shipit.yml", async () => {
+    const { f } = labelled({});
+    delete f.configPath;
+    expect(await createLabelsFor(f, { github: "acme/first" })).toMatchObject({ status: 404 });
+  });
+});
+
+describe("F3.1: stop watching", () => {
+  it("removes the repo from shipit.yml with the rest and its comments kept, and answers 200", () => {
+    const { f, file } = setup();
+    const reply = removeRepo(f, "zeta/last");
+    expect(reply).toEqual({ status: 200, body: { github: "zeta/last" } });
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toContain("zeta/last");
+    expect(text).not.toContain("# kept");
+    for (const kept of ["# Queue", "# keep it low", "github: acme/first"]) expect(text).toContain(kept);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["acme/first"]);
+  });
+
+  it("matches the name without case, and leaves the running config alone (the next poll drops it)", () => {
+    const { f } = setup();
+    expect(removeRepo(f, "ACME/First").status).toBe(200);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["zeta/last"]);
+    expect(f.config.repos.map((r) => r.github)).toEqual(["zeta/last"]);
+  });
+
+  it("answers 400 for a malformed owner/name and changes nothing", () => {
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    for (const bad of ["", "acme", "acme/first/extra", "-x/y", "acme/fi rst", "acme/%00", "a/b?c", "a/b\n"]) {
+      expect(removeRepo(f, bad).status, bad).toBe(400);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("answers 404 for a repo that isn't watched, and 404 when the factory has no shipit.yml", () => {
+    const { f } = setup();
+    expect(removeRepo(f, "acme/unknown").status).toBe(404);
+    delete f.configPath;
+    expect(removeRepo(f, "acme/first").status).toBe(404);
+    expect(removeRepo(f, "acme").status).toBe(400);
+  });
+
+  it("answers 400 with the reason when it would leave no repo, and keeps the file", () => {
+    const { f, file } = setup();
+    expect(removeRepo(f, "acme/first").status).toBe(200);
+    const before = readFileSync(file, "utf8");
+    const reply = removeRepo(f, "zeta/last");
+    expect(reply).toMatchObject({ status: 400, body: { error: expect.stringContaining("at least one repo") } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+});
+
+describe("F3.2: a repo with work in flight is refused", () => {
+  it.each([["building"], ["inReview"]] as const)("an issue %s as of the last poll answers 409 with the reason and changes nothing", (role) => {
+    const { f, file } = setup();
+    noteLabelled(f, "acme/first", role, true);
+    const before = readFileSync(file, "utf8");
+    const reply = removeRepo(f, "acme/first");
+    expect(reply).toMatchObject({ status: 409, body: { error: expect.stringContaining("acme/first has running or in-review issues") } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    // Another repo is not affected.
+    expect(removeRepo(f, "zeta/last").status).toBe(200);
+  });
+
+  it("a claimed or active run answers 409", () => {
+    const { f } = setup();
+    f.claimed.push({ repo: "acme/first", issue: 4, stage: null, gate: null } as never);
+    expect(removeRepo(f, "acme/first")).toMatchObject({ status: 409, body: { error: expect.stringContaining("acme/first has running or in-review issues") } });
+    f.claimed.length = 0;
+    f.active.push({ repo: "acme/first", issue: 4 } as never);
+    expect(removeRepo(f, "acme/first").status).toBe(409);
+  });
+
+  it("once the poll finds no building or in-review issue, it is removed", () => {
+    const { f } = setup();
+    noteLabelled(f, "acme/first", "inReview", true);
+    expect(removeRepo(f, "acme/first").status).toBe(409);
+    noteLabelled(f, "acme/first", "inReview", false);
+    expect(removeRepo(f, "acme/first").status).toBe(200);
   });
 });
