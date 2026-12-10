@@ -158,6 +158,14 @@ describe("F2.1b: worktree folders and the model", () => {
     expect(posted()).toEqual({ folder: "/wt/acme-widget/issue-7", model: "sonnet" });
   });
 
+  it("omits the model when Default is chosen, so the server starts claude with no --model", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    await choose("Folder", "/wt/acme-widget/issue-7");
+    await start();
+    expect(posted()).toEqual({ folder: "/wt/acme-widget/issue-7" });
+  });
+
   it("Other… shows a Model ID field, the command follows what is typed, and that ID is posted as typed", async () => {
     stubFetch(AVAILABLE);
     render(<TerminalTab token={TOKEN} onRejected={() => {}} />);

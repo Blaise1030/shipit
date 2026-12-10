@@ -186,6 +186,7 @@ describe("F2.1b: worktree folders and the model", () => {
       expect(((await res.json()) as { error: string }).error).toMatch(/^model:/);
     }
     expect((await s.post({ folder: repoPath, model: "x".repeat(64) })).status).toBe(200); // the longest allowed
+    for (const model of ["claude-3.5_sonnet", "7b"]) expect((await s.post({ folder: repoPath, model })).status, model).toBe(200);
     expect(spawned).toEqual([]);
   });
 
@@ -212,6 +213,7 @@ describe("F2.3: a worktree with a build running", () => {
       const res = await s.post({ folder: worktree(n) });
       expect(res.status).toBe(422);
       expect(await res.json()).toEqual({ error: "a build is running in this worktree" });
+      expect(s.f.held?.("acme/widget", n)).toBe(false); // a refusal holds no slot
     }
     expect((await s.post({ folder: worktree(9) })).status).toBe(200); // an idle worktree is fine
     expect((await s.post({ folder: repoPath })).status).toBe(200); // the repo's own path is not a worktree

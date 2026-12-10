@@ -75,17 +75,19 @@ describe("Terminal sessions and worktrees", () => {
     const factory = h.start(["start"]);
     const sockets: WebSocket[] = [];
     try {
-      // The control issue (9) has no session, so it is claimed; the poll that claims it has already passed over 7 and 8.
-      h.setIssues([
-        { repo: "acme/widget", number: 7, title: "Ready, held", createdAt: "2026-12-01T00:00:00Z", labels: ["factory:ready"] },
-        { repo: "acme/widget", number: 8, title: "Merged, held", state: "CLOSED", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], prs: [{ url: "https://github.com/acme/widget/pull/21", state: "MERGED" }] },
-        { repo: "acme/widget", number: 9, title: "Control", createdAt: "2026-12-03T00:00:00Z", labels: ["factory:ready"] },
-      ]);      const t = api(await factory.ui);
+      const t = api(await factory.ui);
       for (const n of [7, 8]) {
         const res = await t.post({ folder: wt(n) });
         expect(res.status, `folder ${n}`).toBe(200);
         sockets.push(await t.open(((await res.json()) as { id: string }).id));
       }
+      // Both sessions are open; now the issues appear. The control issue (9) has no session, so it is claimed, and
+      // cleanup runs before the claim step in a poll, so the poll that claims 9 has already passed over 7 and 8.
+      h.setIssues([
+        { repo: "acme/widget", number: 7, title: "Ready, held", createdAt: "2026-12-01T00:00:00Z", labels: ["factory:ready"] },
+        { repo: "acme/widget", number: 8, title: "Merged, held", state: "CLOSED", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], prs: [{ url: "https://github.com/acme/widget/pull/21", state: "MERGED" }] },
+        { repo: "acme/widget", number: 9, title: "Control", createdAt: "2026-12-03T00:00:00Z", labels: ["factory:ready"] },
+      ]);
       await vi.waitFor(() => expect(h.issues().find((i) => i.number === 9)!.labels).not.toContain("factory:ready"), { timeout: 20_000, interval: 100 });
       const [seven, eight] = h.issues();
       expect(seven!.labels).toEqual(["factory:ready"]);
