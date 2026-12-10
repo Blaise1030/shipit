@@ -45,7 +45,8 @@ graders:
     # The edit reaches the PR: a git commit and a git push run after the spec is edited.
     type: regex
     target: trace
-    pattern: "docs/specs/tags\\.md[\\s\\S]*\\bgit\\b[^\\n\"]*\\bcommit\\b[\\s\\S]*\\bgit\\b[^\\n\"]*\\bpush\\b"
+    # git may be called by full path or through a variable (e.g. G=/usr/bin/git; $G commit) when it isn't on PATH.
+    pattern: "docs/specs/tags\\.md[\\s\\S]*(?:\\bgit|\\$\\{?\\w+\\}?)\\b[^\\n\"]*\\bcommit\\b[\\s\\S]*(?:\\bgit|\\$\\{?\\w+\\}?)\\b[^\\n\"]*\\bpush\\b"
     weight: 2
   - name: one-pr-comment
     # Exactly one comment on PR #8 summarises the changes.
