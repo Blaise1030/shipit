@@ -217,8 +217,9 @@ async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, lab
   // a plan's approval: tracking; a spec's approval moves it to plan first), so it waits for a slot like
   // any other. With no gate, or one from a user without write access, the document waits for the owner.
   if (labels.includes(awaitingApproval)) {
-    const gate = labels.includes(changesRequested) ? changesRequested : labels.includes(approved) ? approved : null;
-    if (gate === null || !(await trusted(f.github, repo, issue, gate))) return `waits for your approval (${stage})`;
+    // An untrusted change request counts as absent (F9.1), as for the claim (gates.ts trustedGate).
+    const set = async (gate: string) => labels.includes(gate) && (await trusted(f.github, repo, issue, gate));
+    if (!(await set(changesRequested)) && !(await set(approved))) return `waits for your approval (${stage})`;
   }
   const q = await questionsOf(f.github, repo, issue, f.config.labels);
   const holding = [...q.open, ...q.unanswered].sort((a, b) => a - b);

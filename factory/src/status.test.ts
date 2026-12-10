@@ -299,10 +299,12 @@ describe("F12.1: status lists each request and feature with its stage and what i
         // A gate from a user without write access doesn't count: the document still waits for the owner.
         issue("acme/alpha", 9, "Sync", "2026-12-05T00:00:00Z", [spec, wait, approved]),
         issue("acme/alpha", 10, "Share", "2026-12-06T00:00:00Z", [plan, wait, changesRequested]),
+        // An untrusted change request counts as absent: a collaborator's approval still runs the plan.
+        issue("acme/alpha", 11, "Print", "2026-12-07T00:00:00Z", [plan, wait, approved, changesRequested]),
       ],
       {},
       1,
-      { [`acme/alpha#9 ${approved}`]: "mallory", [`acme/alpha#10 ${changesRequested}`]: "mallory" },
+      { [`acme/alpha#9 ${approved}`]: "mallory", [`acme/alpha#10 ${changesRequested}`]: "mallory", [`acme/alpha#11 ${changesRequested}`]: "mallory" },
     );
     expect(stages.map((s) => [s.number, s.stage, s.wait])).toEqual([
       [5, "spec", "waits for a free slot"],
@@ -311,6 +313,7 @@ describe("F12.1: status lists each request and feature with its stage and what i
       [8, "plan", "waits for a free slot"],
       [9, "spec", "waits for your approval (spec)"],
       [10, "plan", "waits for your approval (plan)"],
+      [11, "plan", "waits for a free slot"],
     ]);
   });
 
