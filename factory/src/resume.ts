@@ -6,6 +6,7 @@
 import { freeSlots, oldestFirst } from "./queue.ts";
 import type { Factory } from "./poll.ts";
 import { isWatching } from "./repoHealth.ts";
+import { mayActOn } from "./trust.ts";
 
 /** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
 const leftovers = new WeakMap<Factory, Set<string>>();
@@ -25,7 +26,13 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     if (freeSlots(f) <= 0) return;
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
-    if (!left.delete(key(w))) continue;
+    if (!left.has(key(w))) continue;
+    // Anyone with triage access can add building too (F9.1, extended): resume only the factory's own
+    // or a collaborator's. One GitHub can't answer for stays a leftover and is tried next poll.
+    const may = await mayActOn(f, w.repo, w.issue, f.config.labels.building);
+    if (may === "unknown") continue;
+    left.delete(key(w));
+    if (may === "no") continue;
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, models: w.models, invalid: w.invalid });
     f.log(`${key(w)} resuming: building with no run`);
   }

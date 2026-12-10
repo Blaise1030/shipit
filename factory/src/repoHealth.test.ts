@@ -131,6 +131,9 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     // No linked PRs, so cleanup leaves every issue alone.
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
+    labelActor: async () => "owner",
+    viewer: async () => "owner",
+    permission: async () => "admin",
   };
   const files: Record<string, Record<string, string>> = { "/src/widget": HEALTHY, "/src/gadget": gadget.files ?? HEALTHY };
   let finishRun: (r: RunResult) => void = () => {};

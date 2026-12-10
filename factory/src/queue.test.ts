@@ -25,9 +25,15 @@ function config(concurrency: number): FactoryConfig {
   };
 }
 
-/** Issues across repos in memory; setLabels really changes them and is recorded. */
-function memoryGitHub(issues: FakeIssue[]) {
+/**
+ * Issues across repos in memory; setLabels really changes them and is recorded. Every label was
+ * added by `owner` (admin) unless `actors` says who added an issue's labels (`<repo>#<n>`).
+ */
+function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) {
   const edits: string[] = [];
+  const comments: { key: string; body: string }[] = [];
+  const actorReads: string[] = [];
+  const permissions: Record<string, "admin" | "read"> = { owner: "admin", mallory: "read" };
   const github: GitHub = {
     async issuesWithLabel(repo, label) {
       return issues.filter((i) => i.repo === repo && i.labels.includes(label));
@@ -39,12 +45,20 @@ function memoryGitHub(issues: FakeIssue[]) {
     },
     // No issue here has a linked PR, so cleanup (cleanup.test.ts) leaves every one alone.
     linkedPr: async () => null,
-    comment: async () => {},
-    hasCommentWithMarker: async () => false,
+    async comment(repo, number, body) { comments.push({ key: `${repo}#${number}`, body }); },
+    async hasCommentWithMarker(repo, number, marker) {
+      return comments.some((c) => c.key === `${repo}#${number}` && c.body.includes(marker));
+    },
     missingLabels: async () => [],
     createLabels: async () => {},
+    async labelActor(repo, number, label) {
+      actorReads.push(`${repo}#${number} ${label}`);
+      return actors[`${repo}#${number}`] ?? "owner";
+    },
+    permission: async (_repo, user) => permissions[user] ?? "none",
+    viewer: async () => "factory",
   };
-  return { github, issues, edits };
+  return { github, issues, edits, comments, actorReads };
 }
 
 /** Deps with no git or claude: each run ends when the test calls `end(<repo>#<n>)`. */
@@ -188,5 +202,94 @@ describe("queue", () => {
     await poll(factory);
     expect(gh.edits).toEqual(["acme/alpha#1"]);
     expect(gh.issues.slice(1).map((i) => i.labels)).toEqual([[LABELS.ready], [LABELS.ready, "bug"]]);
+  });
+});
+
+describe("queue: only collaborators ready an issue", () => {
+  it("F9.1: doesn't claim an issue readied by a user without write access; the slot goes to the next one", async () => {
+    const gh = memoryGitHub(
+      [issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/alpha", 2, "2026-12-02T00:00:00Z")],
+      { "acme/alpha#1": "mallory" },
+    );
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#2"]);
+    expect(gh.edits).toEqual(["acme/alpha#2"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.ready]);
+  });
+
+  it("F9.2: comments once, marked, naming the label and who may add it, however many polls ignore it", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")], { "acme/alpha#1": "mallory" });
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    for (let i = 0; i < 3; i++) await poll(factory);
+    expect(gh.actorReads).toEqual(Array(3).fill("acme/alpha#1 q:ready"));
+    expect(gh.comments).toHaveLength(1);
+    expect(gh.comments[0]!.key).toBe("acme/alpha#1");
+    expect(gh.comments[0]!.body).toContain("<!-- shipit-factory:untrusted-label -->");
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.ready}\``);
+    expect(gh.comments[0]!.body).toMatch(/collaborator with write access must add it/);
+    expect(q.started).toEqual([]);
+  });
+
+  it("F9.3: claims an issue once a collaborator readies it again", async () => {
+    const actors = { "acme/alpha#1": "mallory" };
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")], actors);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    expect(q.started).toEqual([]);
+    actors["acme/alpha#1"] = "owner";
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.building]);
+  });
+
+  it("F9.3: claims a collaborator's ready issue without the untrusted-label comment", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
+    const q = deps(gh.github);
+    await poll(createFactory(config(1), q.d));
+    expect(q.started).toEqual(["acme/alpha#1"]);
+    expect(gh.comments).toEqual([]);
+  });
+
+  it("F9.1/F9.3: an issue whose check can't be read isn't claimed, and doesn't stop the others; it's claimed once it can be read", async () => {
+    for (const read of ["labelActor", "permission", "hasCommentWithMarker"] as const) {
+      // #1 is oldest and readied by mallory (so a failed comment read matters too); #2 is the owner's.
+      const gh = memoryGitHub(
+        [issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/alpha", 2, "2026-12-02T00:00:00Z")],
+        { "acme/alpha#1": "mallory" },
+      );
+      const working = gh.github[read] as (...args: unknown[]) => Promise<unknown>;
+      (gh.github as unknown as Record<string, unknown>)[read] = async (...args: unknown[]) => {
+        // labelActor and hasCommentWithMarker get the issue second; permission gets #1's user.
+        if (args[1] === 1 || args[1] === "mallory") throw new Error("gh: HTTP 502");
+        return working(...args);
+      };
+      const q = deps(gh.github);
+      const warnings: string[] = [];
+      q.d.warn = (line) => { warnings.push(line); };
+      const factory = createFactory(config(2), q.d);
+      await poll(factory);
+      expect(q.started, read).toEqual(["acme/alpha#2"]);
+      expect(gh.edits, read).toEqual(["acme/alpha#2"]);
+      expect(gh.comments, read).toEqual([]);
+      expect(warnings, read).toEqual([expect.stringMatching(/^acme\/alpha#1 .*HTTP 502/)]);
+      // Readable again, and readied by the owner this time: claimed.
+      (gh.github as unknown as Record<string, unknown>)[read] = working;
+      gh.github.labelActor = async () => "owner";
+      await poll(factory);
+      expect(q.started, read).toEqual(["acme/alpha#2", "acme/alpha#1"]);
+    }
+  });
+
+  it("reads who added ready only for an issue about to be claimed, not one waiting for a slot", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/beta", 2, "2026-12-02T00:00:00Z")]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    await poll(factory);
+    expect(gh.actorReads).toEqual(["acme/alpha#1 q:ready"]);
   });
 });

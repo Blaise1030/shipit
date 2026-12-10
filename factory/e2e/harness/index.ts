@@ -50,6 +50,11 @@ export interface Harness {
   /** The labels `repo` has on the fake GitHub now, with any `gh label create` applied. */
   repoLabels(repo: string): string[];
   /**
+   * Each user's permission on `repo`, as `gh api repos/<repo>/collaborators/<user>/permission` answers.
+   * A repo never set has `owner` as admin; a user not listed gets HTTP 404, like an account GitHub doesn't know.
+   */
+  setPermissions(repo: string, users: Record<string, string>): void;
+  /**
    * Another local clone with its own bare origin, holding `files` in one commit on `main`, pushed.
    * Returns the clone's path.
    */
@@ -71,6 +76,11 @@ export interface FakeIssue {
   prs?: { url: string; state: "OPEN" | "MERGED" | "CLOSED" }[];
   /** Bodies `gh issue comment` posted, in order. */
   comments?: string[];
+  /**
+   * The issue's label events, oldest first, as `gh api repos/<repo>/issues/<n>/events` serves them.
+   * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
+   */
+  labelEvents?: { event: "labeled" | "unlabeled"; label: string; actor: string | null }[];
 }
 
 /**
@@ -98,7 +108,7 @@ export function sdlcFiles(ready = "factory:ready", blocked = "factory:blocked"):
 
 const DEFAULT_REPO_LABELS = ["factory:ready", "factory:blocked", "factory:building", "factory:in-review"];
 
-function fakeGh(log: string, state: string, labelState: string): string {
+function fakeGh(log: string, state: string, labelState: string, permState: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
 const fs = require("node:fs");
@@ -149,6 +159,33 @@ if (args[0] === "issue" && args[1] === "list") {
   const fields = list("--json");
   const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body) => ({ body })) : issue[f] ?? ""]));
   process.stdout.write(JSON.stringify(out) + "\\n");
+} else if (args[0] === "api" && args[1] !== "graphql") {
+  // REST, like GitHub: an issue's events a page at a time (per_page, page), and a user's permission.
+  const [path, search = ""] = args[1].split("?");
+  const q = new URLSearchParams(search);
+  const notFound = () => { process.stderr.write("gh: Not Found (HTTP 404)\\n"); process.exit(1); };
+  let m;
+  if (path === "user") {
+    // The account gh is logged in as: the factory's own user, not a collaborator by default.
+    process.stdout.write(JSON.stringify({ login: "factory-bot" }) + "\\n");
+  } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)\\/events$/.exec(path))) {
+    const issue = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
+    if (!issue) notFound();
+    const events = (issue.labelEvents ?? issue.labels.map((label) => ({ event: "labeled", label, actor: "owner" })))
+      .map((e) => ({ event: e.event, actor: e.actor === null ? null : { login: e.actor }, label: { name: e.label } }));
+    const per = Math.min(Number(q.get("per_page") ?? 30), 100);
+    const page = Number(q.get("page") ?? 1);
+    process.stdout.write(JSON.stringify(events.slice((page - 1) * per, page * per)) + "\\n");
+  } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/collaborators\\/([^/]+)\\/permission$/.exec(path))) {
+    const repos = fs.existsSync(${permState}) ? JSON.parse(fs.readFileSync(${permState}, "utf8")) : {};
+    const users = repos[m[1]] ?? { owner: "admin" };
+    // Like GitHub: role_name is the level; permission is the legacy one, which folds maintain into write and triage into read.
+    // A user not listed answers 404, as GitHub does for an account that doesn't exist.
+    const role = users[decodeURIComponent(m[2])];
+    if (role === undefined) notFound();
+    const legacy = { maintain: "write", triage: "read" }[role] ?? role;
+    process.stdout.write(JSON.stringify({ permission: legacy, role_name: role }) + "\\n");
+  } else notFound();
 } else if (args[0] === "api" && args[1] === "graphql") {
   // Only the linked-PR query, answered the way GitHub would: the issue named by owner/name/number,
   // its closing PRs (closed ones only with includeClosedPrs: true), with just the node fields asked for.
@@ -233,6 +270,7 @@ export function createHarness(): Harness {
   for (const dir of [home, binDir, callsDir, fixturesDir]) mkdirSync(dir);
   const ghState = join(fixturesDir, "gh.json");
   const ghLabels = join(fixturesDir, "gh-labels.json");
+  const ghPermissions = join(fixturesDir, "gh-permissions.json");
   const claudeRunning = join(root, "running");
   const claudePeakFile = join(callsDir, "claude-peak.txt");
   mkdirSync(claudeRunning);
@@ -259,7 +297,7 @@ export function createHarness(): Harness {
 
   const fakes = {
     claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(fixturesDir), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
-    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels)),
+    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels), JSON.stringify(ghPermissions)),
   };
   for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
@@ -318,6 +356,10 @@ export function createHarness(): Harness {
     },
     repoLabels: (repoName) =>
       (existsSync(ghLabels) ? (JSON.parse(readFileSync(ghLabels, "utf8")) as Record<string, string[]>)[repoName] : undefined) ?? DEFAULT_REPO_LABELS,
+    setPermissions(repoName, users) {
+      const repos = existsSync(ghPermissions) ? (JSON.parse(readFileSync(ghPermissions, "utf8")) as Record<string, Record<string, string>>) : {};
+      writeFileSync(ghPermissions, JSON.stringify({ ...repos, [repoName]: users }));
+    },
     addRepo,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
