@@ -5,16 +5,24 @@ import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";
 import type { Stage } from "./stages.ts";
 
-type Unfinished = Exclude<RunResult, { kind: "done" } | { kind: "questions" }>;
-type Report = Extract<RunResult, { kind: "done" } | { kind: "blocked" } | { kind: "questions" }>;
+/** A report line other than BLOCKED: one the run ended with on purpose. */
+type Finished = { kind: "done" } | { kind: "questions" } | { kind: "awaitingApproval" } | { kind: "tracked" };
+type Unfinished = Exclude<RunResult, Finished>;
+export type Report = Extract<RunResult, Finished | { kind: "blocked" }>;
 
 export interface EndedRun { repo: string; issue: number; stage: Stage | null; run: Run }
+
+/** Whether the run ended with a report line, rather than failing or timing out. */
+export function isReport(result: RunResult): result is Report {
+  return result.kind !== "failed" && result.kind !== "timedOut";
+}
 
 /** The report line a result was read from. */
 export function reportLine(result: Report): string {
   if (result.kind === "done") return `DONE: PR ${result.prUrl}`;
   if (result.kind === "blocked") return result.line;
-  return `QUESTIONS: ${result.issues.map((n) => `#${n}`).join(", ")}`;
+  if (result.kind === "awaitingApproval") return `AWAITING_APPROVAL: ${result.doc} ${result.path}; PR ${result.prUrl}`;
+  return `${result.kind === "questions" ? "QUESTIONS" : "TRACKED"}: ${result.issues.map((n) => `#${n}`).join(", ")}`;
 }
 
 /** How the owner retries a blocked issue: a request or other stage keeps its label; a ready issue lost ready at its claim. */

@@ -15,6 +15,8 @@ export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
  */
 export interface SubIssue { repo: string; number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string }
 
+export interface Comment { author: string | null; body: string }
+
 export interface GitHub {
   /** Issues in `repo` carrying `label`, open ones unless `state` is "all": one `gh issue list` call. */
   issuesWithLabel(repo: string, label: string, state?: "open" | "all"): Promise<Issue[]>;
@@ -34,6 +36,8 @@ export interface GitHub {
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
   comment(repo: string, issue: number, body: string): Promise<void>;
   hasCommentWithMarker(repo: string, issue: number, marker: string): Promise<boolean>;
+  /** `issue`'s comments, oldest first, with who wrote each (null for a deleted account): one `gh issue view` call. */
+  comments(repo: string, issue: number): Promise<Comment[]>;
   /** Which of `names` `repo` doesn't have as labels: one `gh label list` call. */
   missingLabels(repo: string, names: string[]): Promise<string[]>;
   /** Creates each label in `repo`. Only `shipit-factory labels` calls this. */
@@ -142,6 +146,11 @@ export function createGitHub(): GitHub {
     async hasCommentWithMarker(repo, issue, marker) {
       const out = await gh(["issue", "view", String(issue), "-R", repo, "--json", "comments"]);
       return (JSON.parse(out) as { comments: { body: string }[] }).comments.some((c) => c.body.includes(marker));
+    },
+    async comments(repo, issue) {
+      const out = await gh(["issue", "view", String(issue), "-R", repo, "--json", "comments"]);
+      type Listed = { body: string; author?: { login: string } | null };
+      return (JSON.parse(out) as { comments: Listed[] }).comments.map((c) => ({ author: c.author?.login ?? null, body: c.body }));
     },
     async missingLabels(repo, names) {
       const out = await gh(["label", "list", "-R", repo, "--json", "name", "--limit", "1000"]);

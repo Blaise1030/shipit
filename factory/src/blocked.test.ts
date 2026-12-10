@@ -33,7 +33,7 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
-    viewer: async () => "owner",
+    viewer: async () => "owner", comments: async () => [],
     permission: async () => "admin",
   };
   const gh: GitHub = { ...memory, ...wrap(memory) };

@@ -6,7 +6,7 @@
 import { freeSlots, oldestFirst } from "./queue.ts";
 import type { Factory } from "./poll.ts";
 import { isWatching } from "./repoHealth.ts";
-import { conflicting, hasRun, stageOf } from "./stages.ts";
+import { conflicting, gateOf, hasRun, stageOf } from "./stages.ts";
 import { mayActOn } from "./trust.ts";
 
 /** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
@@ -28,17 +28,19 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
     if (!left.has(key(w))) continue;
-    // A stage this factory has no run for yet (plan, tracking), or conflicting stage labels
-    // (rule 4; the claim step comments), is left as it is.
+    // A stage with no run (tracking), conflicting stage labels (rule 4; the claim step comments), or a
+    // document awaiting a gate nobody set (rules 2 and 5) is left as it is.
     const stage = stageOf(w.labels, f.config);
-    if (!hasRun(stage) || conflicting(w.labels, f.config).length) { left.delete(key(w)); continue; }
+    const gate = gateOf(stage, w.labels, f.config);
+    if (!hasRun(stage) || conflicting(w.labels, f.config).length || gate === "waiting") { left.delete(key(w)); continue; }
     // Anyone with triage access can add building too (F9.1, extended): resume only the factory's own
     // or a collaborator's. One GitHub can't answer for stays a leftover and is tried next poll.
     const may = await mayActOn(f, w.repo, w.issue, f.config.labels.building);
     if (may === "unknown") continue;
     left.delete(key(w));
     if (may === "no") continue;
-    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, models: w.models, invalid: w.invalid });
+    // F2.3, F6.2: the run its labels give, with any approval or Revise: line.
+    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, gate, models: w.models, invalid: w.invalid });
     f.log(`${key(w)} resuming: building with no run`);
   }
 }

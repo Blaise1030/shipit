@@ -124,6 +124,27 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect(toRunResult(line({ type: "result", result: "QUESTIONS: #8" }), 1).kind).toBe("failed");
   });
 
+  it("F5.1: reads a last line AWAITING_APPROVAL: <spec|plan> <path>; PR <url> as awaiting approval", () => {
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    expect(toRunResult(line({ type: "result", result: "Drafted.\nAWAITING_APPROVAL: spec docs/specs/x.md; PR https://github.com/acme/widget/pull/20\n" }), 0))
+      .toEqual({ kind: "awaitingApproval", doc: "spec", path: "docs/specs/x.md", prUrl: "https://github.com/acme/widget/pull/20" });
+    expect(toRunResult(line({ type: "result", result: "AWAITING_APPROVAL: plan docs/plans/y.md; PR https://x/pull/3" }), 0))
+      .toEqual({ kind: "awaitingApproval", doc: "plan", path: "docs/plans/y.md", prUrl: "https://x/pull/3" });
+    // Another document, no PR, or a failed exit: not a report.
+    for (const text of ["AWAITING_APPROVAL: code src/x.ts; PR https://x/pull/3", "AWAITING_APPROVAL: spec docs/specs/x.md", "AWAITING_APPROVAL: spec; PR https://x/pull/3"]) {
+      expect(toRunResult(line({ type: "result", result: text }), 0).kind, text).toBe("failed");
+    }
+    expect(toRunResult(line({ type: "result", result: "AWAITING_APPROVAL: spec a.md; PR https://x/pull/3" }), 1).kind).toBe("failed");
+  });
+
+  it("F5.5: reads a last line TRACKED: #a, #b, … as tracked, naming the issue numbers", () => {
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    expect(toRunResult(line({ type: "result", result: "Tracked.\nTRACKED: #21, #22, #23" }), 0)).toEqual({ kind: "tracked", issues: [21, 22, 23] });
+    expect(toRunResult(line({ type: "result", result: "TRACKED: #21" }), 0)).toEqual({ kind: "tracked", issues: [21] });
+    expect(toRunResult(line({ type: "result", result: "TRACKED: none" }), 0).kind).toBe("failed");
+    expect(toRunResult(line({ type: "result", result: "TRACKED: #21" }), 1).kind).toBe("failed");
+  });
+
   it("F2.2: a non-zero exit, or no DONE/BLOCKED last line (a budget stop too), fails with the exit code and the last 20 lines", () => {
     const line = (e: object) => JSON.stringify(e) + "\n";
     const text = Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n");

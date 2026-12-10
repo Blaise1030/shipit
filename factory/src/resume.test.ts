@@ -43,7 +43,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
-    viewer: async () => "owner",
+    viewer: async () => "owner", comments: async () => [],
     permission: async () => "admin",
   };
   return { github, issues, lists };
@@ -114,7 +114,7 @@ describe("resume after a restart (F3.4)", () => {
       createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
-      viewer: async () => "owner",
+      viewer: async () => "owner", comments: async () => [],
       permission: async () => "admin",
     };
     const { d, requests } = deps(github);
@@ -181,9 +181,8 @@ describe("resume after a restart (F3.4)", () => {
 });
 
 describe("resume a request", () => {
-  it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run yet alone", async () => {
-    // plan has no run until the approvals slice; F2.3 then resumes it too, and this test changes.
-    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.plan, LABELS.building])]);
+  it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run (tracking) alone", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.tracking, LABELS.building])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(2), d);
     await poll(factory);
@@ -191,8 +190,19 @@ describe("resume a request", () => {
     end(4);
     await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
-    expect(gh.issues[1]!.labels).toEqual([LABELS.plan, LABELS.building]);
+    expect(gh.issues[1]!.labels).toEqual([LABELS.tracking, LABELS.building]);
     expect(requests).toHaveLength(1);
+  });
+
+  it("F2.3: resumes a plan left building with /shipkit plan and the approval line its labels give; leaves one awaiting a gate nobody set alone", async () => {
+    const { plan, awaitingApproval, approved } = LABELS;
+    const gh = memoryGitHub([issue(4, [plan, LABELS.building]), issue(5, [plan, awaitingApproval, approved, LABELS.building]), issue(6, [plan, awaitingApproval, LABELS.building])]);
+    const { d, requests } = deps(gh.github);
+    await poll(createFactory(config(3), d));
+    expect(requests.map((r) => [r.issue, r.prompt.split("\n")[0], r.prompt.split("\n").filter((l) => l.startsWith("The owner approved"))])).toEqual([
+      [4, "/shipkit plan #4 --build-model sonnet", ["The owner approved the spec."]],
+      [5, "/shipkit plan #5 --build-model sonnet", ["The owner approved the plan."]],
+    ]);
   });
 
   it("F7.4: doesn't resume an issue left building with conflicting stage labels", async () => {

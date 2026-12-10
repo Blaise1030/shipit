@@ -58,7 +58,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
       return actors[`${repo}#${number}`] ?? "owner";
     },
     permission: async (_repo, user) => permissions[user] ?? "none",
-    viewer: async () => "factory",
+    viewer: async () => "factory", comments: async () => [],
   };
   return { github, issues, edits, comments, actorReads };
 }
@@ -370,10 +370,10 @@ describe("queue: requests", () => {
     expect(gh.comments[1]!.body).not.toContain("bug");
   });
 
-  it("F7.4: comments on a conflict between stages that have no run yet (spec and tracking), and runs neither alone", async () => {
+  it("F7.4: comments on a conflict between spec and tracking, and runs neither; tracking alone never runs (F8.4)", async () => {
     const gh = memoryGitHub([
       { ...issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), labels: [LABELS.spec, LABELS.tracking] },
-      { ...issue("acme/alpha", 2, "2026-12-02T00:00:00Z"), labels: [LABELS.plan] },
+      { ...issue("acme/alpha", 2, "2026-12-02T00:00:00Z"), labels: [LABELS.tracking] },
     ]);
     const q = deps(gh.github);
     const factory = createFactory(config(3), q.d);

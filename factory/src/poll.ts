@@ -6,13 +6,14 @@ import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
-import { blockUnstartable, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
+import { blockUnstartable, isReport, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
 import { askCriteria, closeAnswered, notQuestionsOf, questionsOf } from "./questions.ts";
 import { noteOwnLabel } from "./trust.ts";
 import { unblock } from "./unblock.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
-import { onReport, promptFor, stageOf, type Stage } from "./stages.ts";
+import { approvalOf, onReport, promptFor, stageOf, type Gate, type Stage } from "./stages.ts";
+import { awaitingComment, revisePr, settleGates } from "./gates.ts";
 import { writeStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
@@ -29,8 +30,11 @@ export interface PollDeps {
   warn(line: string): void;
 }
 
-/** `stage`: the issue's stage when claimed, null for a ready issue. `invalid`: why the issue's models can't be used (F1.4c); it's blocked instead of run. */
-interface Claim { repo: string; clone: string; issue: number; stage: Stage | null; models: Models; invalid?: string }
+/**
+ * `stage`: the issue's stage when claimed, null for a ready issue. `gate`: the gate its run answers (stages.ts).
+ * `invalid`: why the issue's models can't be used (F1.4c); it's blocked instead of run.
+ */
+export interface Claim { repo: string; clone: string; issue: number; stage: Stage | null; gate: Gate; models: Models; invalid?: string }
 interface ActiveRun extends Claim { run: Run }
 
 export interface Factory extends PollDeps {
@@ -51,6 +55,7 @@ export async function poll(f: Factory): Promise<void> {
   await resumeLeftovers(f);
   await closeAnswered(watching); // F4.1: answered questions close, so their stage can run again
   await unblock(watching); // F8: waiting slices whose blockers closed get ready; finished tracking parents close
+  await settleGates(watching); // F5.2, F6.3: a spec's approval moves it to plan; changes requested beat approved
   await claimOldest(watching);
   await run(f);
   await writeStatus(f); // ~/.shipit/status.json, for `shipit-factory status`
@@ -89,7 +94,7 @@ async function finish(f: Factory): Promise<void> {
 
 /** What the factory writes for one ended run (the stage table, else blocked.ts). Throws on a gh failure. */
 async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void> {
-  const relabel = onReport(a.stage, result, f.config);
+  const relabel = onReport(a.stage, result, f.config, a.gate);
   // F3.4: QUESTIONS must name question sub-issues of the issue; else nothing holds the spec, and it would run every poll.
   if (relabel !== null && result.kind === "questions") {
     const strays = await notQuestionsOf(f, a, result.issues);
@@ -105,8 +110,10 @@ async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void
     // A stage label the factory added is one it acts on next (a request moved to spec).
     const stage = stageOf(relabel.add, f.config);
     if (stage !== null) noteOwnLabel(f, a.repo, a.issue, f.config.labels[stage]);
-    f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
-  } else if (result.kind === "done" || result.kind === "questions") {
+    // F5.1: after the relabel, so a failed comment throws and the next poll relabels (a no-op) and posts it, once.
+    if (result.kind === "awaitingApproval") await f.github.comment(a.repo, a.issue, awaitingComment(f, result));
+    f.log(`${a.repo}#${a.issue} ${isReport(result) ? reportLine(result) : result.kind}`);
+  } else if (isReport(result) && result.kind !== "blocked") {
     await settleUnexpected(f, a, reportLine(result), "this stage doesn't expect that report");
   } else if (result.kind === "blocked" && a.stage !== null) {
     // Shipkit, unlike buildkit, doesn't comment on its own BLOCKED, so the factory quotes it.
@@ -135,7 +142,16 @@ async function run(f: Factory): Promise<void> {
       await f.ensureWorktree(c.clone, worktree, tip);
       // F4.2, F2.3: a stage's run, claimed or resumed, names the closed questions that answer it.
       const answers = c.stage === null ? [] : (await questionsOf(f.github, c.repo, c.issue, f.config.labels)).answered;
-      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt: promptFor(c.stage, c.issue, { models: c.models, answers }, f.config) }, f.config);
+      // F6.1: a revise run names the PR from the factory's latest awaiting comment; without one, it can't run.
+      const revise = c.gate === "revise" ? await revisePr(f.github, c.repo, c.issue) : null;
+      if (c.gate === "revise" && revise === null) {
+        const why = `no awaiting-approval comment of the factory's on #${c.issue} names the PR to revise`;
+        const fix = `Remove the \`${f.config.labels.awaitingApproval}\` and \`${f.config.labels.changesRequested}\` labels to draft it again`;
+        if (await blockUnstartable(f, c, why, fix)) f.claimed.splice(f.claimed.indexOf(c), 1);
+        continue;
+      }
+      const prompt = promptFor(c.stage, c.issue, { models: c.models, answers, approved: approvalOf(c.stage, c.gate), revise }, f.config);
+      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt }, f.config);
       f.claimed.splice(f.claimed.indexOf(c), 1);
       f.active.push({ ...c, run });
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);

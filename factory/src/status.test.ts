@@ -42,7 +42,7 @@ function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<st
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
     missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async (repo, n) => subs[`${repo}#${n}`] ?? [], closeIssue: async () => {}, addSubIssue: async () => {},
-    labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner",
+    labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner", comments: async () => [],
   };
 }
 

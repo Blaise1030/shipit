@@ -41,7 +41,7 @@ function memoryGitHub(issues: MemoryIssue[]) {
     createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
-    viewer: async () => "owner",
+    viewer: async () => "owner", comments: async () => [],
     permission: async () => "admin",
   };
   return github;
@@ -85,7 +85,7 @@ describe("cleanup", () => {
       addWorktree(7);
       const issues = [{ number: 7, labels: [LABELS.building, LABELS.inReview], pr: merged(8), comments: [] }];
       const { f } = factory(issues);
-      f[busy].push({ repo: "acme/widget", clone, issue: 7, stage: null, models: {} });
+      f[busy].push({ repo: "acme/widget", clone, issue: 7, stage: null, gate: null, models: {} });
       await cleanup(f);
       expect(listed()).toEqual([clone, wt(7)]);
       expect(issues[0]!.labels).toEqual([LABELS.building, LABELS.inReview]);

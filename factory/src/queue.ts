@@ -4,7 +4,7 @@
 import type { Models } from "./config.ts";
 import { resolveModels } from "./models.ts";
 import type { Factory } from "./poll.ts";
-import { conflicting, hasRun, stageOf, type Stage } from "./stages.ts";
+import { conflicting, gateOf, hasRun, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
 import { mayActOn, UNTRUSTED_MARKER } from "./trust.ts";
 
@@ -102,16 +102,17 @@ async function openQuestions(f: Factory, repo: string, issue: number): Promise<"
 }
 
 /**
- * Takes the oldest runnable ready issues, requests and specs, in one queue, into the free slots:
+ * Takes the oldest runnable ready issues, requests, specs and plans, in one queue, into the free slots:
  * building on. A ready issue loses ready and blocked; a stage keeps its label (rule 3), so one with
  * building or blocked is already claimed or waiting for a retry, and one with an open question waits
- * for its answer (rule 2). A spec awaiting approval waits for the gate (a later slice runs those).
- * An issue with more than one stage label is never claimed (rule 4), so plan and tracking are listed
- * too, to find conflicts; those stages have no run yet. The label counts only from a collaborator
- * with write access (F9); one that isn't is skipped, with a comment. So does the removal of a stage's blocked.
+ * for its answer (rule 2). A spec or plan awaiting approval waits for its gate: changes requested
+ * runs it with Revise:, and an approved plan runs to be tracked (gateOf). An issue with more than one
+ * stage label is never claimed (rule 4), so tracking is listed too, to find conflicts; it has no run.
+ * The stage and gate labels count only from a collaborator with write access (F9); one that isn't is
+ * skipped, with a comment. So does the removal of a stage's blocked.
  */
 export async function claimOldest(f: Factory): Promise<void> {
-  const { ready, request, spec, plan, tracking, blocked, building, awaitingApproval } = f.config.labels;
+  const { ready, request, spec, plan, tracking, blocked, building, approved, changesRequested } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
   for (const w of await oldestFirst(f, ready, request, spec, plan, tracking)) {
@@ -121,13 +122,17 @@ export async function claimOldest(f: Factory): Promise<void> {
     const stage: Stage | null = stageOf(w.labels, f.config);
     if (!hasRun(stage)) continue;
     if (stage !== null && (w.labels.includes(building) || w.labels.includes(blocked))) continue;
-    if (stage === "spec" && w.labels.includes(awaitingApproval)) continue;
+    // Rules 2 and 5: a document awaiting approval waits for its gate (settleGates moves an approved spec).
+    const gate = gateOf(stage, w.labels, f.config);
+    if (gate === "waiting") continue;
     if (freeSlots(f) <= 0) continue;
     if (stage !== null && (await openQuestions(f, w.repo, w.issue)) !== "none") continue;
     if ((await mayActOn(f, w.repo, w.issue, stage === null ? ready : f.config.labels[stage])) !== "yes") continue;
+    // F9.1: the gate counts only from a collaborator, like the stage label.
+    if (gate !== null && (await mayActOn(f, w.repo, w.issue, gate === "revise" ? changesRequested : approved)) !== "yes") continue;
     if (stage !== null && (await unblockTrusted(f, w)) !== "yes") continue;
     await f.github.setLabels(w.repo, w.issue, [building], stage === null ? [ready, blocked] : []);
-    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, models: w.models, invalid: w.invalid });
+    f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, gate, models: w.models, invalid: w.invalid });
     f.log(`${w.repo}#${w.issue} claimed`);
   }
 }
