@@ -10,18 +10,18 @@ import type { Factory } from "./poll.ts";
 import { oldestFirst } from "./queue.ts";
 import { lastState } from "./repoHealth.ts";
 import type { Run } from "./runner.ts";
-import { stageOf, type Stage } from "./stages.ts";
+import { conflicting, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
 
 export interface IssueRef { number: number; title: string }
 /** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
 export interface RunningIssue extends IssueRef { startedAt: string | null; logFile: string | null }
 /**
- * F12.1: a request or feature, its stage, and what it waits for: `running`, `blocked`, `a free slot`,
- * `questions #a, #b`, `your approval (spec|plan)`, or `slices #a, #b (<closed> of <all> closed)`;
- * `can't tell: <why>` when its sub-issues couldn't be read.
+ * F12.1: a request or feature, its stage, and its wait as printed: `running`, `blocked`, or `waits for `
+ * `a free slot`, `questions #a, #b`, `your approval (spec|plan)`, `slices #a, #b (<closed> of <all> closed)`
+ * or `slices: none yet`; `conflicting labels …` (rule 4); `can't tell: <why>` when its sub-issues couldn't be read.
  */
-export interface StageIssue extends IssueRef { stage: Stage; waitsFor: string }
+export interface StageIssue extends IssueRef { stage: Stage; wait: string }
 export interface RepoStatus {
   github: string;
   state: string;
@@ -171,8 +171,8 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<Re
     for (const w of await oldestFirst(one, request, spec, plan, tracking)) {
       const stage = stageOf(w.labels, f.config)!;
       // One feature whose sub-issues can't be read doesn't hide the rest of the repo.
-      const wait = await waitsFor(f, repo.github, w.issue, stage, w.labels, mine).catch((err: Error) => `can't tell: ${err.message.split("\n")[0]}`);
-      stages.push({ number: w.issue, title: titles.get(w.issue) ?? "", stage, waitsFor: wait });
+      const wait = await waitOf(f, repo.github, w.issue, stage, w.labels, mine).catch((err: Error) => `can't tell: ${err.message.split("\n")[0]}`);
+      stages.push({ number: w.issue, title: titles.get(w.issue) ?? "", stage, wait });
     }
     const runs = f.active.filter((a) => a.repo === repo.github);
     const labelled = await list(building);
@@ -194,23 +194,28 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<Re
 const nums = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
 
 /**
- * F12.1: what a stage's issue waits for, from the labels the list already read. Only a tracking
- * feature, and a stage that may hold on a question, cost a sub-issue list (one `gh api` call).
+ * F12.1: the stage's issue's wait, as printed. Running, conflicting, blocked and awaiting approval
+ * come from the labels the list already read. A tracking feature costs one sub-issue list; any other
+ * stage costs one, plus one events read per closed question with answered (`questionsOf`'s trust check).
  */
-async function waitsFor(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
+async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
   const { building, blocked, awaitingApproval, changesRequested, question } = f.config.labels;
   if (labels.includes(building) || mine.includes(issue)) return "running";
+  // Rule 4: the queue never claims it, and has commented which labels to remove.
+  const conflict = conflicting(labels, f.config);
+  if (conflict.length) return `conflicting labels ${conflict.join(", ")}: remove all but one`;
   if (labels.includes(blocked)) return "blocked";
   if (stage === "tracking") {
     const slices = (await f.github.subIssues(repo, issue)).filter((s) => !s.labels.includes(question));
+    if (!slices.length) return "waits for slices: none yet";
     const open = slices.filter((s) => s.state === "OPEN").map((s) => s.number).sort((a, b) => a - b);
-    return `slices ${open.length ? `${nums(open)} ` : ""}(${slices.length - open.length} of ${slices.length} closed)`;
+    return `waits for slices ${open.length ? `${nums(open)} ` : ""}(${slices.length - open.length} of ${slices.length} closed)`;
   }
   // Rule 2: changes requested makes it runnable again, so it waits for a slot like any other.
-  if (labels.includes(awaitingApproval) && !labels.includes(changesRequested)) return `your approval (${stage})`;
+  if (labels.includes(awaitingApproval) && !labels.includes(changesRequested)) return `waits for your approval (${stage})`;
   const q = await questionsOf(f.github, repo, issue, f.config.labels);
   const holding = [...q.open, ...q.unanswered].sort((a, b) => a - b);
-  return holding.length ? `questions ${nums(holding)}` : "a free slot";
+  return holding.length ? `waits for questions ${nums(holding)}` : "waits for a free slot";
 }
 
 /** A poll step: writes the status file, whole, by renaming a finished temp file over it. */
@@ -259,7 +264,7 @@ export function renderStatus(s: StatusFile, now: Date): string {
       ...section("Blocked", r.blocked.map((i) => `#${i.number} ${i.title}`)),
       ...section("In review", r.inReview.map((i) => `#${i.number} ${i.title}`)),
       ...section("Stages", (r.stages ?? []).map((i) =>
-        `#${i.number} ${i.title} (${i.stage}): ${/^(running$|blocked$|can't tell: )/.test(i.waitsFor) ? i.waitsFor : `waits for ${i.waitsFor}`}`)),
+        `#${i.number} ${i.title} (${i.stage}): ${i.wait}`)),
     );
   }
   return `${lines.join("\n")}\n`;

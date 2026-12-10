@@ -112,16 +112,17 @@ A run that ends `BLOCKED:` loses `factory:building`; `/buildkit` has already add
 
 **Requests.** `shipit-factory request --repo <owner/name> --title "<title>" "<text>"` opens an issue in a watched repo with `<text>` under `## Request` and the `factory:request` label, and prints its URL. `--build-model <model>` adds a `Models: build <model>` line; `--config <path>` reads another `shipit.yml`; put `--` before a text that starts with `-`. A repo that isn't in `shipit.yml`, or isn't `watching`, gets nothing created and the command exits 1 saying why. The factory claims a request like a ready issue, in the same oldest-first queue and after the same collaborator check, and runs `/buildkit #<n>` on it. A request keeps `factory:request` while it builds; when the run ends `DONE: PR <url>`, it moves to `factory:in-review` and loses `factory:request`. A request run that ends any other way is blocked as described above, but keeps `factory:request`; to retry it, remove `factory:blocked`. Only a removal by a collaborator with write access counts; any other gets one comment and no run. An issue with more than one of `factory:ready`, `factory:request`, `factory:spec`, `factory:plan` and `factory:tracking` is never claimed and gets one comment (marked `<!-- shipit-factory:conflict -->`) naming them; remove all but one.
 
-**Status.** `shipit-factory status` prints, for each watched repo, its state and its issues under five headings: Running (with elapsed time and log path), Queued (in the order they'll be claimed), Blocked, In review, and Stages. Stages lists each request and feature (labelled `request`, `spec`, `plan` or `tracking`), oldest first, with its stage and what it waits for:
+**Status.** `shipit-factory status` prints, for each watched repo, its state and its issues under five headings: Running (with elapsed time and log path), Queued (in the order they'll be claimed), Blocked, In review, and Stages. A request too big for one PR becomes a feature: its issue moves from `factory:request` to `factory:spec`, then `factory:plan`, then `factory:tracking` once its slices are sub-issues (see [the intake spec](docs/specs/2026-12-10-factory-intake.md) § The stages). Stages lists each issue with one of those four labels, oldest first, with its stage and what it waits for:
 
-| Wait | Means |
+| Wait | Means, and what to do |
 |---|---|
 | `running` | the factory is running its stage now |
-| `blocked` | its last run stopped; remove `blocked` to retry |
-| `waits for a free slot` | it runs once a build slot frees up |
-| `waits for questions #a, #b` | answer each question and add `answered` |
-| `waits for your approval (spec\|plan)` | add `approved`, or comment and add `changes-requested` |
-| `waits for slices #a, #b (n of m closed)` | its open slices; the feature is done when all are closed |
+| `blocked` | its last run stopped. The stage label stays; a collaborator with write access removes `factory:blocked` to retry |
+| `waits for a free slot` | it runs once one of the `concurrency` build slots frees up |
+| `waits for questions #a, #b` | answer each question sub-issue in a comment, then a collaborator with write access adds `factory:answered`. A question closed without that label still holds the stage |
+| `waits for your approval (spec\|plan)` | add `factory:approved`, or comment what to change and add `factory:changes-requested` |
+| `waits for slices #a, #b (n of m closed)` | its open slices, and how many of its slices are closed. Question sub-issues don't count as slices |
+| `conflicting labels …: remove all but one` | it has more than one of `factory:ready`, `factory:request`, `factory:spec`, `factory:plan`, `factory:tracking`, so it is never claimed |
 
 For example:
 

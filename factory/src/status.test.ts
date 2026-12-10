@@ -232,8 +232,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
       issue("acme/alpha", 2, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
     ], {}, 2);
     expect(stages).toEqual([
-      { number: 1, title: "Export", stage: "request", waitsFor: "running" },
-      { number: 2, title: "Dark mode", stage: "spec", waitsFor: "running" },
+      { number: 1, title: "Export", stage: "request", wait: "running" },
+      { number: 2, title: "Dark mode", stage: "spec", wait: "running" },
     ]);
   });
 
@@ -244,8 +244,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
       issue("acme/alpha", 3, "Dark mode", "2026-12-03T00:00:00Z", [LABELS.spec]),
     ]);
     expect(stages).toEqual([
-      { number: 2, title: "Import", stage: "request", waitsFor: "a free slot" },
-      { number: 3, title: "Dark mode", stage: "spec", waitsFor: "a free slot" },
+      { number: 2, title: "Import", stage: "request", wait: "waits for a free slot" },
+      { number: 3, title: "Dark mode", stage: "spec", wait: "waits for a free slot" },
     ]);
   });
 
@@ -261,8 +261,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
       },
     );
     expect(stages).toEqual([
-      { number: 2, title: "Export", stage: "request", waitsFor: "questions #4" },
-      { number: 3, title: "Dark mode", stage: "spec", waitsFor: "questions #8, #9" },
+      { number: 2, title: "Export", stage: "request", wait: "waits for questions #4" },
+      { number: 3, title: "Dark mode", stage: "spec", wait: "waits for questions #8, #9" },
     ]);
   });
 
@@ -271,7 +271,7 @@ describe("F12.1: status lists each request and feature with its stage and what i
       [issue("acme/alpha", 4, "Sync", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.blocked])],
       { "acme/alpha#4": [sub(8, "OPEN", [LABELS.question])] },
     );
-    expect(stages).toEqual([{ number: 4, title: "Sync", stage: "spec", waitsFor: "blocked" }]);
+    expect(stages).toEqual([{ number: 4, title: "Sync", stage: "spec", wait: "blocked" }]);
   });
 
   it("says your approval, naming the document, for a spec or plan awaiting approval", async () => {
@@ -280,8 +280,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
       issue("acme/alpha", 6, "Search", "2026-12-02T00:00:00Z", [LABELS.plan, LABELS.awaitingApproval]),
     ]);
     expect(stages).toEqual([
-      { number: 5, title: "Themes", stage: "spec", waitsFor: "your approval (spec)" },
-      { number: 6, title: "Search", stage: "plan", waitsFor: "your approval (plan)" },
+      { number: 5, title: "Themes", stage: "spec", wait: "waits for your approval (spec)" },
+      { number: 6, title: "Search", stage: "plan", wait: "waits for your approval (plan)" },
     ]);
   });
 
@@ -290,7 +290,20 @@ describe("F12.1: status lists each request and feature with its stage and what i
       [issue("acme/alpha", 5, "Search", "2026-12-01T00:00:00Z", [LABELS.tracking])],
       { "acme/alpha#5": [sub(13, "OPEN"), sub(10, "CLOSED"), sub(9, "CLOSED", [LABELS.question]), sub(11, "CLOSED"), sub(12, "OPEN", [LABELS.ready])] },
     );
-    expect(stages).toEqual([{ number: 5, title: "Search", stage: "tracking", waitsFor: "slices #12, #13 (2 of 4 closed)" }]);
+    expect(stages).toEqual([{ number: 5, title: "Search", stage: "tracking", wait: "waits for slices #12, #13 (2 of 4 closed)" }]);
+  });
+
+  it("says no slices yet for a tracking feature with no slice sub-issues", async () => {
+    const stages = await stagesAfterPoll(
+      [issue("acme/alpha", 5, "Search", "2026-12-01T00:00:00Z", [LABELS.tracking])],
+      { "acme/alpha#5": [sub(9, "CLOSED", [LABELS.question])] },
+    );
+    expect(stages).toEqual([{ number: 5, title: "Search", stage: "tracking", wait: "waits for slices: none yet" }]);
+  });
+
+  it("says which labels conflict for an issue the queue won't claim for having more than one (rule 4)", async () => {
+    const stages = await stagesAfterPoll([issue("acme/alpha", 2, "Both", "2026-12-01T00:00:00Z", [LABELS.request, LABELS.spec])]);
+    expect(stages).toEqual([{ number: 2, title: "Both", stage: "request", wait: `conflicting labels ${LABELS.request}, ${LABELS.spec}: remove all but one` }]);
   });
 
   it("says it can't tell for one feature whose sub-issues can't be listed, and still lists the rest", async () => {
@@ -309,8 +322,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
     expect(alpha!.error).toBeUndefined();
     expect(alpha!.inReview).toEqual([{ number: 4, title: "Has a PR" }]);
     expect(alpha!.stages).toEqual([
-      { number: 5, title: "Search", stage: "tracking", waitsFor: "can't tell: gh: down" },
-      { number: 6, title: "Sync", stage: "spec", waitsFor: "blocked" },
+      { number: 5, title: "Search", stage: "tracking", wait: "can't tell: gh: down" },
+      { number: 6, title: "Sync", stage: "spec", wait: "blocked" },
     ]);
   });
 
@@ -320,13 +333,13 @@ describe("F12.1: status lists each request and feature with its stage and what i
       repos: [{
         github: "acme/alpha", state: "watching", running: [], queued: [], blocked: [], inReview: [],
         stages: [
-          { number: 1, title: "Export", stage: "request", waitsFor: "running" },
-          { number: 3, title: "Dark mode", stage: "spec", waitsFor: "questions #8" },
-          { number: 4, title: "Sync", stage: "spec", waitsFor: "blocked" },
-          { number: 5, title: "Search", stage: "tracking", waitsFor: "slices #12 (2 of 3 closed)" },
-          { number: 6, title: "Themes", stage: "spec", waitsFor: "can't tell: gh: down" },
-          { number: 7, title: "Import", stage: "request", waitsFor: "a free slot" },
-          { number: 8, title: "Search plan", stage: "plan", waitsFor: "your approval (plan)" },
+          { number: 1, title: "Export", stage: "request", wait: "running" },
+          { number: 3, title: "Dark mode", stage: "spec", wait: "waits for questions #8" },
+          { number: 4, title: "Sync", stage: "spec", wait: "blocked" },
+          { number: 5, title: "Search", stage: "tracking", wait: "waits for slices #12 (2 of 3 closed)" },
+          { number: 6, title: "Themes", stage: "spec", wait: "can't tell: gh: down" },
+          { number: 7, title: "Import", stage: "request", wait: "waits for a free slot" },
+          { number: 8, title: "Search plan", stage: "plan", wait: "waits for your approval (plan)" },
         ],
       }],
     };
