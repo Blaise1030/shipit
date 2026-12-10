@@ -116,7 +116,7 @@ export default function App() {
             {terminalOpened && <TerminalTab token={token} onRejected={onRejected} />}
           </TabsContent>
           <TabsContent value="request">
-            {state ? <NewRequest token={token} repos={state.repos} onCreated={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
+            {state ? <NewRequest token={token} onCreated={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
           <TabsContent value="repos">
             {state ? <Repos token={token} liveRepos={state.repos} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}

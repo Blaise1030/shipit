@@ -16,8 +16,11 @@ import { busyRepos, readSettings, writeSettings } from "./settings.ts";
 
 const run = promisify(execFile);
 
-/** A watched repo as the Repos tab shows it. `state`: what its last health check said, null before any check. */
-export interface WatchedRepo { github: string; path: string; state: string | null }
+/**
+ * A watched repo as the Repos tab and New request show it. `state`: what its last health check said, null before any
+ * check. `live`: the running factory has loaded it (at a poll start), so a request for it is accepted (repos F1.5).
+ */
+export interface WatchedRepo { github: string; path: string; state: string | null; live: boolean }
 
 /** One of your other GitHub repos: `pushedAt` is ISO 8601. */
 export interface ListedRepo { github: string; pushedAt: string }
@@ -105,10 +108,11 @@ export async function listGithubRepos(github: Pick<RepoCatalog, "listOwners" | "
 /** F1.1: each repo in shipit.yml, sorted by `owner/name`, with its state from the last health check. No gh. */
 export function watchedRepos(f: Factory): WatchedRepo[] {
   if (f.configPath === undefined) return [];
+  const loaded = new Set(f.config.repos.map((r) => lower(r.github)));
   return readSettings(f.configPath).repos
     .map((r): WatchedRepo => {
       const kept = keptState(f, r.github);
-      return { github: r.github, path: r.path, state: kept === undefined ? null : describeState(kept) };
+      return { github: r.github, path: r.path, state: kept === undefined ? null : describeState(kept), live: loaded.has(lower(r.github)) };
     })
     .sort((a, b) => (lower(a.github) < lower(b.github) ? -1 : lower(a.github) > lower(b.github) ? 1 : 0));
 }
@@ -212,7 +216,7 @@ export async function addRepo(f: Factory, body: unknown): Promise<Reply> {
   f.log(`Repos: added ${github} (${path}) to ${file}`);
   const state = await checkRepo({ github, path }, f.config.labels, f);
   keepState(f, github, state);
-  return { status: 201, body: { github, path, state: describeState(state) } satisfies WatchedRepo };
+  return { status: 201, body: { github, path, state: describeState(state), live: f.config.repos.some((r) => lower(r.github) === lower(github)) } satisfies WatchedRepo };
 }
 
 /**

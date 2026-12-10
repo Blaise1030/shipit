@@ -175,7 +175,7 @@ export async function postRepo(token: string, body: { github: string; path: stri
   });
   checkToken(res, token);
   const reply = (await res.json().catch(() => ({}))) as Partial<WatchedRepo> & { error?: string };
-  if (res.status === 201 && typeof reply.github === "string" && typeof reply.path === "string") return { repo: { github: reply.github, path: reply.path, state: reply.state ?? null } };
+  if (res.status === 201 && typeof reply.github === "string" && typeof reply.path === "string") return { repo: { github: reply.github, path: reply.path, state: reply.state ?? null, live: reply.live ?? false } };
   return { error: reply.error ?? `POST /api/repos: ${res.status}` };
 }
 
