@@ -48,13 +48,14 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     h.setClaude({ result: "Can't reach GitHub.\nBLOCKED: no network" }, 7);
     h.setClaude({ result: "DONE: PR https://github.com/acme/widget/pull/30" }, 8);
 
-    // F7.1: each keeps its stage, loses building (and #8 awaiting approval), has blocked, and one
-    // comment quotes its ending and says to remove blocked to retry.
+    // F7.1: each keeps its stage, loses building, has blocked, and one comment quotes its ending and
+    // says to remove blocked to retry. F7.5: #8 keeps awaiting approval and approved, so its retry tracks the plan.
     start(1);
     expect(prompts(7)).toHaveLength(1);
     expect(prompts(8)).toHaveLength(1);
     expect(issue(7).labels).toEqual([SPEC, BLOCKED]);
-    expect(issue(8).labels).toEqual([PLAN, APPROVED, BLOCKED]);
+    expect(issue(8).labels).toEqual([PLAN, AWAITING, APPROVED, BLOCKED]);
+    expect(issue(8).comments![0]).toContain("runs the approved plan again");
     for (const [n, ending] of [[7, "BLOCKED: no network"], [8, "DONE: PR https://github.com/acme/widget/pull/30"]] as const) {
       expect(issue(n).comments, `#${n}`).toHaveLength(1);
       expect(issue(n).comments![0], `#${n}`).toContain(ending);
@@ -77,7 +78,7 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     expect(prompts(7)[1]!.split("\n")[0]).toBe("/shipkit spec #7");
     expect(issue(7).labels).toEqual([SPEC, AWAITING]);
     expect(prompts(8)).toHaveLength(1);
-    expect(issue(8).labels).toEqual([PLAN, APPROVED]);
+    expect(issue(8).labels).toEqual([PLAN, AWAITING, APPROVED]);
     const untrusted = () => issue(8).comments!.filter((c) => c.includes(UNTRUSTED));
     expect(untrusted()).toHaveLength(1);
     expect(untrusted()[0]).toContain(`\`${BLOCKED}\``);
@@ -86,5 +87,14 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     start(2);
     expect(prompts(8)).toHaveLength(1);
     expect(untrusted()).toHaveLength(1);
+
+    // F7.5: the owner removes #8's blocked: the approved plan's tracking runs again, not a redraft.
+    unblock(8, "owner");
+    h.setClaude({ result: "TRACKED: #21, #22" }, 8);
+    start(1);
+    expect(prompts(8)).toHaveLength(2);
+    expect(prompts(8)[1]!.split("\n")[0]).toBe("/shipkit plan #8");
+    expect(prompts(8)[1]!.split("\n")).toContain("The owner approved the plan.");
+    expect(issue(8).labels).toEqual(["factory:tracking"]);
   }, 120_000);
 });

@@ -161,9 +161,17 @@ describe("onReport", () => {
   it("F6.2: a revise run's report is handled as for its stage, and loses changes requested", () => {
     expect(onReport("spec", awaiting("spec"), cfg, "revise")).toEqual(AWAIT);
     expect(onReport("plan", awaiting("plan"), cfg, "revise")).toEqual(AWAIT);
-    expect(onReport("plan", { kind: "questions", issues: [30] }, cfg, "revise"))
-      .toEqual({ add: [], remove: [LABELS.building, LABELS.awaitingApproval, LABELS.changesRequested] });
     expect(onReport("plan", tracked, cfg, "revise")).toBeNull();
+  });
+
+  it("F6.5 (owner decision): a revise run that ends QUESTIONS loses only building, so once they're answered it revises again", () => {
+    for (const stage of ["spec", "plan"] as const) {
+      const relabel = onReport(stage, { kind: "questions", issues: [30] }, cfg, "revise");
+      expect(relabel, stage).toEqual({ add: [], remove: [LABELS.building] });
+      // The labels left still give a revise, so the next run carries the Revise: line (F6.1).
+      const after = [cfg.labels[stage], LABELS.awaitingApproval, LABELS.changesRequested, LABELS.building].filter((l) => !relabel!.remove.includes(l));
+      expect(gateOf(stage, after, cfg), stage).toBe("revise");
+    }
   });
 
   it("F5.5: an approved plan's run that ends TRACKED moves to tracking, losing plan, awaiting approval, approved and building", () => {
