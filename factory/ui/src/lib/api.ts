@@ -17,9 +17,23 @@ export function takeToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
 }
 
-/** GET /api/state with the token; throws on any answer but 200. */
+/**
+ * F1.7: the server answered 401 to the token, so the factory restarted with a new one. The old token
+ * is already gone from sessionStorage when this is thrown.
+ */
+export class TokenRejected extends Error {
+  constructor() {
+    super("The factory restarted: open the URL it printed");
+  }
+}
+
+/** GET /api/state with the token; throws TokenRejected on 401 and an Error on any other answer but 200. */
 export async function fetchState(token: string): Promise<State> {
   const res = await fetch("/api/state", { headers: { "X-Shipit-Token": token } });
+  if (res.status === 401) {
+    sessionStorage.removeItem(TOKEN_KEY);
+    throw new TokenRejected();
+  }
   if (!res.ok) throw new Error(`GET /api/state: ${res.status}`);
   return (await res.json()) as State;
 }
