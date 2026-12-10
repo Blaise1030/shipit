@@ -5,7 +5,7 @@
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expandHome, type RepoConfig } from "./config.ts";
-import type { GitHub, Issue, SubIssue } from "./github.ts";
+import type { GitHub, Issue, LinkedPr, SubIssue } from "./github.ts";
 import { buildState, withPending, type State } from "./graph.ts";
 import type { Factory } from "./poll.ts";
 import { oldestFirst } from "./queue.ts";
@@ -14,6 +14,7 @@ import type { Run } from "./runner.ts";
 import { conflicting, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
 import { trusted } from "./trust.ts";
+import { blockersOf } from "./unblock.ts";
 
 export interface IssueRef { number: number; title: string }
 /** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
@@ -41,10 +42,22 @@ export interface StatusHolder { path: string; pid: number; startedAt: string }
 
 /** A question sub-issue of a request, as the graph shows it. `answered`: it has the answered label. */
 export interface CollectedQuestion { repo: string; number: number; open: boolean; answered: boolean }
-/** An open issue labelled request, spec, plan or tracking, with its wait as `status` prints it. */
-export interface CollectedRequest { number: number; title: string; createdAt: string; stage: Stage; wait: string; questions: CollectedQuestion[] }
-/** What repoStatus read for one repo that the graph needs (graph.ts buildState). */
-export interface CollectedRepo { github: string; requests: CollectedRequest[] }
+/**
+ * A slice of a tracking request, or an issue row's issue, as the graph shows it. `state`: closed, or from
+ * its labels: building (or claimed by this factory) is running, then blocked (not ready again), then
+ * in review, else waiting with `wait`. `pr`: its linked PR, read for an open slice and an issue in review
+ * (F6.4); null when not read or none.
+ */
+export interface CollectedWork {
+  repo: string; number: number; title: string; createdAt: string | null;
+  state: "closed" | "running" | "blocked" | "inReview" | "waiting";
+  wait?: string;
+  pr: LinkedPr | null;
+}
+/** An open issue labelled request, spec, plan or tracking, with its wait as `status` prints it. `slices`: a tracking issue's. */
+export interface CollectedRequest { number: number; title: string; createdAt: string; stage: Stage; wait: string; questions: CollectedQuestion[]; slices: CollectedWork[] }
+/** What repoStatus read for one repo that the graph needs (graph.ts buildState). `issues`: the issue rows (F2.2). */
+export interface CollectedRepo { github: string; requests: CollectedRequest[]; issues: CollectedWork[] }
 
 export type Claim = { ok: true; holder: StatusHolder } | { ok: false; pid: number };
 export interface CommandOutput { code: number; stdout: string; stderr: string }
@@ -179,7 +192,7 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ 
   const titleOf = (n: number) => listed.get(n)?.title ?? "";
   const list = async (label: string) =>
     (await github.issuesWithLabel(repo.github, label)).map((i): IssueRef => ({ number: i.number, title: i.title }));
-  const collected: CollectedRepo = { github: repo.github, requests: [] };
+  const collected: CollectedRepo = { github: repo.github, requests: [], issues: [] };
   try {
     const mine = [...f.claimed, ...f.active].filter((c) => c.repo === repo.github).map((c) => c.issue);
     const one: Factory = { ...f, github, config: { ...f.config, repos: [repo] } };
@@ -204,6 +217,11 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ 
         questions: subs.filter((s) => s.labels.includes(f.config.labels.question)).map((s) => ({
           repo: s.repo || repo.github, number: s.number, open: s.state === "OPEN", answered: s.labels.includes(f.config.labels.answered),
         })),
+        // F2.1a: a tracking request's slices, from the list waitOf already read.
+        slices: stage === "tracking" ? subs.filter((s) => !s.labels.includes(f.config.labels.question)).map((s) => {
+          const where = s.repo || repo.github;
+          return workOf(f, where, s.number, s.title ?? "", s.createdAt ?? null, s.state === "OPEN", s.labels, s.body);
+        }) : [],
       });
     }
     const runs = f.active.filter((a) => a.repo === repo.github);
@@ -217,12 +235,56 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ 
       });
     // Blocked and ready again is waiting for a retry: it shows as queued only.
     const blockedOnly = (await list(blocked)).filter((i) => !queued.some((q) => q.number === i.number));
-    return { status: { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview), stages }, collected };
+    const inReviewList = await list(inReview);
+    // F2.2: every other open issue the lists above read with ready, building, blocked or in review.
+    // A slice among them is dropped in writeStatus, once every repo's slices are known.
+    const requests = new Set(stages.map((i) => i.number));
+    collected.issues = [...listed.values()]
+      .filter((i) => !requests.has(i.number) && [ready, building, blocked, inReview].some((l) => i.labels.includes(l)))
+      .map((i) => workOf(f, repo.github, i.number, i.title, i.createdAt, true, i.labels, i.body));
+    return { status: { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: inReviewList, stages }, collected };
   } catch (err) {
     return {
       status: { github: repo.github, state, running: [], queued: [], blocked: [], inReview: [], error: (err as Error).message.split("\n")[0]! },
-      collected: { github: repo.github, requests: [] },
+      collected: { github: repo.github, requests: [], issues: [] },
     };
+  }
+}
+
+/**
+ * A slice's or issue row's state from its labels (CollectedWork). A waiting one's wait: a free slot
+ * once it's ready; else the blockers its body names (unblock.ts readies it once they close), or the
+ * ready label itself.
+ */
+function workOf(f: Factory, repo: string, number: number, title: string, createdAt: string | null, open: boolean, labels: string[], body: string): CollectedWork {
+  const { ready, blocked, building, inReview } = f.config.labels;
+  const base = { repo, number, title, createdAt, pr: null };
+  if (!open) return { ...base, state: "closed" };
+  const mine = [...f.claimed, ...f.active].some((c) => c.repo === repo && c.issue === number);
+  if (mine || labels.includes(building)) return { ...base, state: "running" };
+  if (labels.includes(blocked) && !labels.includes(ready)) return { ...base, state: "blocked" };
+  if (labels.includes(inReview)) return { ...base, state: "inReview" };
+  if (labels.includes(ready)) return { ...base, state: "waiting", wait: "waits for a free slot" };
+  const blockers = blockersOf(body).map((b) => `${b.repo ?? ""}#${b.number}`);
+  return { ...base, state: "waiting", wait: blockers.length ? `waits for blockers ${blockers.join(", ")}` : "waits for the ready label" };
+}
+
+/**
+ * F6.4: drops from each repo's issue rows the slices of any repo's tracking request, then reads the
+ * linked PR of each open slice and each issue row in review, once each. A read that fails leaves it null.
+ */
+async function linkPrs(f: Factory, collected: CollectedRepo[]): Promise<void> {
+  const key = (w: CollectedWork) => `${w.repo}#${w.number}`;
+  const slices = collected.flatMap((c) => c.requests.flatMap((r) => r.slices));
+  const isSlice = new Set(slices.map(key));
+  for (const c of collected) c.issues = c.issues.filter((w) => !isSlice.has(key(w)));
+  const read = new Map<string, Promise<LinkedPr | null>>();
+  const prOf = (w: CollectedWork) => {
+    if (!read.has(key(w))) read.set(key(w), f.github.linkedPr(w.repo, w.number).catch(() => null));
+    return read.get(key(w))!;
+  };
+  for (const w of [...slices.filter((s) => s.state !== "closed"), ...collected.flatMap((c) => c.issues.filter((i) => i.state === "inReview"))]) {
+    w.pr = await prOf(w);
   }
 }
 
@@ -284,6 +346,7 @@ export async function writeStatus(f: Factory): Promise<void> {
       repos.push(read.status);
       collected.push(read.collected);
     }
+    await linkPrs(f, collected);
     states.set(f, buildState(collected, states.get(f) ?? null, now));
     const file: StatusFile = { pid: holder.pid, startedAt: holder.startedAt, lastPollAt: now.toISOString(), repos };
     const temp = `${holder.path}.${holder.pid}.tmp`;
