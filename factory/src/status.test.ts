@@ -41,7 +41,7 @@ function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
-    missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
     labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner",
   };
 }

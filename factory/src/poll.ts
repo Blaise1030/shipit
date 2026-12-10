@@ -6,7 +6,8 @@ import type { FactoryConfig, Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
-import { blockUnstartable, settleUnfinished } from "./blocked.ts";
+import { blockUnstartable, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
+import { askCriteria, closeAnswered, questionsOf } from "./questions.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { onReport, promptFor, type Stage } from "./stages.ts";
@@ -46,6 +47,7 @@ export async function poll(f: Factory): Promise<void> {
   await cleanup(f);
   const watching = await healthyOnly(f); // repo health: only watching repos are resumed or claimed
   await resumeLeftovers(f);
+  await closeAnswered(watching); // F4.1: answered questions close, so their stage can run again
   await claimOldest(watching);
   await run(f);
   await writeStatus(f); // ~/.shipit/status.json, for `shipit-factory status`
@@ -71,11 +73,15 @@ async function finish(f: Factory): Promise<void> {
     if (result === PENDING) continue;
     const relabel = onReport(a.stage, result, f.config);
     if (relabel !== null) {
+      // Rule 7: the question comes before the relabel, so a retry after a crash finds it.
+      if (relabel.createQuestion !== undefined) await askCriteria(f, a.repo, a.issue, relabel.createQuestion);
       // Relabel first: if gh fails, the run stays active and the next poll tries again.
       await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
-      const what = result.kind === "done" ? `done: ${result.prUrl}` : result.kind === "blocked" ? `blocked: ${result.line}` : result.kind;
-      f.log(`${a.repo}#${a.issue} ${what}`);
-    } else if (result.kind !== "done") {
+      f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
+    } else if (result.kind === "done" || result.kind === "questions") {
+      // A report this stage doesn't expect: blocked, as part 1 blocks a failed run.
+      await settleUnexpected(f, a, reportLine(result));
+    } else {
       await settleUnfinished(f, a, result);
     }
     f.active.splice(f.active.indexOf(a), 1);
@@ -99,7 +105,9 @@ async function run(f: Factory): Promise<void> {
       if (tip === undefined) tips.set(c.clone, (tip = await f.fetchDefaultTip(c.clone)));
       const worktree = worktreePath(f.config, c.repo, c.issue);
       await f.ensureWorktree(c.clone, worktree, tip);
-      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt: promptFor(c.stage, c.issue, { models: c.models }) }, f.config);
+      // F4.2, F2.3: a stage's run, claimed or resumed, names the closed questions that answer it.
+      const answers = c.stage === null ? [] : (await questionsOf(f.github, c.repo, c.issue, f.config.labels.question)).answered;
+      const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt: promptFor(c.stage, c.issue, { models: c.models, answers }, f.config) }, f.config);
       f.claimed.splice(f.claimed.indexOf(c), 1);
       f.active.push({ ...c, run });
       f.log(`${c.repo}#${c.issue} running in ${worktree}; log ${run.logFile}`);

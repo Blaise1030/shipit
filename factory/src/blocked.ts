@@ -5,9 +5,44 @@ import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";
 import type { Stage } from "./stages.ts";
 
-type Unfinished = Exclude<RunResult, { kind: "done" }>;
+type Unfinished = Exclude<RunResult, { kind: "done" } | { kind: "questions" }>;
+type Report = Extract<RunResult, { kind: "done" } | { kind: "blocked" } | { kind: "questions" }>;
 
-export interface EndedRun { repo: string; issue: number; run: Run }
+export interface EndedRun { repo: string; issue: number; stage: Stage | null; run: Run }
+
+/** The report line a result was read from. */
+export function reportLine(result: Report): string {
+  if (result.kind === "done") return `DONE: PR ${result.prUrl}`;
+  if (result.kind === "blocked") return result.line;
+  return `QUESTIONS: ${result.issues.map((n) => `#${n}`).join(", ")}`;
+}
+
+/** How the owner retries a blocked issue: a request or other stage keeps its label; a ready issue lost ready at its claim. */
+function retryHow(f: Factory, stage: Stage | null): string {
+  return stage === null ? "add the ready label again" : `remove the \`${f.config.labels.blocked}\` label`;
+}
+
+/**
+ * A run that ended with a report its stage doesn't expect (a ready issue or request ending
+ * QUESTIONS, a spec ending DONE): blocked with one comment quoting the line, the same order as below.
+ */
+export async function settleUnexpected(f: Factory, a: EndedRun, line: string): Promise<void> {
+  const { blocked, building } = f.config.labels;
+  await f.github.setLabels(a.repo, a.issue, [blocked], [building]);
+  try {
+    await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with a report this stage doesn't expect:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage)}.\n\nLog: \`${a.run.logFile}\``);
+  } catch (err) {
+    f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
+  }
+  f.warn(`${a.repo}#${a.issue} ended with an unexpected report (${line}); marked ${blocked}; log ${a.run.logFile}`);
+}
+
+/** `text` in a fence longer than any backtick run in it, so the text can't close it. */
+function fenced(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(Math.max(4, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
+}
 
 /** GitHub refuses a comment over 65,536 characters; this leaves room for the rest of it. */
 const MAX_TAIL_CHARS = 60_000;
@@ -46,10 +81,8 @@ export async function blockUnstartable(f: Factory, c: { repo: string; issue: num
     f.warn(`${c.repo}#${c.issue} couldn't be marked ${blocked}: ${(err as Error).message}`);
     return false;
   }
-  // A request keeps its label, so removing blocked retries it; a ready issue lost ready at its claim.
-  const retry = c.stage === null ? "add the ready label again" : `remove the \`${blocked}\` label`;
   try {
-    await f.github.comment(c.repo, c.issue, `shipit-factory: the run couldn't start: ${why}. ${fix}, then ${retry}.`);
+    await f.github.comment(c.repo, c.issue, `shipit-factory: the run couldn't start: ${why}. ${fix}, then ${retryHow(f, c.stage)}.`);
   } catch (err) {
     f.warn(`${c.repo}#${c.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }
@@ -72,10 +105,7 @@ export function blockComment(result: Exclude<Unfinished, { kind: "blocked" }>, l
       const whole = result.tail.join("\n");
       // Keep the end: the report line, or what the run was doing when it stopped.
       const text = whole.length > MAX_TAIL_CHARS ? `…${whole.slice(-MAX_TAIL_CHARS)}` : whole;
-      // A fence longer than any backtick run in the text, so the text can't close it.
-      const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-      const fence = "`".repeat(Math.max(4, longest + 1));
-      parts.push(`Last ${result.tail.length} lines of its final result:\n\n${fence}\n${text}\n${fence}`);
+      parts.push(`Last ${result.tail.length} lines of its final result:\n\n${fenced(text)}`);
     }
   }
   parts.push(`Log: \`${logFile}\``);

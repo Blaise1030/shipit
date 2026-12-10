@@ -36,7 +36,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
     },
     ...noPrs,
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -83,7 +83,7 @@ describe("poll", () => {
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
     // The worktree comes from the configured clone, at the tip fetched in this poll.
     expect(worktrees).toEqual([["/src/widget", "/wt/acme-widget/issue-7", "abc123"]]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", prompt: `/buildkit #7\n\n${ORCHESTRATOR_LINE}` }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", prompt: `/buildkit #7\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
   });
 
   it("moves an issue whose run ended DONE: PR <url> from building to in review on the next poll", async () => {
@@ -109,7 +109,7 @@ describe("poll", () => {
 
   it("blocks a request whose run ended without DONE, keeping request, so it isn't claimed again until blocked is removed", async () => {
     for (const result of [
-      { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" },
+      { kind: "blocked", line: "BLOCKED: missing rule Tracker" },
       { kind: "failed", exitCode: 1, tail: [] },
     ] as RunResult[]) {
       const gh = memoryGitHub([issue(7, [LABELS.request])]);
@@ -191,7 +191,7 @@ describe("poll", () => {
       async setLabels() {},
       ...noPrs,
       missingLabels: async () => [],
-      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",
@@ -319,9 +319,11 @@ describe("start", () => {
     // request, and spec, plan and tracking to find conflicting labels (rule 4).
     for (const label of [LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking]) expect(gh.listCalls.filter((c) => c.endsWith(label))).toHaveLength(3);
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
+    // answered, for the questions to close (F4.1).
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.answered))).toHaveLength(3);
     // Plus the one start-up scan for leftover building issues, and nothing else.
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
-    expect(gh.listCalls).toHaveLength(19);
+    expect(gh.listCalls).toHaveLength(22);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

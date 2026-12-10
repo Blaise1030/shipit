@@ -136,7 +136,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     },
     async missingLabels(repo, names) { return repo === "acme/gadget" ? names.filter((n) => gadget.missing?.includes(n)) : []; },
     async createLabels(_repo, names) { seen.push(...names); },
-    createIssue: async () => { throw new Error("no issues created here"); },
+    createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
     async comment() {},
     // No linked PRs, so cleanup leaves every issue alone.
     linkedPr: async () => null,
@@ -213,9 +213,9 @@ describe("poll with repo health", () => {
     await poll(t.factory);
     expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
-    // A poll lists the five stage labels, claims, and relabels; the gate roles aren't used yet.
+    // A poll lists the five stage labels and answered questions, claims, and relabels; the other gate roles aren't used yet.
     expect(new Set(t.seen)).toEqual(new Set([
-      LABELS.ready, LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking, LABELS.building, LABELS.blocked, LABELS.inReview,
+      LABELS.ready, LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking, LABELS.building, LABELS.blocked, LABELS.inReview, LABELS.answered,
     ]));
   });
 });

@@ -8,13 +8,22 @@ export interface Issue { number: number; title: string; body: string; createdAt:
 
 export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 
+export interface SubIssue { number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string }
+
 export interface GitHub {
   /** Issues in `repo` carrying `label`, open ones unless `state` is "all": one `gh issue list` call. */
   issuesWithLabel(repo: string, label: string, state?: "open" | "all"): Promise<Issue[]>;
   /** The PR that closes `issue` when merged: an open one first, then a merged one, then a closed one, else null. */
   linkedPr(repo: string, issue: number): Promise<LinkedPr | null>;
-  /** Creates an issue in `repo` with each of `labels`: one `gh issue create` call. Only intake.ts calls this. */
-  createIssue(repo: string, title: string, body: string, labels: string[]): Promise<{ number: number; url: string }>;
+  /**
+   * Creates an issue in `repo` with each of `labels`: one `gh issue create` call. With `parent`, it
+   * then links it as a sub-issue of `parent` (two `gh api` calls). intake.ts and the question step call this.
+   */
+  createIssue(repo: string, title: string, body: string, labels: string[], parent?: number): Promise<{ number: number; url: string }>;
+  /** `parent`'s sub-issues, open and closed: one `gh api` call per 100. */
+  subIssues(repo: string, parent: number): Promise<SubIssue[]>;
+  /** Closes `issue`, with `comment` posted on it if given: one `gh issue close` call. */
+  closeIssue(repo: string, issue: number, comment?: string): Promise<void>;
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
   comment(repo: string, issue: number, body: string): Promise<void>;
   hasCommentWithMarker(repo: string, issue: number, marker: string): Promise<boolean>;
@@ -38,7 +47,7 @@ export interface GitHub {
 export type Permission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
 
 const PERMISSIONS: readonly string[] = ["admin", "maintain", "write", "triage", "read", "none"];
-const EVENTS_PER_PAGE = 100;
+const PER_PAGE = 100;
 
 // Closing references with closed-unmerged PRs included (`gh issue view`'s field has no PR state).
 const LINKED_PRS = `query($owner: String!, $name: String!, $number: Int!) {
@@ -61,14 +70,38 @@ export function createGitHub(): GitHub {
       type Listed = Omit<Issue, "labels"> & { labels: { name: string }[] };
       return (JSON.parse(out) as Listed[]).map((i) => ({ ...i, labels: i.labels.map((l) => l.name) }));
     },
-    async createIssue(repo, title, body, labels) {
+    async createIssue(repo, title, body, labels, parent) {
       // `--flag=value` keeps a title or body that starts with "-" from being read as a flag.
       const args = ["issue", "create", "-R", repo, `--title=${title}`, `--body=${body}`];
       if (labels.length) args.push("--label", labels.join(","));
       const url = (await gh(args)).trim().split("\n").at(-1)!;
       const number = /\/issues\/(\d+)$/.exec(url)?.[1];
       if (number === undefined) throw new Error(`gh issue create printed no issue URL: ${url}`);
+      if (parent !== undefined) {
+        // The sub-issue API takes the child's REST id, not its number; -F sends it as an integer.
+        const { id } = JSON.parse(await gh(["api", `repos/${repo}/issues/${number}`])) as { id: number };
+        await gh(["api", `repos/${repo}/issues/${parent}/sub_issues`, "-X", "POST", "-F", `sub_issue_id=${id}`]);
+      }
       return { number: Number(number), url };
+    },
+    async subIssues(repo, parent) {
+      type Listed = { number: number; state: string; labels: { name: string }[]; body: string | null };
+      const subs: SubIssue[] = [];
+      for (let page = 1; ; page++) {
+        const out = await gh(["api", `repos/${repo}/issues/${parent}/sub_issues?per_page=${PER_PAGE}&page=${page}`]);
+        const listed = JSON.parse(out) as Listed[];
+        for (const i of listed) {
+          subs.push({ number: i.number, state: i.state.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN", labels: i.labels.map((l) => l.name), body: i.body ?? "" });
+        }
+        if (listed.length < PER_PAGE) break;
+      }
+      return subs;
+    },
+    async closeIssue(repo, issue, comment) {
+      const args = ["issue", "close", String(issue), "-R", repo];
+      // `--comment=` keeps a comment that starts with "-" from being read as a flag.
+      if (comment !== undefined) args.push(`--comment=${comment}`);
+      await gh(args);
     },
     async setLabels(repo, issue, add, remove) {
       const args = ["issue", "edit", String(issue), "-R", repo];
@@ -109,13 +142,13 @@ export function createGitHub(): GitHub {
       let latest: Event | null = null;
       // Oldest first, a page at a time: the last matching event wins.
       for (let page = 1; ; page++) {
-        const out = await gh(["api", `repos/${repo}/issues/${issue}/events?per_page=${EVENTS_PER_PAGE}&page=${page}`]);
+        const out = await gh(["api", `repos/${repo}/issues/${issue}/events?per_page=${PER_PAGE}&page=${page}`]);
         const events = JSON.parse(out) as Event[];
         for (const e of events) {
           // GitHub label names ignore case.
           if ((e.event === "labeled" || e.event === "unlabeled") && e.label?.name.toLowerCase() === label.toLowerCase()) latest = e;
         }
-        if (events.length < EVENTS_PER_PAGE) break;
+        if (events.length < PER_PAGE) break;
       }
       // Whoever made the other change didn't make this one: the feed may not show the latest yet.
       if (latest?.event !== (change === "added" ? "labeled" : "unlabeled")) return null;

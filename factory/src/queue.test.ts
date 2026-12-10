@@ -50,7 +50,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
       return comments.some((c) => c.key === `${repo}#${number}` && c.body.includes(marker));
     },
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
     async labelActor(repo, number, label, change = "added") {
       actorReads.push(`${repo}#${number} ${label}${change === "removed" ? " removed" : ""}`);
       // `<repo>#<n> removed`: who last removed blocked. Unset: nobody did (the issue was never unblocked).

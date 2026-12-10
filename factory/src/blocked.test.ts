@@ -30,7 +30,7 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
     async linkedPr() { return null; },
     async hasCommentWithMarker() { return false; },
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
