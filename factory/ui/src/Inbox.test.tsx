@@ -88,7 +88,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
     render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("#7 Dark mode")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
     expect(within(itemFor("#9 Search")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
-    expect(within(itemFor("Question #11")).queryAllByRole("button")).toEqual([]);
+    expect(within(itemFor("Question #11")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Answer"]);
   });
 
   it("F3.1: Approve posts the approve action with the token, then asks for the state again", async () => {
@@ -146,5 +146,81 @@ describe("F3.10: a pending node", () => {
     expect(within(itemFor("#9 Search")).getByText("Changes requested")).toBeTruthy();
     expect(within(itemFor("#7 Dark mode")).queryAllByRole("button")).toEqual([]);
     expect(within(itemFor("#9 Search")).queryAllByRole("button")).toEqual([]);
+  });
+});
+
+describe("F3.3, F3.4, F3.5: answer, retry and review items", () => {
+  const pr = (n: number) => `https://github.com/${w}/pull/${n}`;
+  /** A question, a blocked spec, a blocked slice that lives in another repo than its row, and an issue in review. */
+  const MORE: State = {
+    ...STATE,
+    rows: [
+      row(w, 20, "Sort order", [
+        node(w, "20/request", "request", "Request", "done", 20, "2026-12-01T00:00:00Z"),
+        node(w, "20/q21", "question", "Question #21", "yourTurn", 21, null),
+        node(w, "20/next", "spec", "Spec", "next", null, null),
+      ]),
+      row(w, 30, "Themes", [
+        node(w, "30/request", "request", "Request", "done", 30, "2026-12-02T00:00:00Z"),
+        node(w, "30/spec", "spec", "Spec", "blocked", 30, "2026-12-02T00:00:00Z", { retry: "removeBlocked" }),
+      ]),
+      row(w, 40, "Sync", [
+        node(w, "40/plan", "plan", "Plan", "done", 40, "2026-12-03T00:00:00Z"),
+        { ...node(w, "40/slice", "slice", "Slice #31", "blocked", 31, "2026-12-03T00:00:00Z", { retry: "addReady" }), url: url(g, 31) },
+      ]),
+      row(w, 32, "Export", [
+        node(w, "32/issue", "issue", "Issue #32", "done", 32, "2026-12-04T00:00:00Z"),
+        { ...node(w, "32/issue/pr", "pr", "PR #40", "yourTurn", 32, "2026-12-04T00:00:00Z"), url: pr(40) },
+        node(w, "32/issue/merged", "merged", "Merged", "next", null, null),
+      ]),
+    ],
+  };
+
+  it("F3.3: a question offers Answer, which can't be sent blank and posts the answer to the question's issue", async () => {
+    const fetch = stubFetch(204);
+    const onActed = vi.fn();
+    render(<Inbox state={MORE} token="t" onActed={onActed} onRejected={() => {}} />);
+    const item = itemFor("Question #21");
+    const button = within(item).getByRole("button", { name: "Answer" }) as HTMLButtonElement;
+    expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Answer"]);
+    expect(button.disabled).toBe(true);
+    fireEvent.change(within(item).getByRole("textbox", { name: "Answer" }), { target: { value: " \n" } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(within(item).getByRole("textbox", { name: "Answer" }), { target: { value: "Alphabetic" } });
+    await act(async () => { fireEvent.click(button); });
+    expect(sent(fetch).map((c) => c.body)).toEqual([{ repo: w, issue: 21, action: "answer", text: "Alphabetic" }]);
+    expect(onActed).toHaveBeenCalledTimes(1);
+  });
+
+  it("F3.4: a blocked item offers Retry, says to fix what the latest factory comment asks, linking to the issue, and retries the node's own issue in its own repo", async () => {
+    const fetch = stubFetch(204);
+    render(<Inbox state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    for (const [text, href] of [["#30 Themes", url(w, 30)], ["Slice #31", url(g, 31)]] as const) {
+      const item = itemFor(text);
+      expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry"]);
+      expect(item.textContent).toContain("Fix what the issue's latest factory comment asks first, if anything");
+      expect(within(item).getByRole("link", { name: "the issue's latest factory comment" }).getAttribute("href")).toBe(href);
+      await act(async () => { fireEvent.click(within(item).getByRole("button", { name: "Retry" })); });
+    }
+    expect(sent(fetch).map((c) => c.body)).toEqual([{ repo: w, issue: 30, action: "retry" }, { repo: g, issue: 31, action: "retry" }]);
+  });
+
+  it("F3.5: a PR in review links to the PR and offers no merge button, or any other", () => {
+    render(<Inbox state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    const item = itemFor("#32 Export");
+    expect(within(item).getByRole("link", { name: "PR #40 on GitHub" }).getAttribute("href")).toBe(pr(40));
+    expect(within(item).queryAllByRole("button")).toEqual([]);
+    expect(item.textContent).toContain("Review and merge it on GitHub");
+  });
+
+  it("F3.10: an answered or retried node shows so", () => {
+    const pending = (n: GraphNode, action: string): GraphNode => ({ ...n, state: "pending", pending: action });
+    const rows = MORE.rows.map((r) => ({
+      ...r,
+      nodes: r.nodes.map((n) => (n.id === `${w}#20/q21` ? pending(n, "answer") : n.id === `${w}#30/spec` ? pending(n, "retry") : n)),
+    }));
+    render(<Inbox state={{ ...MORE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
+    expect(within(itemFor("Question #21")).getByText("Answered")).toBeTruthy();
+    expect(within(itemFor("#30 Themes")).getByText("Retried")).toBeTruthy();
   });
 });

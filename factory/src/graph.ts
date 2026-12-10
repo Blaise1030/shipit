@@ -38,6 +38,11 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
 
 const issueUrl = (repo: string, n: number) => `https://github.com/${repo}/issues/${n}`;
 
+/** The repo a node's issue (or PR) lives in, from its GitHub URL; its row's when it has none. */
+function nodeRepo(row: GraphRow, n: GraphNode): string {
+  return (n.url === null ? undefined : /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/\d+$/.exec(n.url)?.[1]) ?? row.repo;
+}
+
 /** The feature lane's stage nodes in column order, and the node after each stage. Tracking's plan is done. */
 const DOCS = ["spec", "plan"] as const;
 const NEXT: Record<Stage, { kind: NodeKind; label: string }> = {
@@ -49,9 +54,10 @@ const NEXT: Record<Stage, { kind: NodeKind; label: string }> = {
 const LABEL: Record<"request" | "spec" | "plan", string> = { request: "Request", spec: "Spec", plan: "Plan" };
 
 /** The stage node's state, from its wait as waitOf prints it. */
-function stageState(wait: string): { state: NodeState; wait?: string } {
+function stageState(wait: string): { state: NodeState; wait?: string; retry?: "removeBlocked" } {
   if (wait === "running") return { state: "running" };
-  if (wait === "blocked") return { state: "blocked" };
+  // F3.4, as retryHow (blocked.ts) tells a human: a stage keeps its label when blocked, so removing blocked retries it.
+  if (wait === "blocked") return { state: "blocked", retry: "removeBlocked" };
   if (wait.startsWith("waits for your approval")) return { state: "yourTurn" };
   return { state: "waiting", wait };
 }
@@ -71,7 +77,8 @@ function workLane(id: string, kind: "slice" | "issue", w: CollectedWork, prUrl: 
   if (w.state === "closed" || w.pr?.state === "MERGED") return [{ ...first, state: "done" }, pr("done", url), merged("done", url)];
   if (w.state === "inReview") return [{ ...first, state: "done" }, pr("yourTurn", url), { ...merged("next", null), issue: null, createdAt: null }];
   return [
-    { ...first, state: w.state, ...(w.state === "waiting" && w.wait !== undefined ? { wait: w.wait } : {}) },
+    // F3.4, as retryHow tells a human: a ready issue or slice lost ready at its claim, so ready again retries it.
+    { ...first, state: w.state, ...(w.state === "waiting" && w.wait !== undefined ? { wait: w.wait } : {}), ...(w.state === "blocked" ? { retry: "addReady" as const } : {}) },
     { ...pr("next", null), issue: null, createdAt: null },
   ];
 }
@@ -151,14 +158,15 @@ function oldestFirst(a: { createdAt: string | null; number: number }, b: { creat
 /**
  * F3.10: the state with `repo`'s nodes for `issue` that wait on the owner (`yourTurn` or `blocked`)
  * marked `pending`, naming `action`, until the next poll's state replaces it. Their rows get a new
- * fingerprint and the state a new etag; every other row is the same object.
+ * fingerprint and the state a new etag; every other row is the same object. A node's repo is its
+ * URL's: a slice or question may live in another repo than its row's.
  */
 export function withPending(state: State, repo: string, issue: number, action: string): State {
-  const acted = (n: GraphNode) => n.issue === issue && (n.state === "yourTurn" || n.state === "blocked");
+  const acted = (row: GraphRow, n: GraphNode) => n.issue === issue && nodeRepo(row, n) === repo && (n.state === "yourTurn" || n.state === "blocked");
   const rows = state.rows.map((row) => {
-    if (row.repo !== repo || !row.nodes.some(acted)) return row;
+    if (!row.nodes.some((n) => acted(row, n))) return row;
     const { fingerprint: _, ...rest } = row;
-    return withFingerprint({ ...rest, nodes: row.nodes.map((n) => (acted(n) ? { ...n, state: "pending" as const, pending: action } : n)) });
+    return withFingerprint({ ...rest, nodes: row.nodes.map((n) => (acted(row, n) ? { ...n, state: "pending" as const, pending: action } : n)) });
   });
   const { etag: _, ...content } = state;
   return withEtag({ ...content, rows });

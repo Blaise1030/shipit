@@ -152,19 +152,21 @@ describe("POST /api/actions: approve and request changes", () => {
   });
 
   it("F3.7: an action whose issue no longer has the labels it needs answers 409 with its stage and wait, read from GitHub, and changes nothing", async () => {
-    // #7 lost awaiting approval; #8 is building; #9 is closed; #10 has no stage label at all.
+    // #7 lost awaiting approval; #8 is building; #9 is closed; #10 has no stage label, only in review; #11 has no labels.
     const lost: FakeIssue = { ...awaiting(7, spec), labels: [spec] };
     const runningPlan = awaiting(8, plan, [building]);
     const closed: FakeIssue = { ...awaiting(9, spec), state: "CLOSED" };
     const plain: FakeIssue = { ...awaiting(10, spec), labels: ["factory:in-review"] };
-    const issues = [lost, runningPlan, closed, plain, pr20()];
+    const bare: FakeIssue = { ...awaiting(11, spec), labels: [] };
+    const issues = [lost, runningPlan, closed, plain, bare, pr20()];
     const gh = memoryGitHub(issues);
     const f = factory(gh.github);
 
     expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 409, body: { stage: "spec", wait: "waits for a free slot" } });
     expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 409, body: { stage: "plan", wait: "running" } });
     expect(await act(f, { repo: w, issue: 9, action: "approve" })).toEqual({ status: 409, body: { stage: "spec", wait: "closed" } });
-    expect(await act(f, { repo: w, issue: 10, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "not a spec or plan" } });
+    expect(await act(f, { repo: w, issue: 10, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "in review" } });
+    expect(await act(f, { repo: w, issue: 11, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "waits for the ready label" } });
 
     expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
     expect(labelsOf(issues, 7)).toEqual([spec]);
@@ -258,6 +260,76 @@ describe("POST /api/actions: approve and request changes", () => {
     gh.failNextLabels(1);
     expect(await act(f, { repo: w, issue: 5, action: "requestChanges", text: "Tie order?" })).toMatchObject({ status: 502 });
     expect(await mayActOn(f, w, 5, CHANGES)).toBe("no");
+  });
+});
+
+const { question: QUESTION, answered: ANSWERED, blocked: BLOCKED, ready: READY } = DEFAULT_LABELS;
+const issueOf = (number: number, labels: string[], extra: Partial<FakeIssue> = {}): FakeIssue =>
+  ({ number, title: `Issue ${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels, comments: [], ...extra });
+
+describe("POST /api/actions: answer and retry", () => {
+  it("F3.3: Answer on an open question posts the answer on the question, with the ui marker, then adds answered", async () => {
+    const issues = [issueOf(21, [QUESTION])];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 21, action: "answer", text: "Alphabetic" })).toEqual({ status: 204 });
+
+    expect(commentsOf(issues, 21)).toEqual([`Alphabetic\n\n${uiMarker("answer", "Alphabetic")}`]);
+    expect(labelsOf(issues, 21)).toEqual([QUESTION, ANSWERED]);
+    // The comment first, then the label: answered never goes on without its answer.
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual(["comment 21", `setLabels 21 +${ANSWERED} -`]);
+    // F3.9: the next poll trusts answered while the events feed doesn't show it yet.
+    expect(await mayActOn(f, w, 21, ANSWERED)).toBe("yes");
+  });
+
+  it("F3.3: Answer refuses blank text (400), and an issue that isn't an open, unanswered question (409); a failed label resends without a second comment", async () => {
+    const issues = [issueOf(21, [QUESTION]), issueOf(22, [QUESTION, ANSWERED]), issueOf(23, [QUESTION], { state: "CLOSED" }), issueOf(24, [READY])];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 21, action: "answer", text: "  " })).toMatchObject({ status: 400 });
+    expect(await act(f, { repo: w, issue: 22, action: "answer", text: "Alphabetic" })).toEqual({ status: 409, body: { stage: null, wait: "answered: closes on the next poll" } });
+    expect(await act(f, { repo: w, issue: 23, action: "answer", text: "Alphabetic" })).toEqual({ status: 409, body: { stage: null, wait: "closed" } });
+    expect(await act(f, { repo: w, issue: 24, action: "answer", text: "Alphabetic" })).toEqual({ status: 409, body: { stage: null, wait: "waits for a free slot" } });
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
+
+    gh.failNextLabels(1);
+    expect(await act(f, { repo: w, issue: 21, action: "answer", text: "Alphabetic" })).toEqual({ status: 502, body: { error: "Comment posted; label not added: HTTP 502: Server Error" } });
+    expect(await act(f, { repo: w, issue: 21, action: "answer", text: "Alphabetic" })).toEqual({ status: 204 });
+    expect(commentsOf(issues, 21)).toHaveLength(1);
+    expect(labelsOf(issues, 21)).toEqual([QUESTION, ANSWERED]);
+  });
+
+  it("F3.4: Retry does what retryHow tells a human: a blocked stage issue loses blocked; a blocked ready issue or slice gets ready", async () => {
+    // #35 a request; #36 a slice: as the factory sees it, an issue that lost ready at its claim, like #31.
+    const issues = [issueOf(30, [spec, BLOCKED]), issueOf(33, [plan, AWAIT, APPROVED, BLOCKED]), issueOf(35, [DEFAULT_LABELS.request, BLOCKED]), issueOf(31, [BLOCKED]), issueOf(36, [BLOCKED], { title: "Slice 36" })];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    for (const n of [30, 33, 35, 31, 36]) expect(await act(f, { repo: w, issue: n, action: "retry" })).toEqual({ status: 204 });
+
+    expect(labelsOf(issues, 30)).toEqual([spec]);
+    expect(labelsOf(issues, 33)).toEqual([plan, AWAIT, APPROVED]);
+    // The claim removes blocked along with ready.
+    expect(labelsOf(issues, 35)).toEqual([DEFAULT_LABELS.request]);
+    expect(labelsOf(issues, 31)).toEqual([BLOCKED, READY]);
+    expect(labelsOf(issues, 36)).toEqual([BLOCKED, READY]);
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([`setLabels 30 + -${BLOCKED}`, `setLabels 33 + -${BLOCKED}`, `setLabels 35 + -${BLOCKED}`, `setLabels 31 +${READY} -`, `setLabels 36 +${READY} -`]);
+    // F3.9: the claim trusts the ready it added while the events feed doesn't show it yet.
+    expect(await mayActOn(f, w, 31, READY)).toBe("yes");
+  });
+
+  it("F3.4: Retry on an issue that isn't blocked, is building, is ready again or is closed answers 409 and changes nothing", async () => {
+    const issues = [issueOf(30, [spec]), issueOf(31, [BLOCKED, building]), issueOf(32, [BLOCKED, READY]), issueOf(34, [BLOCKED], { state: "CLOSED" })];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 30, action: "retry" })).toEqual({ status: 409, body: { stage: "spec", wait: "waits for a free slot" } });
+    expect(await act(f, { repo: w, issue: 31, action: "retry" })).toEqual({ status: 409, body: { stage: null, wait: "running" } });
+    expect(await act(f, { repo: w, issue: 32, action: "retry" })).toEqual({ status: 409, body: { stage: null, wait: "waits for a free slot" } });
+    expect(await act(f, { repo: w, issue: 34, action: "retry" })).toEqual({ status: 409, body: { stage: null, wait: "closed" } });
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
   });
 });
 
