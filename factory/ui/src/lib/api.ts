@@ -114,3 +114,30 @@ export async function putSettings(token: string, settings: Settings): Promise<Fi
   const reply = (await res.json().catch(() => ({}))) as { errors?: FieldError[]; error?: string };
   return reply.errors ?? [{ path: "(settings)", message: reply.error ?? `PUT /api/settings: ${res.status}` }];
 }
+
+/** What GET /api/terminal answers: the Terminal tab's lists, or why there is no terminal (F2.1a, F2.7). */
+export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; command: string; models: string[] }
+
+/** GET /api/terminal with the token; throws TokenRejected on 401 and an Error on any other answer but 200. */
+export async function fetchTerminal(token: string): Promise<TerminalInfo> {
+  const res = await fetch("/api/terminal", { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (!res.ok) throw new Error(`GET /api/terminal: ${res.status}`);
+  return (await res.json()) as TerminalInfo;
+}
+
+/**
+ * POST /api/terminal with the token (F2.2): the new session's id, or the API's own reason word for word
+ * (a 429 when three are open, F2.6a). Throws TokenRejected on 401.
+ */
+export async function postTerminal(token: string, folder: string): Promise<{ id: string } | { error: string }> {
+  const res = await fetch("/api/terminal", {
+    method: "POST",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify({ folder }),
+  });
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+  if (res.ok && typeof reply.id === "string") return { id: reply.id };
+  return { error: reply.error ?? `POST /api/terminal: ${res.status}` };
+}

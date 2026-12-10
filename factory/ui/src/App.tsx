@@ -7,6 +7,7 @@ import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { NewRequest } from "./NewRequest.tsx";
 import { Settings } from "./Settings.tsx";
+import TerminalTab from "./Terminal.tsx";
 import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 
 /** F6.3: how often the page reads the state again. */
@@ -67,6 +68,8 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
 export default function App() {
   const [token, setToken] = useState(takeToken);
   const [restarted, setRestarted] = useState(false);
+  const [tab, setTab] = useState("graph");
+  const [terminalOpened, setTerminalOpened] = useState(false);
   // One function for the page's life, so the refresh effect doesn't restart on every render.
   const [onRejected] = useState(() => () => { setToken(null); setRestarted(true); });
   // Opening the newly printed URL in this tab changes only the fragment, so the page doesn't reload: take its token here.
@@ -91,10 +94,11 @@ export default function App() {
           {restarted ? "The factory restarted: open the URL it printed" : "Open the URL that shipit-factory start printed"}
         </p>
       ) : (
-        <Tabs defaultValue="graph">
+        <Tabs value={tab} onValueChange={(v) => { setTab(String(v)); if (v === "terminal") setTerminalOpened(true); }}>
           <TabsList>
             <TabsTrigger value="graph">Graph</TabsTrigger>
             <TabsTrigger value="inbox">Inbox</TabsTrigger>
+            <TabsTrigger value="terminal">Terminal</TabsTrigger>
             <TabsTrigger value="request">New request</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
@@ -104,6 +108,10 @@ export default function App() {
           </TabsContent>
           <TabsContent value="inbox">
             {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
+          </TabsContent>
+          {/* Kept in the page once opened, so leaving the tab doesn't end a running session. */}
+          <TabsContent value="terminal" keepMounted>
+            {terminalOpened && <TerminalTab token={token} onRejected={onRejected} />}
           </TabsContent>
           <TabsContent value="request">
             {state ? <NewRequest token={token} repos={state.repos} onCreated={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
