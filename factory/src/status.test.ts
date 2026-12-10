@@ -29,8 +29,8 @@ function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
   };
 }
 
-/** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. `subs`: each `repo#n`'s sub-issues. */
-function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<string, SubIssue[]> = {}): GitHub {
+/** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. `subs`: each `repo#n`'s sub-issues. `actors`: who added `repo#n label` (default `owner`, an admin; anyone else reads). */
+function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<string, SubIssue[]> = {}, actors: Record<string, string> = {}): GitHub {
   return {
     async issuesWithLabel(repo, label) {
       if (failing.includes(`${repo} ${label}`)) throw new Error(`gh: can't reach ${repo}`);
@@ -42,7 +42,8 @@ function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<st
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
     missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async (repo, n) => subs[`${repo}#${n}`] ?? [], closeIssue: async () => {}, addSubIssue: async () => {},
-    labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner", comments: async () => [],
+    labelActor: async (repo, n, label) => actors[`${repo}#${n} ${label}`] ?? "owner", permission: async (_repo, user) => (user === "owner" ? "admin" : "read"),
+    viewer: async () => "owner", comments: async () => [],
   };
 }
 
@@ -217,8 +218,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
   const sub = (number: number, state: SubIssue["state"], labels: string[] = []): SubIssue => ({ repo: "acme/alpha", number, state, labels, body: "" });
 
   /** One poll of acme/alpha holding `issues` (with `subs` as sub-issues), then the stage lines it wrote. */
-  async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}, concurrency = 1) {
-    const f = createFactory(config({ concurrency, repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(memoryGitHub(issues, [], subs)));
+  async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}, concurrency = 1, actors: Record<string, string> = {}) {
+    const f = createFactory(config({ concurrency, repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(memoryGitHub(issues, [], subs, actors)));
     const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
     if (!claim.ok) throw new Error("claim failed");
     attachStatus(f, claim.holder);
@@ -282,6 +283,34 @@ describe("F12.1: status lists each request and feature with its stage and what i
     expect(stages).toEqual([
       { number: 5, title: "Themes", stage: "spec", wait: "waits for your approval (spec)" },
       { number: 6, title: "Search", stage: "plan", wait: "waits for your approval (plan)" },
+    ]);
+  });
+
+  it("says a free slot, not your approval, once a collaborator set the gate: a revise, an approved plan, a plan to draft", async () => {
+    const { spec, plan, awaitingApproval: wait, approved, changesRequested } = LABELS;
+    const stages = await stagesAfterPoll(
+      [
+        // The one slot goes to the oldest ready issue, so none of these runs this poll.
+        issue("acme/alpha", 1, "Older ready", "2026-11-01T00:00:00Z", [LABELS.ready]),
+        issue("acme/alpha", 5, "Themes", "2026-12-01T00:00:00Z", [spec, wait, changesRequested]),
+        issue("acme/alpha", 6, "Search", "2026-12-02T00:00:00Z", [plan, wait, approved, changesRequested]),
+        issue("acme/alpha", 7, "Export", "2026-12-03T00:00:00Z", [plan, wait, approved]),
+        issue("acme/alpha", 8, "Import", "2026-12-04T00:00:00Z", [plan]),
+        // A gate from a user without write access doesn't count: the document still waits for the owner.
+        issue("acme/alpha", 9, "Sync", "2026-12-05T00:00:00Z", [spec, wait, approved]),
+        issue("acme/alpha", 10, "Share", "2026-12-06T00:00:00Z", [plan, wait, changesRequested]),
+      ],
+      {},
+      1,
+      { [`acme/alpha#9 ${approved}`]: "mallory", [`acme/alpha#10 ${changesRequested}`]: "mallory" },
+    );
+    expect(stages.map((s) => [s.number, s.stage, s.wait])).toEqual([
+      [5, "spec", "waits for a free slot"],
+      [6, "plan", "waits for a free slot"],
+      [7, "plan", "waits for a free slot"],
+      [8, "plan", "waits for a free slot"],
+      [9, "spec", "waits for your approval (spec)"],
+      [10, "plan", "waits for your approval (plan)"],
     ]);
   });
 

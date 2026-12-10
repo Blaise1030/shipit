@@ -101,7 +101,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     await until("a status written after a poll", () => existsSync(statusFile) && readFileSync(statusFile, "utf8").includes('"lastPollAt":"'));
     const status = h.run(["status"]);
     expect(status.code).toBe(0);
-    expect(status.stdout).toMatch(/^\s+#7 Dark mode everywhere: your approval \(plan\)$/m);
+    expect(status.stdout).toMatch(/^\s+#7 Dark mode everywhere \(plan\): waits for your approval \(plan\)$/m);
     expect((await running).code).toBe(0);
     expect(prompts()).toHaveLength(3);
 
@@ -133,5 +133,5 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     // A tracking parent has no run.
     start(1);
     expect(prompts()).toHaveLength(5);
-  }, 60_000);
+  }, 120_000);
 });

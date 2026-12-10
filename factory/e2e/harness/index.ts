@@ -77,6 +77,11 @@ export interface FakeIssue {
   /** Bodies `gh issue comment` posted, in order. */
   comments?: string[];
   /**
+   * Who wrote each of `comments`, by index, as `gh issue view --json comments` answers: a comment
+   * without an entry is `owner`'s; `gh issue comment` and `gh issue close --comment` record `factory-bot`.
+   */
+  commentAuthors?: string[];
+  /**
    * The issue's label events, oldest first, as `gh api repos/<repo>/issues/<n>/events` serves them.
    * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
    */
@@ -128,6 +133,12 @@ ${RECORD(log)}
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const values = (name) => args.flatMap((a, i) => (a === name && i + 1 < args.length ? [args[i + 1]] : []));
+// A comment gh posts is factory-bot's; the ones before it without an author are owner's.
+const post = (issue, body) => {
+  const before = issue.comments ?? [];
+  issue.commentAuthors = [...before.map((_, n) => issue.commentAuthors?.[n] ?? "owner"), "factory-bot"];
+  issue.comments = [...before, body];
+};
 const list = (name) => values(name).flatMap((v) => v.split(",")).filter(Boolean);
 const state = fs.existsSync(${state}) ? JSON.parse(fs.readFileSync(${state}, "utf8")) : { issues: [] };
 const repo = values("-R")[0] ?? values("--repo")[0];
@@ -175,21 +186,21 @@ if (args[0] === "issue" && args[1] === "list") {
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
   const body = args.find((a) => a.startsWith("--body="))?.slice("--body=".length) ?? values("--body")[0];
   if (body === undefined) { process.stderr.write("fake gh: issue comment without --body\\n"); process.exit(1); }
-  issue.comments = [...(issue.comments ?? []), body];
+  post(issue, body);
   fs.writeFileSync(${state}, JSON.stringify(state));
 } else if (args[0] === "issue" && args[1] === "close") {
   // gh issue close <n> -R <repo> [--comment=<c>]: CLOSED, with the comment posted.
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
   const comment = args.find((a) => a.startsWith("--comment="))?.slice("--comment=".length) ?? values("--comment")[0];
-  if (comment !== undefined) issue.comments = [...(issue.comments ?? []), comment];
+  if (comment !== undefined) post(issue, comment);
   issue.state = "CLOSED";
   fs.writeFileSync(${state}, JSON.stringify(state));
 } else if (args[0] === "issue" && args[1] === "view") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
   const fields = list("--json");
-  const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body) => ({ body })) : issue[f] ?? ""]));
+  const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body, n) => ({ body, author: { login: issue.commentAuthors?.[n] ?? "owner" } })) : issue[f] ?? ""]));
   process.stdout.write(JSON.stringify(out) + "\\n");
 } else if (args[0] === "api" && args[1] !== "graphql") {
   // REST, like GitHub: an issue's events a page at a time (per_page, page), and a user's permission.
