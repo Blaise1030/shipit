@@ -1,6 +1,6 @@
-// What the factory writes when a run ends without DONE (spec § Who writes what).
-// BLOCKED: buildkit has labelled and commented, so the factory only frees the issue.
-// A failure or a timeout: buildkit couldn't, so the factory blocks it with one comment.
+// What the factory writes when a run ends without an expected report (spec § Who writes what; intake rule 6).
+// A ready issue's BLOCKED: buildkit has labelled and commented, so the factory only frees the issue.
+// A stage's unexpected ending, or any failure or timeout: the factory blocks it with one comment.
 import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";
 import type { Gate, Stage } from "./stages.ts";
@@ -11,7 +11,7 @@ type Unfinished = Exclude<RunResult, Finished>;
 export type Report = Extract<RunResult, Finished | { kind: "blocked" }>;
 
 /** `gate`: the gate the run answered (stages.ts), which decides what a blocked stage keeps. */
-export interface EndedRun { repo: string; issue: number; stage: Stage | null; gate?: Gate; run: Run }
+export interface EndedRun { repo: string; issue: number; stage: Stage | null; gate: Gate; run: Run }
 
 /** Whether the run ended with a report line, rather than failing or timing out. */
 export function isReport(result: RunResult): result is Report {
@@ -26,9 +26,15 @@ export function reportLine(result: Report): string {
   return `${result.kind === "questions" ? "QUESTIONS" : "TRACKED"}: ${result.issues.map((n) => `#${n}`).join(", ")}`;
 }
 
-/** How the owner retries a blocked issue: a request or other stage keeps its label; a ready issue lost ready at its claim. */
-function retryHow(f: Factory, stage: Stage | null): string {
-  return stage === null ? "add the ready label again" : `remove the \`${f.config.labels.blocked}\` label`;
+/**
+ * How the owner retries a blocked issue: a request or other stage keeps its label; a ready issue lost
+ * ready at its claim. An approved plan's run lost awaiting approval (freed), so its retry drafts the
+ * plan again, and the comment says so.
+ */
+function retryHow(f: Factory, stage: Stage | null, gate: Gate = null): string {
+  if (stage === null) return "add the ready label again";
+  const remove = `remove the \`${f.config.labels.blocked}\` label`;
+  return stage === "plan" && gate === "approved" ? `${remove}: the factory drafts the plan again for your approval` : remove;
 }
 
 /**
@@ -52,7 +58,7 @@ export async function settleUnexpected(f: Factory, a: EndedRun, line: string, wh
   const { blocked } = f.config.labels;
   await f.github.setLabels(a.repo, a.issue, [blocked], freed(f, a));
   try {
-    await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with this report, and ${why}:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage)}.\n\nLog: \`${a.run.logFile}\``);
+    await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with this report, and ${why}:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage, a.gate)}.\n\nLog: \`${a.run.logFile}\``);
   } catch (err) {
     f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }
@@ -82,7 +88,7 @@ export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinish
   }
   await f.github.setLabels(a.repo, a.issue, [blocked], freed(f, a));
   try {
-    await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile, retryHow(f, a.stage)));
+    await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile, retryHow(f, a.stage, a.gate)));
   } catch (err) {
     f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }

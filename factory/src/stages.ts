@@ -89,9 +89,9 @@ const CRITERIA_UNCLEAR = /^BLOCKED: criteria unclear; proposed: (.*\S.*)$/;
  * or null when blocked.ts applies: a failure, a timeout, or a report its row doesn't expect. Too big
  * and criteria unclear are a request's expected endings: it moves to spec, or waits on its question
  * (rule 2). Any other BLOCKED is rule 6's, as for every stage: blocked.ts blocks it with a comment
- * saying how to retry (F7.1). A spec or plan's
- * report removes changes requested (F6.2) and, unless it awaits approval again, awaiting approval
- * (rule 6); awaiting approval removes any approved and changes requested (rule 5).
+ * saying how to retry (F7.1). A spec or plan's report removes changes requested (F6.2) and, unless
+ * it awaits approval again, awaiting approval (rule 6); awaiting approval removes any approved and
+ * changes requested (rule 5).
  */
 export function onReport(stage: Stage | null, result: RunResult, cfg: FactoryConfig, gate: Gate = null): Relabel | null {
   const { building, blocked, inReview, request, spec, plan, tracking, awaitingApproval, approved, changesRequested } = cfg.labels;

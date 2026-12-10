@@ -187,6 +187,17 @@ describe("a failed stage (intake F7)", () => {
     }
   });
 
+  it("F7.1 (owner decision 2): an approved plan's blocked comment says the retry drafts the plan again for approval", async () => {
+    for (const result of [DONE, { kind: "failed", exitCode: 1, tail: ["x"] }] as RunResult[]) {
+      const { issue } = await endRun(result, undefined, undefined, [plan, awaitingApproval, approved]);
+      expect(issue.comments, result.kind).toHaveLength(1);
+      expect(issue.comments[0], result.kind).toMatch(/drafts? the plan again for your approval/);
+    }
+    // Any other stage's comment doesn't promise a redraft.
+    const { issue } = await endRun(DONE, undefined, undefined, [spec]);
+    expect(issue.comments[0]).not.toMatch(/again for your approval/);
+  });
+
   it("F7.2: an issue with a stage label and blocked isn't runnable, whatever its gate", async () => {
     const { changesRequested } = LABELS;
     for (const labels of [[request, blocked], [spec, blocked], [plan, blocked], [spec, awaitingApproval, changesRequested, blocked], [plan, awaitingApproval, approved, blocked]]) {
