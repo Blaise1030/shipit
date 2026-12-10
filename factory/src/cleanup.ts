@@ -2,6 +2,7 @@
 // holds work that exists nowhere else (spec F4).
 import type { Factory } from "./poll.ts";
 import { worktreePath } from "./poll.ts";
+import { noteLabelled } from "./settings.ts";
 import { hasUnsavedWork, removeWorktree } from "./worktree.ts";
 import { existsSync } from "node:fs";
 
@@ -13,7 +14,9 @@ type CleanupFactory = Pick<Factory, "config" | "github" | "log" | "warn"> & { cl
 /** Every watched repo's in-review issues, open or closed (a merged PR closes its issue). */
 export async function cleanup(f: CleanupFactory): Promise<void> {
   for (const repo of f.config.repos) {
-    for (const issue of await f.github.issuesWithLabel(repo.github, f.config.labels.inReview, "all")) {
+    const inReview = await f.github.issuesWithLabel(repo.github, f.config.labels.inReview, "all");
+    noteLabelled(f, repo.github, "inReview", inReview.length > 0); // part 3, F5.5: Settings can't move this repo
+    for (const issue of inReview) {
       // Ready again (say after a kept worktree): a new run works in that worktree, and the old PR still reads done.
       if ([...f.claimed, ...f.active].some((c) => c.repo === repo.github && c.issue === issue.number)) continue;
       try {

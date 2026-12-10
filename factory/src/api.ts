@@ -95,7 +95,7 @@ async function putSettings(f: Factory, req: IncomingMessage, res: ServerResponse
   if (file === null) return;
   const got = await bodyOf(req, res);
   if (got === null) return;
-  const saved = writeSettings(file, got.body as Settings, busyRepos(currentState(f)));
+  const saved = writeSettings(file, got.body as Settings, busyRepos(f));
   if (!saved.ok) return json(res, 400, { errors: saved.errors });
   f.log(`Settings saved to ${file}`);
   res.writeHead(204, { "Cache-Control": "no-store" }).end();

@@ -125,28 +125,38 @@ describe("saved settings apply without a restart", () => {
     }
   }, 60_000);
 
-  it("F5.5: removing or moving a repo with an in-review issue answers 400 and leaves the file as it was", async () => {
+  it("F5.5: removing or moving a repo with an in-review issue answers 400, saves nothing else, and leaves the file as it was", async () => {
     const beta = h.addRepo("beta", sdlcFiles());
     h.writeConfig(`pollIntervalSeconds: 0.2\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n  - github: acme/beta\n    path: ${beta}\n`);
-    h.setIssues([{ repo: "acme/beta", number: 5, title: "in review", createdAt: "2026-12-01T00:00:00Z", labels: [IN_REVIEW] }]);
+    // Closed while its PR is still open: the graph no longer shows it, but it keeps the label, and cleanup will act on it.
+    h.setIssues([{
+      repo: "acme/beta", number: 5, title: "in review", createdAt: "2026-12-01T00:00:00Z", labels: [IN_REVIEW],
+      state: "CLOSED", prs: [{ url: "https://github.com/acme/beta/pull/6", state: "OPEN" }],
+    }]);
     const factory = h.start(["start", "--max-polls", "200"], { timeoutMs: 60_000 });
     try {
       const url = await factory.ui;
-      // The first poll's state holds beta's in-review row.
-      await until("beta's row", async () => ((await api(url, "GET", "/api/state")).body as { rows: unknown[] }).rows.length > 0);
-      const settings = (await api(url, "GET", "/api/settings")).body as { repos: { github: string; path: string }[] };
+      // Two polls have listed beta's in-review issues, closed ones included.
+      const reads = () => h.calls("gh").filter((c) => c.argv.includes("acme/beta") && c.argv.includes(IN_REVIEW) && c.argv.includes("all")).length;
+      await until("two polls", () => reads() >= 2);
+      const settings = (await api(url, "GET", "/api/settings")).body as { concurrency: number; repos: { github: string; path: string }[] };
       const before = readFileSync(file, "utf8");
       const message = "acme/beta has running or in-review issues; change it when they're done";
 
-      const removed = await api(url, "PUT", "/api/settings", { ...settings, repos: settings.repos.filter((r) => r.github !== "acme/beta") });
+      // With another change in the same save: it isn't written either.
+      const removed = await api(url, "PUT", "/api/settings", { ...settings, concurrency: 5, repos: settings.repos.filter((r) => r.github !== "acme/beta") });
       expect(removed.status).toBe(400);
       expect(removed.body).toEqual({ errors: [{ path: "repos", message }] });
       expect(readFileSync(file, "utf8")).toBe(before);
 
-      const moved = await api(url, "PUT", "/api/settings", { ...settings, repos: settings.repos.map((r) => (r.github === "acme/beta" ? { ...r, path: h.repo } : r)) });
+      const moved = await api(url, "PUT", "/api/settings", { ...settings, concurrency: 5, repos: settings.repos.map((r) => (r.github === "acme/beta" ? { ...r, path: h.repo } : r)) });
       expect(moved.status).toBe(400);
       expect(moved.body).toEqual({ errors: [{ path: "repos[1].path", message }] });
       expect(readFileSync(file, "utf8")).toBe(before);
+
+      // The other repo isn't busy: removing it saves.
+      const other = await api(url, "PUT", "/api/settings", { ...settings, repos: settings.repos.filter((r) => r.github !== "acme/widget") });
+      expect(other.status).toBe(204);
     } finally {
       await factory.stop();
     }
