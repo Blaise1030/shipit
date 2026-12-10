@@ -6,7 +6,7 @@ import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writ
 import { dirname } from "node:path";
 import { expandHome, type RepoConfig } from "./config.ts";
 import type { GitHub, Issue, SubIssue } from "./github.ts";
-import { buildState, type State } from "./graph.ts";
+import { buildState, withPending, type State } from "./graph.ts";
 import type { Factory } from "./poll.ts";
 import { oldestFirst } from "./queue.ts";
 import { lastState } from "./repoHealth.ts";
@@ -263,6 +263,12 @@ export async function waitOf(f: Factory, repo: string, issue: number, stage: Sta
 /** The graph state the last poll built, held in memory for the UI (F6.1); null before the first poll. */
 export function currentState(f: Factory): State | null {
   return states.get(f) ?? null;
+}
+
+/** F3.10: marks `issue`'s nodes pending after a UI action, until the next poll builds the state again. */
+export function markPending(f: Factory, repo: string, issue: number, action: string): void {
+  const state = states.get(f);
+  if (state) states.set(f, withPending(state, repo, issue, action));
 }
 
 /** A poll step: writes the status file, whole, by renaming a finished temp file over it, and builds the graph state from the same reads. */

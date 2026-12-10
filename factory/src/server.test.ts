@@ -21,6 +21,8 @@ function countingGitHub(): { github: GitHub; calls: () => number } {
       label === DEFAULT_LABELS.spec ? [{ number: 7, title: "Dark mode", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [label, DEFAULT_LABELS.awaitingApproval] }] : [],
     subIssues: async () => [],
     labelActor: async () => null,
+    issue: async (_repo, n) => ({ number: n, title: "Dark mode", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [DEFAULT_LABELS.spec, DEFAULT_LABELS.awaitingApproval], state: "OPEN" as const }),
+    setLabels: async () => {},
   };
   const github = new Proxy(base, {
     get(target, key: string) {
@@ -52,14 +54,14 @@ function factory(github: GitHub): Factory {
 
 interface Reply { status: number; headers: Record<string, string | string[] | undefined>; body: string }
 
-/** One request to the server, with exactly the headers given (Node adds Host unless `host` sets it). */
-function get(port: number, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Reply> {
+/** One request to the server, with exactly the headers given (Node adds Host unless `host` sets it), and `send` as its body. */
+function get(port: number, path: string, headers: Record<string, string> = {}, method = "GET", send?: string): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const req = httpRequest({ host: "127.0.0.1", port, path, method, headers, setHost: !("Host" in headers) }, (res) => {
       let body = "";
       res.setEncoding("utf8").on("data", (c: string) => { body += c; }).on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body }));
     });
-    req.on("error", reject).end();
+    req.on("error", reject).end(send);
   });
 }
 
@@ -202,7 +204,43 @@ describe("the UI server", () => {
     }
     expect(calls()).toBe(polled);
     // Unknown API routes and methods.
+    expect((await get(port, "/api/actions", t)).status).toBe(405);
     expect((await get(port, "/api/nope", t)).status).toBe(404);
     expect((await get(port, "/api/state", t, "DELETE")).status).toBe(405);
+  });
+
+  it("POST /api/actions: behind the token, Host and Origin checks; JSON only; answers what the action did, and the next state shows it pending", async () => {
+    const { github, calls } = countingGitHub();
+    const f = factory(github);
+    const port = await serve(f);
+    const claim = claimStatus(join(dir, "status.json"), { pid: 1, alive: () => false });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await writeStatus(f);
+    const polled = calls();
+    const t = { "X-Shipit-Token": TOKEN, "Content-Type": "application/json" };
+    const approve = JSON.stringify({ repo: "acme/widget", issue: 7, action: "approve" });
+    const post = (headers: Record<string, string>, body = approve) => get(port, "/api/actions", headers, "POST", body);
+
+    // F1.3, F1.4: no token, another site's page, or another Host gets nowhere near GitHub.
+    expect((await post({ "Content-Type": "application/json" })).status).toBe(401);
+    expect((await post({ ...t, Origin: "http://evil.test" })).status).toBe(403);
+    expect((await post({ ...t, Host: "evil.test" })).status).toBe(403);
+    // Only JSON, of a sensible size: a form post can't be one.
+    expect((await post({ ...t, "Content-Type": "text/plain" })).status).toBe(415);
+    expect((await post({ ...t, "Content-Type": "application/x-www-form-urlencoded" })).status).toBe(415);
+    expect((await post(t, "{not json")).status).toBe(400);
+    expect((await post(t, JSON.stringify({ repo: "acme/widget", issue: 7, action: "requestChanges", text: "x".repeat(300_000) }))).status).toBe(413);
+    expect(calls()).toBe(polled);
+
+    const ok = await post({ ...t, "Content-Type": "application/json; charset=utf-8" });
+    expect(ok.status).toBe(204);
+    const state = JSON.parse((await get(port, "/api/state", { "X-Shipit-Token": TOKEN })).body) as State;
+    expect(state.rows[0]!.nodes.find((n) => n.kind === "spec")).toMatchObject({ state: "pending", pending: "approve" });
+
+    // A 400 carries its reason as JSON.
+    const bad = await post(t, JSON.stringify({ repo: "acme/widget", issue: 7, action: "requestChanges", text: " " }));
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toEqual({ error: expect.stringMatching(/^text/) });
   });
 });

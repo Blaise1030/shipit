@@ -28,6 +28,7 @@ function config(concurrency: number): FactoryConfig {
 function memoryGitHub(issues: FakeIssue[]) {
   const lists: string[] = [];
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) {
       lists.push(label);
       return issues.filter((i) => repo === "acme/widget" && i.labels.includes(label));
@@ -105,6 +106,7 @@ describe("resume after a restart (F3.4)", () => {
       { ...issue(9, [LABELS.building], "2026-12-09T00:00:00Z"), repo: "acme/gadget" },
     ];
     const github: GitHub = {
+      issue: async () => { throw new Error("gh issue view: not used here"); },
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
       async comment() {},

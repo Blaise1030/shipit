@@ -28,6 +28,7 @@ const config: FactoryConfig = {
 async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> = () => ({}), during?: (gh: GitHub) => Promise<void>, labels: string[] = [LABELS.ready]) {
   const issue = { number: 7, title: "#7", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [...labels], comments: [] as string[] };
   const memory: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(_repo, label) { return issue.labels.includes(label) ? [issue] : []; },
     async setLabels(_repo, _n, add, remove) { issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add]; },
     async comment(_repo, _n, body) { issue.comments.push(body); },

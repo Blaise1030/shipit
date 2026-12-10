@@ -67,6 +67,11 @@ function featureRow(repo: string, r: CollectedRequest): GraphRow {
     id: `${id}/${kind}`, kind, label: LABEL[kind], url: issueUrl(repo, r.number), issue: r.number, createdAt: r.createdAt,
     ...(current ? stageState(r.wait) : { state: "done" as const }),
   });
+  /** A spec or plan in `yourTurn` names its document, so the Inbox offers Approve and Request changes (F3.1, F3.2). */
+  const docNode = (kind: "spec" | "plan", current: boolean): GraphNode => {
+    const node = stageNode(kind, current);
+    return node.state === "yourTurn" ? { ...node, doc: kind } : node;
+  };
   const questions = [...r.questions].sort((a, b) => a.number - b.number).map((q): GraphNode => ({
     id: `${id}/q${q.number}`, kind: "question", label: `Question #${q.number}`, url: issueUrl(q.repo, q.number), issue: q.number, createdAt: null,
     // An open question with answered waits for the factory to close it (questions.ts closeAnswered).
@@ -76,27 +81,48 @@ function featureRow(repo: string, r: CollectedRequest): GraphRow {
   const nodes: GraphNode[] = [
     stageNode("request", r.stage === "request"),
     ...questions,
-    ...reached.map((doc) => stageNode(doc, doc === r.stage)),
+    ...reached.map((doc) => docNode(doc, doc === r.stage)),
     { id: `${id}/next`, ...NEXT[r.stage], state: "next", url: null, issue: null, createdAt: null },
   ];
   const edges = nodes.slice(1).map((n, i): [string, string] => [nodes[i]!.id, n.id]);
-  const row = { id, repo, issue: r.number, title: r.title, closed: false, closedAt: null, nodes, edges };
+  return withFingerprint({ id, repo, issue: r.number, title: r.title, closed: false, closedAt: null, nodes, edges });
+}
+
+function withFingerprint(row: Omit<GraphRow, "fingerprint">): GraphRow {
   return { ...row, fingerprint: hash(row).slice(0, 16) };
+}
+
+function withEtag(content: Omit<State, "etag">): State {
+  return { etag: hash(content).slice(0, 32), ...content };
+}
+
+/**
+ * F3.10: the state with `repo`'s nodes for `issue` that wait on the owner (`yourTurn` or `blocked`)
+ * marked `pending`, naming `action`, until the next poll's state replaces it. Their rows get a new
+ * fingerprint and the state a new etag; every other row is the same object.
+ */
+export function withPending(state: State, repo: string, issue: number, action: string): State {
+  const acted = (n: GraphNode) => n.issue === issue && (n.state === "yourTurn" || n.state === "blocked");
+  const rows = state.rows.map((row) => {
+    if (row.repo !== repo || !row.nodes.some(acted)) return row;
+    const { fingerprint: _, ...rest } = row;
+    return withFingerprint({ ...rest, nodes: row.nodes.map((n) => (acted(n) ? { ...n, state: "pending" as const, pending: action } : n)) });
+  });
+  const { etag: _, ...content } = state;
+  return withEtag({ ...content, rows });
 }
 
 /** The state before the first poll: no rows yet. */
 export function emptyState(repos: string[]): State {
-  const content = { lastPollAt: null, repos, rows: [] };
-  return { etag: hash(content).slice(0, 32), ...content };
+  return withEtag({ lastPollAt: null, repos, rows: [] });
 }
 
 /** The state from one poll's reads: one row per request, oldest first within each repo, in config order. */
 export function buildState(collected: CollectedRepo[], previous: State | null, now: Date): State {
   void previous; // closed rows stay from the previous state: slice 3
-  const content = {
+  return withEtag({
     lastPollAt: now.toISOString(),
     repos: collected.map((c) => c.github),
     rows: collected.flatMap((c) => c.requests.map((r) => featureRow(c.github, r))),
-  };
-  return { etag: hash(content).slice(0, 32), ...content };
+  });
 }

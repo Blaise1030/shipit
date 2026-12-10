@@ -128,6 +128,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
   ];
   const seen: string[] = [];
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) { seen.push(label); return issues.filter((i) => i.repo === repo && i.labels.includes(label)) as Issue[]; },
     async setLabels(repo, n, add, remove) {
       seen.push(...add, ...remove);

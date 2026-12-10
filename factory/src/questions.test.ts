@@ -30,6 +30,7 @@ function memoryGitHub(issues: FakeIssue[]) {
   const fail = new Set<string>();
   const find = (n: number) => issues.find((i) => i.number === n)!;
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(_repo, label) {
       return issues.filter((i) => i.state === "OPEN" && i.labels.includes(label));
     },

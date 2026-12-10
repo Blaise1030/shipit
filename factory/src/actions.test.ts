@@ -1,0 +1,249 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, uiMarker } from "./actions.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, type Factory } from "./poll.ts";
+import { attachStatus, claimStatus, currentState, writeStatus } from "./status.ts";
+import { mayActOn } from "./trust.ts";
+
+const w = "acme/widget";
+const { spec, plan, awaitingApproval: AWAIT, approved: APPROVED, changesRequested: CHANGES, building } = DEFAULT_LABELS;
+const MARKER = "<!-- shipit-factory:awaiting -->";
+const PR = `https://github.com/${w}/pull/20`;
+const SHA_TIE_ORDER = "9935c5520055";
+
+type Comment = { author: string | null; body: string };
+type FakeIssue = Issue & { comments: Comment[]; state?: "OPEN" | "CLOSED" };
+
+/**
+ * One repo's issues in memory, a PR among them (GitHub serves a PR as an issue too): setLabels really
+ * changes them and comment really posts, as `factory`, the factory's own login. `failLabels` makes the
+ * next that many setLabels calls throw. `events` is the label events feed: empty unless a test fills it.
+ */
+function memoryGitHub(issues: FakeIssue[]) {
+  const calls: string[] = [];
+  const events = new Map<string, string>();
+  let failLabels = 0;
+  const find = (n: number) => {
+    const i = issues.find((x) => x.number === n);
+    if (!i) throw new Error(`gh: no issue #${n}`);
+    return i;
+  };
+  const github: GitHub = {
+    async issuesWithLabel(_repo, label) { return issues.filter((i) => i.labels.includes(label) && i.state !== "CLOSED"); },
+    async issue(_repo, n) {
+      calls.push(`issue ${n}`);
+      const { comments: _c, ...rest } = find(n);
+      return { ...rest, state: rest.state ?? "OPEN" };
+    },
+    async setLabels(_repo, n, add, remove) {
+      calls.push(`setLabels ${n} +${add.join(",")} -${remove.join(",")}`);
+      if (failLabels > 0) {
+        failLabels--;
+        throw new Error("HTTP 502: Server Error");
+      }
+      const i = find(n);
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
+    },
+    async comment(_repo, n, body) { calls.push(`comment ${n}`); find(n).comments.push({ author: "factory", body }); },
+    async hasCommentWithMarker(_repo, n, marker) { return find(n).comments.some((c) => c.body.includes(marker)); },
+    async comments(_repo, n) { return find(n).comments; },
+    linkedPr: async () => null,
+    missingLabels: async () => [], createLabels: async () => {},
+    createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
+    labelActor: async (_repo, n, label) => events.get(`${n} ${label}`) ?? null,
+    permission: async (_repo, user) => (user === "owner" ? "admin" : "none"),
+    viewer: async () => "factory",
+  };
+  return { github, calls, events, failNextLabels: (n: number) => { failLabels = n; } };
+}
+
+const awaitingComment = (doc: "spec" | "plan", pr = PR, author = "factory"): Comment =>
+  ({ author, body: `${MARKER}\nThe ${doc} is ready for your approval.\n\n- Document: \`docs/${doc}s/x.md\`\n- PR: ${pr}\n` });
+
+/** A spec or plan awaiting approval, with the factory's awaiting comment naming PR #20. */
+const awaiting = (number: number, stage: string, labels: string[] = []): FakeIssue => ({
+  number, title: `Feature ${number}`, body: "", createdAt: `2026-12-0${number}T00:00:00Z`, labels: [stage, AWAIT, ...labels],
+  comments: [awaitingComment(stage === spec ? "spec" : "plan")],
+});
+const pr20 = (): FakeIssue => ({ number: 20, title: "PR 20", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [], comments: [] });
+
+function config(): FactoryConfig {
+  return {
+    pollIntervalSeconds: 60, concurrency: 1, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs",
+    models: {}, labels: DEFAULT_LABELS, allowedTools: ["Read"], ui: { port: 0 }, repos: [{ github: w, path: "/src/widget" }],
+  };
+}
+
+function factory(github: GitHub): Factory {
+  return createFactory(config(), {
+    github, startRun: () => { throw new Error("no runs"); }, fetchDefaultTip: async () => "abc", readAtCommit: async () => null,
+    ensureWorktree: async () => "created", log: () => {}, warn: () => {},
+  });
+}
+
+const labelsOf = (issues: FakeIssue[], n: number) => issues.find((i) => i.number === n)!.labels;
+const commentsOf = (issues: FakeIssue[], n: number) => issues.find((i) => i.number === n)!.comments.map((c) => c.body);
+
+describe("POST /api/actions: approve and request changes", () => {
+  it("F3.1: Approve on a spec or plan awaiting approval adds approved, and changes nothing else", async () => {
+    const issues = [awaiting(7, spec), awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 204 });
+    expect(await act(f, { repo: w, issue: 8, action: "approve" })).toEqual({ status: 204 });
+
+    expect(labelsOf(issues, 7)).toEqual([spec, AWAIT, APPROVED]);
+    expect(labelsOf(issues, 8)).toEqual([plan, AWAIT, APPROVED]);
+    // No comment anywhere: an approval is the label alone.
+    expect(gh.calls.filter((c) => c.startsWith("comment"))).toEqual([]);
+  });
+
+  it("F3.2: Request changes posts the text on the PR named in the factory's awaiting comment, then adds changes requested", async () => {
+    // A later awaiting-marked comment by someone else names another PR: only the factory's own counts.
+    const doc = awaiting(8, plan);
+    doc.comments.push(awaitingComment("plan", `https://github.com/${w}/pull/66`, "mallory"));
+    const issues = [doc, pr20(), { ...pr20(), number: 66, title: "PR 66" }];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 204 });
+
+    expect(commentsOf(issues, 20)).toEqual([`Tie order?\n\n${uiMarker("requestChanges", "Tie order?")}`]);
+    expect(commentsOf(issues, 66)).toEqual([]);
+    expect(labelsOf(issues, 8)).toEqual([plan, AWAIT, CHANGES]);
+    // The comment first, then the label: a failed comment never leaves a label without its reason.
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual(["comment 20", `setLabels 8 +${CHANGES} -`]);
+  });
+
+  it("F3.6: Request changes with empty or whitespace-only text answers 400, and nothing is read, posted or labelled", async () => {
+    const issues = [awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    for (const text of [undefined, "", "   \n\t "]) {
+      const reply = await act(f, { repo: w, issue: 8, action: "requestChanges", ...(text === undefined ? {} : { text }) });
+      expect(reply).toMatchObject({ status: 400 });
+    }
+    expect(gh.calls).toEqual([]);
+    expect(labelsOf(issues, 8)).toEqual([plan, AWAIT]);
+  });
+
+  it("answers 400 to a body that isn't one of its actions on a configured repo, before calling GitHub", async () => {
+    const gh = memoryGitHub([awaiting(7, spec)]);
+    const f = factory(gh.github);
+    for (const body of [null, "approve", {}, { repo: "evil/repo", issue: 7, action: "approve" }, { repo: w, issue: "7", action: "approve" },
+      { repo: w, issue: 0, action: "approve" }, { repo: w, issue: 7, action: "merge" }, { repo: w, issue: 7, action: "requestChanges", text: 5 },
+      { repo: w, issue: 7, action: "requestChanges", text: "x".repeat(60_001) }]) {
+      expect(await act(f, body)).toMatchObject({ status: 400 });
+    }
+    expect(gh.calls).toEqual([]);
+  });
+
+  it("F3.7: an action whose issue no longer has the labels it needs answers 409 with its stage and wait, read from GitHub, and changes nothing", async () => {
+    // #7 lost awaiting approval; #8 is building; #9 is closed; #10 has no stage label at all.
+    const lost: FakeIssue = { ...awaiting(7, spec), labels: [spec] };
+    const runningPlan = awaiting(8, plan, [building]);
+    const closed: FakeIssue = { ...awaiting(9, spec), state: "CLOSED" };
+    const plain: FakeIssue = { ...awaiting(10, spec), labels: ["factory:in-review"] };
+    const issues = [lost, runningPlan, closed, plain, pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 409, body: { stage: "spec", wait: "waits for a free slot" } });
+    expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 409, body: { stage: "plan", wait: "running" } });
+    expect(await act(f, { repo: w, issue: 9, action: "approve" })).toEqual({ status: 409, body: { stage: "spec", wait: "closed" } });
+    expect(await act(f, { repo: w, issue: 10, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "not a spec or plan" } });
+
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
+    expect(labelsOf(issues, 7)).toEqual([spec]);
+    expect(commentsOf(issues, 20)).toEqual([]);
+  });
+
+  it("F3.7: Request changes with no PR in the factory's awaiting comment answers 409 and posts nothing", async () => {
+    const doc: FakeIssue = { ...awaiting(8, plan), comments: [awaitingComment("plan", PR, "mallory")] };
+    const issues = [doc, pr20()];
+    const gh = memoryGitHub(issues);
+
+    const reply = await act(factory(gh.github), { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" });
+
+    expect(reply).toEqual({ status: 409, body: { stage: "plan", wait: "waits for your approval (plan)", error: "no PR in the factory's awaiting comment" } });
+    expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
+  });
+
+  it("F3.8: a comment that posted and a label that failed answers 502; resending labels it without a second comment", async () => {
+    const issues = [awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+    gh.failNextLabels(1);
+
+    const first = await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" });
+    expect(first).toEqual({ status: 502, body: { error: "Comment posted; label not added: HTTP 502: Server Error" } });
+    expect(commentsOf(issues, 20)).toHaveLength(1);
+    expect(commentsOf(issues, 20)[0]).toMatch(/\n<!-- shipit-factory:ui requestChanges [0-9a-f]{12} -->$/);
+    expect(labelsOf(issues, 8)).toEqual([plan, AWAIT]);
+
+    expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 204 });
+    expect(commentsOf(issues, 20)).toHaveLength(1);
+    expect(labelsOf(issues, 8)).toEqual([plan, AWAIT, CHANGES]);
+  });
+
+  it("F3.8: the ui marker is the action and the first 12 hex of the text's sha256", () => {
+    // From `printf "Tie order?" | shasum -a 256`, run by hand.
+    expect(uiMarker("requestChanges", "Tie order?")).toMatch(/^<!-- shipit-factory:ui requestChanges [0-9a-f]{12} -->$/);
+    expect(uiMarker("requestChanges", "Tie order?")).toBe(`<!-- shipit-factory:ui requestChanges ${SHA_TIE_ORDER} -->`);
+    expect(uiMarker("requestChanges", "Tie order!")).not.toBe(uiMarker("requestChanges", "Tie order?"));
+    expect(uiMarker("answer", "Tie order?")).not.toBe(uiMarker("requestChanges", "Tie order?"));
+  });
+
+  it("F3.9: a label the action added is trusted by the next claim while the events feed doesn't show it yet", async () => {
+    const issues = [awaiting(7, spec), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+
+    expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 204 });
+
+    // The feed shows no actor for approved yet; without the record, mayActOn would call it untrusted and comment.
+    expect(await mayActOn(f, w, 7, APPROVED)).toBe("yes");
+    expect(commentsOf(issues, 7)).toHaveLength(1);
+  });
+});
+
+describe("F3.10: a successful action shows pending until the next poll", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "actions-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("marks the acted-on node pending with the action's name, with a new etag and row fingerprint; the next poll replaces it", async () => {
+    const issues = [awaiting(7, spec), awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    // Gate labels the owner adds count as theirs once the feed shows them.
+    gh.events.set(`7 ${APPROVED}`, "owner");
+    const f = factory(gh.github);
+    const claim = claimStatus(join(dir, "status.json"));
+    if (!claim.ok) throw new Error("status file taken");
+    attachStatus(f, claim.holder);
+    await writeStatus(f);
+    const before = currentState(f)!;
+    const node = (s: typeof before, n: number) => s.rows.find((r) => r.issue === n)!.nodes.find((x) => x.kind === (n === 7 ? "spec" : "plan"))!;
+    expect(node(before, 7)).toMatchObject({ state: "yourTurn", doc: "spec" });
+
+    expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 204 });
+
+    const after = currentState(f)!;
+    expect(node(after, 7)).toMatchObject({ state: "pending", pending: "approve" });
+    expect(after.etag).not.toBe(before.etag);
+    expect(after.rows[0]!.fingerprint).not.toBe(before.rows[0]!.fingerprint);
+    // Only the acted-on node changes.
+    expect(node(after, 8)).toEqual(node(before, 8));
+    expect(after.rows[1]).toEqual(before.rows[1]);
+
+    // The next poll's state replaces it: #7 now has a trusted approval, so it waits for a slot.
+    await writeStatus(f);
+    expect(node(currentState(f)!, 7).state).not.toBe("pending");
+  });
+});
