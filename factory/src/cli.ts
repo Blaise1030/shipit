@@ -64,9 +64,12 @@ async function start(args: string[]): Promise<number> {
     return 1;
   }
   // Ctrl-C and SIGTERM skip `finally`: release the file first, or it names a pid the OS can reuse.
+  let endSessions: (() => void) | undefined;
   const onSignal = (signal: NodeJS.Signals) => {
+    endSessions?.();
     releaseStatus(claim.holder);
-    process.exit(128 + constants.signals[signal]);
+    // A tick later, so the close frames sent to the open Terminal pages leave first (F3.4).
+    setTimeout(() => process.exit(128 + constants.signals[signal]), 100);
   };
   process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
   try {
@@ -92,6 +95,7 @@ async function start(args: string[]): Promise<number> {
       process.stderr.write(`${(err as Error).message}\n`);
       return 1;
     }
+    endSessions = ui.endSessions;
     try {
       // F1.8: without a built UI, how to build it instead of the URL; the API is served either way.
       process.stdout.write(`${uiLine(ui.port, token, UI_DIR)}\n`);
