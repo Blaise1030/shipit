@@ -128,3 +128,29 @@ test("F10.5: any question becomes a QUESTIONS sub-issue; BLOCKED only for what a
   // the ask skill's generic "end BLOCKED with the question" doesn't apply to shipkit
   assert.match(o, /instead of the `ask` skill's `BLOCKED` with the question/i);
 });
+
+test("F6.4: a Revise: line edits the existing draft on the same PR for each comment, summarises the changes on the PR once, and ends AWAITING_APPROVAL", () => {
+  const r = para("`Revise:`");
+  // the factory's line, as stages.ts writes it: the issue, the PR and the awaiting marker
+  assert.ok(
+    r.includes("`Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`"),
+    "quotes the factory's Revise: line",
+  );
+  // which comments: both places, only after the latest awaiting comment, and that comment is the factory's own
+  assert.match(r, /comments on `#<n>` and on the PR/i);
+  assert.match(r, /after the latest comment marked `<!-- shipit-factory:awaiting -->`[^\n]*posted by your own `gh` user/i);
+  // anyone can comment on a public repo: only collaborators with write access steer the draft
+  assert.match(r, /only comments by[^\n]*write access[^\n]*count/i);
+  // edit, don't start over: the draft that is there, on the branch and PR that are there
+  assert.match(r, /edit the existing draft[^\n]*on the same branch and PR/i);
+  assert.match(r, /no new PR/i);
+  assert.match(r, /address each of those comments/i);
+  // the document stays a draft: approval still comes only from the prompt
+  assert.match(r, /`Status: draft`/);
+  // one PR comment: what changed for each review comment
+  assert.match(r, /one comment on the PR[^\n]*what changed for each comment/i);
+  // the run ends as the stage's run does, so the factory asks for approval again
+  assert.match(r, /end `AWAITING_APPROVAL: <spec\|plan> <path>; PR <url>`/i);
+  // a comment that raises an open decision is still a question, not a guess
+  assert.match(r, /open decision[^\n]*`QUESTIONS:`/i);
+});
