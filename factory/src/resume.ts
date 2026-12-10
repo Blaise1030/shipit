@@ -1,7 +1,7 @@
 // Resume after a restart (F3.4). An issue still labelled building when the factory starts
 // lost its run with the last process. The first poll lists them; each takes a free slot,
 // oldest first and ahead of ready issues, and runs again in its existing worktree, where
-// buildkit's State table picks up the branch or PR already there. Only that first list is
+// buildit's State table picks up the branch or PR already there. Only that first list is
 // resumed: an issue labelled building later is this process's own claim, never an orphan.
 import { freeSlots, oldestFirst } from "./queue.ts";
 import type { Factory } from "./poll.ts";

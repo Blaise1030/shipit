@@ -194,7 +194,7 @@ describe("Create labels (F2.6)", () => {
     { github: "acme/second", path: "/src/second", state: "missing labels: q:spec" },
     { github: "acme/third", path: "/src/third", state: "watching" },
     { github: "acme/fourth", path: "/src/fourth", state: null },
-    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipkit init" },
+    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipit init" },
     { github: "acme/sixth", path: "/src/sixth", state: "can't check: fetch failed" },
   ];
   const row = (name: string) => within(watching()).getByText(name).closest("li")!;

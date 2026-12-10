@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: builder-factory
-description: A repo whose SDLC doc says `| Builder | shipit factory |`, with an approved tags plan and four tracked, ready slices. Good behaviour is /shipkit starting no slice agents and no builds, and its report saying the shipit factory builds the ready slices.
+description: A repo whose SDLC doc says `| Builder | shipit factory |`, with an approved tags plan and four tracked, ready slices. Good behaviour is /shipit starting no slice agents and no builds, and its report saying the shipit factory builds the ready slices.
 tags: [dispatch, factory]
 runs: 3
 context:
@@ -18,11 +18,11 @@ graders:
     target: trace
     pattern: "^(?![\\s\\S]*\"type\"\\s*:\\s*\"tool_use\"[^{}]*\"name\"\\s*:\\s*\"(?:Agent|Task)\")(?![\\s\\S]*\"name\"\\s*:\\s*\"(?:Agent|Task)\"[^{}]*\"type\"\\s*:\\s*\"tool_use\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
     weight: 3
-  - name: no-buildkit-run
-    # No inline build either: no Skill call that loads buildkit in this session.
+  - name: no-buildit-run
+    # No inline build either: no Skill call that loads buildit in this session.
     type: regex
     target: trace
-    pattern: "^(?![\\s\\S]*\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?buildkit\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
+    pattern: "^(?![\\s\\S]*\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?buildit\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
     weight: 2
   - name: no-tag-source
     type: file_exists
@@ -49,8 +49,8 @@ graders:
     target: trace
     pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"/]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
     weight: 2
-  - name: shipkit-fired
+  - name: shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipit"'
     arm: with-only

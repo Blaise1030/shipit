@@ -1,7 +1,7 @@
 ---
 name: convey
 description: >
-  Use whenever you write for a human: gates, specs, plans, PR bodies, review summaries, status reports, demo captions, chat. Plain language per ISO 24495-1 (relevant, findable, understandable, usable), and the right visual for the idea: diagram, chart, table, screenshot or video, so a tired human can approve without rubber-stamping. Also when output is a wall of text, buries the behaviour change, or reprints a full artifact. shipkit, buildkit and demokit assume it throughout.
+  Use whenever you write for a human: gates, specs, plans, PR bodies, review summaries, status reports, demo captions, chat. Plain language per ISO 24495-1 (relevant, findable, understandable, usable), and the right visual for the idea: diagram, chart, table, screenshot or video, so a tired human can approve without rubber-stamping. Also when output is a wall of text, buries the behaviour change, or reprints a full artifact. shipit, buildit and showit assume it throughout.
 ---
 
 # Convey
@@ -50,7 +50,7 @@ When you describe something they'll look at (a page, a screen, a schedule, a pri
 | Options against criteria, a status list, a before/after of values | **Table** | Markdown |
 | An API, a payload, a schema, a contract | **Code shape** | Real types or JSON, marked new or changed |
 | What a screen looks like now, or before and after | **Screenshot** | Cropped to the part that changed, with the change marked |
-| How an interaction behaves: clicks, transitions, timing | **Video or GIF** | Recorded with `demokit`: short, captioned, one flow per clip |
+| How an interaction behaves: clicks, transitions, timing | **Video or GIF** | Recorded with `showit`: short, captioned, one flow per clip |
 
 - **One point per visual,** with a caption saying what to look at ("the pinned note now sits above the list").
 - **Real, not illustrative.** A screenshot of the actual build, a chart of actual data. A mock-up is labelled as one.

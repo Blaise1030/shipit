@@ -15,7 +15,7 @@ const MARKER = "<!-- shipit-factory:awaiting -->";
 const PR = "https://github.com/acme/widget/pull/20";
 
 // Spec § Approach and F5.3, F5.4, F6.1, copied literally.
-const SHIPKIT_LINE =
+const SHIPIT_LINE =
   "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, and end with exactly one report line.";
 const SPEC_APPROVED = "The owner approved the spec.";
 const PLAN_APPROVED = "The owner approved the plan.";
@@ -58,7 +58,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     h.setClaude({ result: `Spec drafted.\nAWAITING_APPROVAL: spec docs/specs/x.md; PR ${PR}` }, 7);
     start(1);
     expect(prompts()).toHaveLength(1);
-    expect(prompts()[0]!.split("\n")[0]).toBe("/shipkit spec #7");
+    expect(prompts()[0]!.split("\n")[0]).toBe("/shipit spec #7");
     expect(issue(7).labels).toEqual([SPEC, AWAITING]);
     expect(marked()).toHaveLength(1);
     expect(marked()[0]).toContain(PR);
@@ -75,8 +75,8 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     start(1);
     expect(prompts()).toHaveLength(2);
     const plan = prompts()[1]!;
-    expect(plan.split("\n")[0]).toBe("/shipkit plan #7");
-    expect(plan).toContain(SHIPKIT_LINE);
+    expect(plan.split("\n")[0]).toBe("/shipit plan #7");
+    expect(plan).toContain(SHIPIT_LINE);
     expect(plan).toMatch(/^Labels: ready=factory:ready question=factory:question$/m);
     expect(plan.split("\n")).toContain(SPEC_APPROVED);
     expect(plan).not.toContain(PLAN_APPROVED);
@@ -88,7 +88,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     start(2);
     expect(issue(30).state).toBe("CLOSED");
     expect(prompts()).toHaveLength(3);
-    expect(prompts()[2]!.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(prompts()[2]!.split("\n")[0]).toBe("/shipit plan #7");
     expect(prompts()[2]).toMatch(/^Answers: #30$/m);
     expect(prompts()[2]!.split("\n")).toContain(SPEC_APPROVED);
     expect(issue(7).labels).toEqual([PLAN, AWAITING]);
@@ -113,7 +113,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     start(1);
     expect(prompts()).toHaveLength(4);
     const revise = prompts()[3]!;
-    expect(revise.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(revise.split("\n")[0]).toBe("/shipit plan #7");
     expect(revise.split("\n")).toContain(REVISE);
     expect(revise.split("\n")).toContain(SPEC_APPROVED);
     expect(revise).not.toContain(PLAN_APPROVED);
@@ -136,7 +136,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     expect(issue(32).state).toBe("CLOSED");
     expect(prompts()).toHaveLength(5);
     const revised = prompts()[4]!;
-    expect(revised.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(revised.split("\n")[0]).toBe("/shipit plan #7");
     expect(revised.split("\n")).toContain(REVISE);
     expect(revised).toMatch(/^Answers: #30, #31, #32$/m);
     expect(issue(7).labels).toEqual([PLAN, AWAITING]);
@@ -147,7 +147,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     h.setClaude({ result: "TRACKED: #21, #22" }, 7);
     start(1);
     expect(prompts()).toHaveLength(6);
-    expect(prompts()[5]!.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(prompts()[5]!.split("\n")[0]).toBe("/shipit plan #7");
     expect(prompts()[5]!.split("\n")).toContain(PLAN_APPROVED);
     expect(prompts()[5]).not.toContain(SPEC_APPROVED);
     expect(prompts()[5]).not.toContain("Revise:");

@@ -1,5 +1,5 @@
 {
-  "description": "In git repositories, tells the agent to route code work to shipkit or buildkit. Silent elsewhere.",
+  "description": "In git repositories, tells the agent to route code work to shipit or buildit. Silent elsewhere.",
   "hooks": {
     "SessionStart": [
       {

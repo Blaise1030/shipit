@@ -53,7 +53,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
 
 // No issue here has a linked PR, so cleanup (cleanup.test.ts) leaves every one alone.
 const noPrs = { linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false };
-/** Every repo has run /shipkit init with LABELS, so repo health lets its issues through. */
+/** Every repo has run /shipit init with LABELS, so repo health lets its issues through. */
 const HEALTHY_FILES: Record<string, string> = {
   "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
   "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
@@ -89,7 +89,7 @@ describe("poll", () => {
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
     // The worktree comes from the configured clone, at the tip fetched in this poll.
     expect(worktrees).toEqual([["/src/widget", "/wt/acme-widget/issue-7", "abc123"]]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", prompt: `/buildkit #7\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", prompt: `/buildit #7\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
   });
 
   it("moves an issue whose run ended DONE: PR <url> from building to in review on the next poll", async () => {
@@ -185,8 +185,8 @@ describe("poll", () => {
     });
     await poll(createFactory(cfg, d));
     expect(requests.map((r) => [r.issue, r.prompt.split("\n")[0]])).toEqual([
-      [7, "/buildkit #7 --build-model haiku --review-model opus"],
-      [8, "/buildkit #8 --build-model sonnet --review-model opus"],
+      [7, "/buildit #7 --build-model haiku --review-model opus"],
+      [8, "/buildit #8 --build-model sonnet --review-model opus"],
     ]);
   });
 
@@ -215,8 +215,8 @@ describe("poll", () => {
     });
     await poll(createFactory(cfg, d));
     expect(requests.map((r) => [r.repo, r.issue, r.prompt.split("\n")[0]])).toEqual([
-      ["acme/widget", 7, "/buildkit #7 --build-model sonnet --review-model haiku"],
-      ["acme/gadget", 9, "/buildkit #9 --build-model opus --review-model opus"],
+      ["acme/widget", 7, "/buildit #7 --build-model sonnet --review-model haiku"],
+      ["acme/gadget", 9, "/buildit #9 --build-model opus --review-model opus"],
     ]);
   });
 
@@ -505,7 +505,7 @@ describe("F5.5: busy repos, from the label lists the poll reads", () => {
   });
 
   it("is a repo with an issue labelled building, even one no run picked up", async () => {
-    // The repo isn't watching (no /shipkit init), so the leftover building issue isn't resumed.
+    // The repo isn't watching (no /shipit init), so the leftover building issue isn't resumed.
     const gh = memoryGitHub([issue(2, [LABELS.building])]);
     const { f } = factory(gh.github, { status: true, healthy: false });
     await poll(f);

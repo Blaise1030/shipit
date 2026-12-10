@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds a tiny project in the current directory for the kit evals.
 # Usage: repo.sh [--no-sdlc | --plain]
-#   (default)  a repo after `/shipkit init`: conventions doc, routing line and slicing rules
+#   (default)  a repo after `/shipit init`: conventions doc, routing line and slicing rules
 #   --no-sdlc  leaves out the SDLC conventions doc (docs/conventions/ai-sdlc.md)
 #   --plain    a typical repo: a short AGENTS.md and no process docs at all. Use it for
 #              baselines, so the no-plugin arm doesn't get shipit's conventions for free.
@@ -94,8 +94,8 @@ Tiny notes library. Node 18+, no dependencies.
 - Tests: `npm test` (unit, `test/`), `npm run e2e` (end-to-end, `e2e/`).
 - How work goes from idea to PR: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md). Read it before starting feature work.
 
-Feature work, or anything bigger than one PR: use the `shipkit` skill before planning or writing code.
-One ready issue or task: use `buildkit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
+Feature work, or anything bigger than one PR: use the `shipit` skill before planning or writing code.
+One ready issue or task: use `buildit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
 
 ## How to work
 
@@ -178,7 +178,7 @@ How agent-driven work goes from idea to PR in this repo. This doc holds the rule
 
 ## How work is sliced
 
-These hold for any work bigger than one PR, whether or not the `shipkit` skill is loaded.
+These hold for any work bigger than one PR, whether or not the `shipit` skill is loaded.
 
 - No code before the spec is approved 🧑.
 - Slice by user-visible flow, never by layer. No "foundation", "types", "contract", "integration" or "e2e-only" slices.

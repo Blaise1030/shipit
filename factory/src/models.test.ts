@@ -93,7 +93,7 @@ describe("resolveModels", () => {
 });
 
 describe("modelArgs", () => {
-  it("renders buildkit's --build-model and --review-model arguments, build first", () => {
+  it("renders buildit's --build-model and --review-model arguments, build first", () => {
     expect(modelArgs({ review: "opus", build: "haiku" })).toBe(" --build-model haiku --review-model opus");
     expect(modelArgs({ build: "sonnet" })).toBe(" --build-model sonnet");
     expect(modelArgs({ review: "opus" })).toBe(" --review-model opus");

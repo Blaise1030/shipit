@@ -169,7 +169,7 @@ async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void
   } else if (result.kind === "blocked" && a.stage !== null) {
     // F7.1: a stage's BLOCKED (a request's other than too big or criteria unclear) is blocked here
     // with a comment quoting it and saying to remove blocked to retry. A ready issue's BLOCKED
-    // (stage null) falls through to settleUnfinished, which only frees it: buildkit commented.
+    // (stage null) falls through to settleUnfinished, which only frees it: buildit commented.
     await settleUnexpected(f, a, reportLine(result), "the run is blocked");
   } else {
     await settleUnfinished(f, a, result);

@@ -1,5 +1,5 @@
 // What the factory writes when a run ends without an expected report (spec § Who writes what; intake rule 6).
-// A ready issue's BLOCKED: buildkit has labelled and commented, so the factory only frees the issue.
+// A ready issue's BLOCKED: buildit has labelled and commented, so the factory only frees the issue.
 // A stage's unexpected ending, or any failure or timeout: the factory blocks it with one comment.
 import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";

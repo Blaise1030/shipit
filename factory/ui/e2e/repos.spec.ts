@@ -176,7 +176,7 @@ test("F4.2: an added repo is gated by the trust check: an issue readied by a use
     const added = await request.post(`${new URL(url).origin}/api/repos`, { headers: { "X-Shipit-Token": url.split("#token=")[1]! }, data: { github: "acme/gadget", path: gadget } });
     expect(added.status()).toBe(201);
     // The owner's issue is claimed on a later poll (the control); mallory's never is.
-    const started = () => h.calls("claude").map((c) => /^\/buildkit #(\d+)/.exec(c.argv[c.argv.indexOf("-p") + 1]!)?.[1]);
+    const started = () => h.calls("claude").map((c) => /^\/buildit #(\d+)/.exec(c.argv[c.argv.indexOf("-p") + 1]!)?.[1]);
     await expect.poll(started, { timeout: 30_000 }).toEqual(["2"]);
     await new Promise((r) => setTimeout(r, 2_500));
     expect(started()).toEqual(["2"]);

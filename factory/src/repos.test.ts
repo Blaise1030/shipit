@@ -100,7 +100,7 @@ repos:
     path: ~/src/first
 `;
 
-/** A factory reading `<dir>/shipit.yml`, with a GitHub that finds `exists` repos and a health check that says needs /shipkit init. */
+/** A factory reading `<dir>/shipit.yml`, with a GitHub that finds `exists` repos and a health check that says needs /shipit init. */
 function setup(exists: string[] = ["acme/gadget"], failView = false) {
   const file = join(dir, "shipit.yml");
   writeFileSync(file, YAML(join(dir, "zeta")));
@@ -260,9 +260,9 @@ describe("F2.5, F2.5a, F2.5b: a passing add", () => {
   it("runs the health check at once and keeps its state for the repo's row", async () => {
     const { f } = setup();
     const reply = await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") });
-    // readAtCommit finds no agent instructions: the state is `needs /shipkit init`.
-    expect(reply.body).toMatchObject({ github: "acme/gadget", state: "needs /shipkit init" });
-    expect(watchedRepos(f).find((r) => r.github === "acme/gadget")?.state).toBe("needs /shipkit init");
+    // readAtCommit finds no agent instructions: the state is `needs /shipit init`.
+    expect(reply.body).toMatchObject({ github: "acme/gadget", state: "needs /shipit init" });
+    expect(watchedRepos(f).find((r) => r.github === "acme/gadget")?.state).toBe("needs /shipit init");
     expect(watchedRepos(f).find((r) => r.github === "zeta/last")?.state).toBeNull();
   });
 
@@ -305,7 +305,7 @@ describe("F2.6: Create labels for one repo", () => {
   const AGENTS = "See [the rules](docs/ai-sdlc.md).";
   const DOC = `| Labels | ready: \`${DEFAULT_LABELS.ready}\` · blocked: \`${DEFAULT_LABELS.blocked}\` |`;
 
-  /** A factory whose fake GitHub has per-repo labels (`have`), records every label created, and whose clones have run /shipkit init. */
+  /** A factory whose fake GitHub has per-repo labels (`have`), records every label created, and whose clones have run /shipit init. */
   function labelled(have: Record<string, string[]>) {
     const { f } = setup();
     const made: string[] = [];

@@ -66,7 +66,7 @@ describe("submitRequest", () => {
     const { d, created } = deps();
     d.readAtCommit = async () => null;
     expect(await submitRequest(cfg, { repo: "acme/widget", title: "T", text: "x" }, d))
-      .toEqual({ ok: false, reason: "acme/widget isn't watching: needs /shipkit init" });
+      .toEqual({ ok: false, reason: "acme/widget isn't watching: needs /shipit init" });
     d.readAtCommit = async (_clone, _commit, path) => ({
       "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
       "docs/conventions/ai-sdlc.md": "| Labels | ready: `other` · blocked: `q:blocked` |",

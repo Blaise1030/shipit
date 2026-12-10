@@ -49,7 +49,7 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
   const deps: PollDeps = {
     github: gh,
     fetchDefaultTip: async () => "abc123",
-    // The repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    // The repo has run /shipit init with LABELS, so repo health lets its issues through.
     readAtCommit: async (_clone, _commit, path) => ({
       "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
       "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
@@ -71,14 +71,14 @@ async function endRun(result: RunResult, wrap: (gh: GitHub) => Partial<GitHub> =
 }
 
 describe("a run that can't finish", () => {
-  it("F2.1: ends BLOCKED → only building is removed; buildkit writes the label and comment", async () => {
-    // Buildkit blocks the issue and says why before it reports.
+  it("F2.1: ends BLOCKED → only building is removed; buildit writes the label and comment", async () => {
+    // BuildIt blocks the issue and says why before it reports.
     const { issue, factory } = await endRun({ kind: "blocked", line: "BLOCKED: x" }, undefined, async (gh) => {
       await gh.setLabels("acme/widget", 7, [LABELS.blocked], []);
-      await gh.comment("acme/widget", 7, "buildkit: blocked on x");
+      await gh.comment("acme/widget", 7, "buildit: blocked on x");
     });
     expect(issue.labels).toEqual([LABELS.blocked]);
-    expect(issue.comments).toEqual(["buildkit: blocked on x"]);
+    expect(issue.comments).toEqual(["buildit: blocked on x"]);
     expect(factory.active).toEqual([]);
   });
 
@@ -202,7 +202,7 @@ describe("a failed stage (intake F7)", () => {
       who = "owner";
       await poll(factory);
       expect(prompts, result.kind).toHaveLength(2);
-      expect(prompts[1]!.split("\n")[0], result.kind).toBe("/shipkit plan #7");
+      expect(prompts[1]!.split("\n")[0], result.kind).toBe("/shipit plan #7");
       expect(prompts[1]!.split("\n"), result.kind).toContain("The owner approved the plan.");
     }
     // Any other stage's comment doesn't promise it.
@@ -234,7 +234,7 @@ describe("a failed stage (intake F7)", () => {
       who = remover;
       await poll(factory);
       expect(prompts, remover).toHaveLength(runs);
-      expect(prompts[0]!.split("\n")[0], remover).toBe("/shipkit spec #7");
+      expect(prompts[0]!.split("\n")[0], remover).toBe("/shipit spec #7");
       expect(prompts.at(-1), remover).toBe(prompts[0]);
       // Another poll changes nothing: mallory's removal stays ignored, and says so once.
       await poll(factory);
@@ -262,7 +262,7 @@ describe("a failed stage (intake F7)", () => {
       who = "owner";
       await poll(factory);
       expect(prompts, what).toHaveLength(2);
-      expect(prompts[1]!.split("\n")[0], what).toBe(`/shipkit ${stage === spec ? "spec" : "plan"} #7`);
+      expect(prompts[1]!.split("\n")[0], what).toBe(`/shipit ${stage === spec ? "spec" : "plan"} #7`);
       expect(prompts[1]!.split("\n"), what).toContain(`Revise: address the comments on #7 and on ${PR} made after the latest comment marked ${AWAITING_MARKER}`);
     }
   });

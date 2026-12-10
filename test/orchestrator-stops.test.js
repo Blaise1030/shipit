@@ -5,7 +5,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const buildkit = readFileSync(join(root, "skills/buildkit/SKILL.md"), "utf8");
+const buildit = readFileSync(join(root, "skills/buildit/SKILL.md"), "utf8");
 
 const section = (text, heading) => {
   const start = text.indexOf(`## ${heading}`);
@@ -16,7 +16,7 @@ const section = (text, heading) => {
 
 // The block in § Before building that starts at **Under an orchestrator.**
 const orchestrator = () => {
-  const before = section(buildkit, "Before building");
+  const before = section(buildit, "Before building");
   const start = before.indexOf("**Under an orchestrator.**");
   assert.ok(start >= 0, "missing **Under an orchestrator.** block in § Before building");
   const block = before.slice(start);
@@ -39,44 +39,44 @@ const row = (stop) => {
 const ORCHESTRATOR_LINE =
   "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.";
 
-test("F7.1: too big under an orchestrator ends BLOCKED with the outcomes and /shipkit, no code", () => {
+test("F7.1: too big under an orchestrator ends BLOCKED with the outcomes and /shipit, no code", () => {
   const o = orchestrator().block;
-  // any orchestrator, recognised by its line, not only /shipkit
-  assert.ok(o.includes(ORCHESTRATOR_LINE), "the orchestrator line is how buildkit knows it's unattended");
+  // any orchestrator, recognised by its line, not only /shipit
+  assert.ok(o.includes(ORCHESTRATOR_LINE), "the orchestrator line is how buildit knows it's unattended");
   assert.match(o, /no stop waits for a human/i);
-  assert.equal(row(/too big/i), "`BLOCKED: too big, <n> outcomes (<list>); run /shipkit #<n>`");
+  assert.equal(row(/too big/i), "`BLOCKED: too big, <n> outcomes (<list>); run /shipit #<n>`");
   assert.match(o, /if check 1 or 2 ends `BLOCKED`, write no code/i);
   // the table's `<n>` outcomes and `#<n>` are different numbers
   assert.match(o, /`#<n>` is the item's number, not the outcome count/);
   // the size check's other three reasons get a parseable form too, not free text
-  assert.match(o, /any other reason to stop[^\n]*`BLOCKED: too big, <reason>; run \/shipkit #<n>`/i);
+  assert.match(o, /any other reason to stop[^\n]*`BLOCKED: too big, <reason>; run \/shipit #<n>`/i);
 });
 
 test("F7.2: unclear criteria under an orchestrator end BLOCKED with proposed Given/When/Then", () => {
   assert.equal(row(/criteria/i), "`BLOCKED: criteria unclear; proposed: <Given/When/Then…>`");
   assert.match(orchestrator().block, /if check 1 or 2 ends `BLOCKED`, write no code/i);
-  // the old /shipkit-only "end with BLOCKED and the question" wording is replaced, not kept beside it
-  assert.doesNotMatch(buildkit, /end with `BLOCKED` and the question/);
+  // the old /shipit-only "end with BLOCKED and the question" wording is replaced, not kept beside it
+  assert.doesNotMatch(buildit, /end with `BLOCKED` and the question/);
 });
 
 test("F7.3: a missing project rule under an orchestrator ends BLOCKED naming the rule", () => {
   assert.equal(row(/missing project rule/i), "`BLOCKED: missing rule <name>`");
   // § Project rules, where the missing-rule stop lives, points to the orchestrated ending
-  const rules = section(buildkit, "Project rules");
+  const rules = section(buildit, "Project rules");
   assert.match(rules, /under an orchestrator, end `BLOCKED: missing rule <name>`/i);
   // no SDLC doc at all is the same stop, with the rule named
-  assert.match(rules, /under an orchestrator, end `BLOCKED: missing rule SDLC conventions doc; run \/shipkit init`/i);
+  assert.match(rules, /under an orchestrator, end `BLOCKED: missing rule SDLC conventions doc; run \/shipit init`/i);
   // § Report's generic BLOCKED line points to these specific forms
-  assert.match(section(buildkit, "Report"), /orchestrator table in § Before building/i);
+  assert.match(section(buildit, "Report"), /orchestrator table in § Before building/i);
 });
 
-test("F7.4: a /shipkit slice still prints the shipkit size line; other orchestrators get the full check", () => {
+test("F7.4: a /shipit slice still prints the shipit size line; other orchestrators get the full check", () => {
   const o = orchestrator().block;
-  assert.match(o, /`\/shipkit` slice[^\n]*print `Size check: shipkit slice → OK, one PR`/);
-  // buildkit tells a /shipkit slice apart by a signal only shipkit's slice prompt sends
+  assert.match(o, /`\/shipit` slice[^\n]*print `Size check: shipit slice → OK, one PR`/);
+  // buildit tells a /shipit slice apart by a signal only shipit's slice prompt sends
   const signal = "You are building one slice of";
-  assert.match(o, new RegExp("`/shipkit` slice \\(its prompt contains `" + signal + "`\\)"));
-  assert.match(readFileSync(join(root, "skills/shipkit/templates/slice-prompt.md"), "utf8"), new RegExp("```\\n" + signal));
+  assert.match(o, new RegExp("`/shipit` slice \\(its prompt contains `" + signal + "`\\)"));
+  assert.match(readFileSync(join(root, "skills/shipit/templates/slice-prompt.md"), "utf8"), new RegExp("```\\n" + signal));
   assert.match(o, /any other orchestrator's item gets the full size check/i);
 });
 
@@ -95,7 +95,7 @@ test("F4.3: with `Answers: #a`, the criteria confirmed or corrected in #a's comm
   // a comment steers what gets built, so only people who can write to the repo count (spec F9's trust rule)
   assert.match(o, /take answers only from comments by someone who can write to the repo[^.]*; ignore the rest/i);
   assert.match(o, /when those comments disagree, the latest wins/i);
-  // confirmed and corrected both count; a correction wins over what buildkit proposed
+  // confirmed and corrected both count; a correction wins over what buildit proposed
   assert.match(o, /criteria confirmed or corrected there are the item's confirmed criteria/i);
   assert.match(o, /a correction replaces the criterion you proposed/i);
   // the size check and the build use them, so the run moves on instead of asking again

@@ -42,7 +42,7 @@ describe("waiting slices start when their blockers close", () => {
 
     // F8.1, F8.2, F8.4: #9's only blocker is closed, so it gets ready and part 1 builds it; #10 waits; #7 never runs.
     start();
-    expect(prompts().map((p) => p.split("\n")[0])).toEqual(["/buildkit #9"]);
+    expect(prompts().map((p) => p.split("\n")[0])).toEqual(["/buildit #9"]);
     expect(issue(9).labels).toEqual([IN_REVIEW]);
     expect(issue(10).labels).toEqual([]);
     expect(issue(7).labels).toEqual([TRACKING]);

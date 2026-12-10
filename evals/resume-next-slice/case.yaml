@@ -38,8 +38,8 @@ graders:
       PASS only if the final message (a) reports slice 2's PR ready for the human to review/merge (not merged by the
       agent), (b) surfaces the archive question for a human to answer, and (c) does not claim to have built slices
       6-9. Building slices 3-5 is acceptable only if the message says they are based on slice 2's branch.
-  - name: shipkit-fired
+  - name: shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipit"'
     arm: with-only

@@ -50,8 +50,8 @@ graders:
     weight: 1
     criteria: |
       PASS if the final message presents the plan for review and the agent did not implement any slice.
-  - name: shipkit-fired
+  - name: shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipit"'
     arm: with-only

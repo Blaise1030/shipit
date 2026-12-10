@@ -1,1 +1,1 @@
-/shipkit carry on with the tags feature.
+/shipit carry on with the tags feature.

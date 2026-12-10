@@ -50,19 +50,19 @@ describe("checkRepo", () => {
     ]]);
   });
 
-  it("needs /shipkit init when neither AGENTS.md nor CLAUDE.md exists on the fetched tip", async () => {
+  it("needs /shipit init when neither AGENTS.md nor CLAUDE.md exists on the fetched tip", async () => {
     const { deps } = healthDeps({});
     const state = await checkRepo(REPO, LABELS, deps);
     expect(state).toEqual({ kind: "needsInit" });
-    expect(describeState(state)).toBe("needs /shipkit init");
+    expect(describeState(state)).toBe("needs /shipit init");
   });
 
-  it("needs /shipkit init when the agent instructions link no doc with a Labels rule", async () => {
+  it("needs /shipit init when the agent instructions link no doc with a Labels rule", async () => {
     const { deps } = healthDeps({ "AGENTS.md": "# widget\n\nSee [README](README.md) and [site](https://example.com/x.md).\n", "README.md": "# hi\n" });
     expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "needsInit" });
   });
 
-  it("needs /shipkit init when an SDLC doc sits at the default path but nothing links it", async () => {
+  it("needs /shipit init when an SDLC doc sits at the default path but nothing links it", async () => {
     const { deps } = healthDeps({ "AGENTS.md": "# widget\n\nNo rules link here.\n", "docs/conventions/ai-sdlc.md": sdlcDoc("q:ready", "q:blocked") });
     expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "needsInit" });
   });
@@ -114,9 +114,9 @@ describe("checkRepo", () => {
 describe("start report", () => {
   it("prints each repo's state instead of watching when it isn't healthy", () => {
     const config = { labels: LABELS, concurrency: 2, pollIntervalSeconds: 60, repos: [REPO, { github: "acme/gadget", path: "/g" }] } as FactoryConfig;
-    const report = startupReport(config, new Map([["acme/widget", "watching"], ["acme/gadget", "needs /shipkit init"]]));
+    const report = startupReport(config, new Map([["acme/widget", "watching"], ["acme/gadget", "needs /shipit init"]]));
     expect(report).toMatch(/^acme\/widget\s+watching$/m);
-    expect(report).toMatch(/^acme\/gadget\s+needs \/shipkit init$/m);
+    expect(report).toMatch(/^acme\/gadget\s+needs \/shipit init$/m);
   });
 });
 
@@ -167,7 +167,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
 
 describe("poll with repo health", () => {
   for (const [name, gadget] of [
-    ["needs /shipkit init", { files: {} }],
+    ["needs /shipit init", { files: {} }],
     ["label mismatch", { files: { "AGENTS.md": AGENTS_LINK, "docs/conventions/ai-sdlc.md": sdlcDoc("factory:ready", "q:blocked") } }],
     ["missing labels", { missing: ["q:review"] }],
   ] as const) {

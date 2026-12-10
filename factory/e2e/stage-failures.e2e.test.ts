@@ -75,7 +75,7 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     h.setClaude({ result: "AWAITING_APPROVAL: spec docs/specs/x.md; PR https://github.com/acme/widget/pull/31" }, 7);
     start(1);
     expect(prompts(7)).toHaveLength(2);
-    expect(prompts(7)[1]!.split("\n")[0]).toBe("/shipkit spec #7");
+    expect(prompts(7)[1]!.split("\n")[0]).toBe("/shipit spec #7");
     expect(issue(7).labels).toEqual([SPEC, AWAITING]);
     expect(prompts(8)).toHaveLength(1);
     expect(issue(8).labels).toEqual([PLAN, AWAITING, APPROVED]);
@@ -93,7 +93,7 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     h.setClaude({ result: "TRACKED: #21, #22" }, 8);
     start(1);
     expect(prompts(8)).toHaveLength(2);
-    expect(prompts(8)[1]!.split("\n")[0]).toBe("/shipkit plan #8");
+    expect(prompts(8)[1]!.split("\n")[0]).toBe("/shipit plan #8");
     expect(prompts(8)[1]!.split("\n")).toContain("The owner approved the plan.");
     expect(issue(8).labels).toEqual(["factory:tracking"]);
   }, 120_000);

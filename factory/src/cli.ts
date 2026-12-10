@@ -17,7 +17,7 @@ const UI_DIR = fileURLToPath(new URL("../ui/dist", import.meta.url));
 
 const HELP = `Usage:
   shipit-factory start [--config <path>] [--max-polls <n>]
-      Watch the repos in shipit.yml and build ready issues with /buildkit.
+      Watch the repos in shipit.yml and build ready issues with /buildit.
       Serves a local UI and prints its URL (UI: http://127.0.0.1:<port>/#token=…).
   shipit-factory status
       Show each repo's running, queued, blocked and in-review issues.

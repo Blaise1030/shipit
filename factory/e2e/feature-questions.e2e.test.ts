@@ -12,7 +12,7 @@ const MARKER = "<!-- shipit-factory:question -->";
 
 // Spec § Approach, "Prompt lines", copied literally.
 const SHARED = "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.";
-const SHIPKIT_LINE =
+const SHIPIT_LINE =
   "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, and end with exactly one report line.";
 
 describe("a big request becomes a feature with questions, and answers move it on", () => {
@@ -43,21 +43,21 @@ repos:
     writeConfig();
     h.setIssues([{ repo: "acme/widget", number: 7, title: "Dark mode everywhere", createdAt: "2026-12-01T00:00:00Z", labels: [REQUEST] }]);
 
-    // F3.1: buildkit's size check says too big: #7 moves to spec.
-    h.setClaude({ result: "Size check: 3 outcomes\nBLOCKED: too big, 3 outcomes (theme, settings, sync); run /shipkit #7" }, 7);
+    // F3.1: buildit's size check says too big: #7 moves to spec.
+    h.setClaude({ result: "Size check: 3 outcomes\nBLOCKED: too big, 3 outcomes (theme, settings, sync); run /shipit #7" }, 7);
     start(1);
     expect(prompts()).toHaveLength(1);
-    expect(prompts()[0]!.split("\n")[0]).toBe("/buildkit #7");
+    expect(prompts()[0]!.split("\n")[0]).toBe("/buildit #7");
     expect(issue(7).labels).toEqual([SPEC]);
 
-    // F3.3, F3.4: the next poll runs /shipkit spec #7; shipkit opens #8 and #9 as questions and ends QUESTIONS.
+    // F3.3, F3.4: the next poll runs /shipit spec #7; shipit opens #8 and #9 as questions and ends QUESTIONS.
     const question = (number: number) => ({ repo: "acme/widget", number, title: `Question ${number}`, body: "❓", labels: [QUESTION], parent: 7 });
     h.setClaude({ result: "QUESTIONS: #8, #9", creates: [question(8), question(9)] }, 7);
     start(1);
     expect(prompts()).toHaveLength(2);
     const spec = prompts()[1]!;
-    expect(spec.split("\n")[0]).toBe("/shipkit spec #7");
-    expect(spec).toContain(`${SHARED} ${SHIPKIT_LINE}`);
+    expect(spec.split("\n")[0]).toBe("/shipit spec #7");
+    expect(spec).toContain(`${SHARED} ${SHIPIT_LINE}`);
     expect(spec).toMatch(/^Labels: ready=factory:ready question=factory:question$/m);
     expect(spec).not.toMatch(/^Answers:/m);
     expect(issue(7).labels).toEqual([SPEC]);
@@ -68,13 +68,13 @@ repos:
     expect(prompts()).toHaveLength(2);
     expect(issue(7).labels).toEqual([SPEC]);
 
-    // F4.1, F4.2: the owner answers both; the poll closes them, and /shipkit spec #7 runs with Answers.
+    // F4.1, F4.2: the owner answers both; the poll closes them, and /shipit spec #7 runs with Answers.
     h.setIssues(h.issues().map((i) => (i.number === 8 || i.number === 9 ? { ...i, labels: [...i.labels, ANSWERED], comments: ["Go with the recommendation."] } : i)));
     h.setClaude({ result: "QUESTIONS: #12", creates: [question(12)] }, 7);
     start(2);
     for (const n of [8, 9]) expect(issue(n).state).toBe("CLOSED");
     expect(prompts()).toHaveLength(3);
-    expect(prompts()[2]!.split("\n")[0]).toBe("/shipkit spec #7");
+    expect(prompts()[2]!.split("\n")[0]).toBe("/shipit spec #7");
     expect(prompts()[2]).toMatch(/^Answers: #8, #9$/m);
 
     // F2.3: a restart with #7 left building in spec resumes it with the spec prompt and its answers.
@@ -82,8 +82,8 @@ repos:
     h.setClaude({ result: "QUESTIONS: #13", creates: [question(13)] }, 7);
     start(1);
     expect(prompts()).toHaveLength(4);
-    expect(prompts()[3]!.split("\n")[0]).toBe("/shipkit spec #7");
-    expect(prompts()[3]).toContain(SHIPKIT_LINE);
+    expect(prompts()[3]!.split("\n")[0]).toBe("/shipit spec #7");
+    expect(prompts()[3]).toContain(SHIPIT_LINE);
     expect(prompts()[3]).toMatch(/^Answers: #8, #9, #12$/m);
     expect(issue(7).labels).toEqual([SPEC]);
   });

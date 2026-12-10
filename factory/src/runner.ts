@@ -5,17 +5,17 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FactoryConfig } from "./config.ts";
 
-// Spec § Approach, "Prompt lines": every run starts with the shared sentence; buildkit runs follow it
-// with what a factory run needs to know (ORCHESTRATOR_LINE), shipkit runs with SHIPKIT_LINE.
+// Spec § Approach, "Prompt lines": every run starts with the shared sentence; buildit runs follow it
+// with what a factory run needs to know (ORCHESTRATOR_LINE), shipit runs with SHIPIT_LINE.
 export const ORCHESTRATOR_SENTENCE = "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.";
 
 export const ORCHESTRATOR_LINE =
   `${ORCHESTRATOR_SENTENCE} ` +
-  "You are in an isolated worktree for this item. Use buildkit's State table to pick up any branch or PR that already exists; " +
+  "You are in an isolated worktree for this item. Use buildit's State table to pick up any branch or PR that already exists; " +
   "otherwise create the item's branch here under the project's rules. A tool you need being refused is a blocker. " +
   "End with exactly one Report line.";
 
-export const SHIPKIT_LINE =
+export const SHIPIT_LINE =
   "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, " +
   "and end with exactly one report line.";
 

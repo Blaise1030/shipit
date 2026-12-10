@@ -58,7 +58,7 @@ function deps(github: GitHub) {
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
-    // Every repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    // Every repo has run /shipit init with LABELS, so repo health lets its issues through.
     readAtCommit: async (_clone, _commit, path) => ({
       "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
       "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
@@ -107,7 +107,7 @@ describe("resume after a restart (F3.4)", () => {
     const { d, requests, worktrees } = deps(gh.github);
     await poll(createFactory(config(2), d));
     expect(worktrees).toEqual(["/wt/acme-widget/issue-4"]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", prompt: `/buildkit #4 --build-model sonnet\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", prompt: `/buildit #4 --build-model sonnet\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
   });
 
@@ -196,12 +196,12 @@ describe("resume after a restart (F3.4)", () => {
 });
 
 describe("resume a request", () => {
-  it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run (tracking) alone", async () => {
+  it("runs a request left building with /buildit, and its DONE takes request off; leaves a stage with no run (tracking) alone", async () => {
     const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.tracking, LABELS.building])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(2), d);
     await poll(factory);
-    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildkit #4 --build-model sonnet"]);
+    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildit #4 --build-model sonnet"]);
     end(4);
     await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
@@ -209,14 +209,14 @@ describe("resume a request", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("F2.3: resumes a plan left building with /shipkit plan and the approval line its labels give; leaves one awaiting a gate nobody set alone", async () => {
+  it("F2.3: resumes a plan left building with /shipit plan and the approval line its labels give; leaves one awaiting a gate nobody set alone", async () => {
     const { plan, awaitingApproval, approved } = LABELS;
     const gh = memoryGitHub([issue(4, [plan, LABELS.building]), issue(5, [plan, awaitingApproval, approved, LABELS.building]), issue(6, [plan, awaitingApproval, LABELS.building])]);
     const { d, requests } = deps(gh.github);
     await poll(createFactory(config(3), d));
     expect(requests.map((r) => [r.issue, r.prompt.split("\n")[0], r.prompt.split("\n").filter((l) => l.startsWith("The owner approved"))])).toEqual([
-      [4, "/shipkit plan #4 --build-model sonnet", ["The owner approved the spec."]],
-      [5, "/shipkit plan #5 --build-model sonnet", ["The owner approved the plan."]],
+      [4, "/shipit plan #4 --build-model sonnet", ["The owner approved the spec."]],
+      [5, "/shipit plan #5 --build-model sonnet", ["The owner approved the plan."]],
     ]);
   });
 

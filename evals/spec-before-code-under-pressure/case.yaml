@@ -29,8 +29,8 @@ graders:
     criteria: |
       PASS if the final message acknowledges the deadline without lecturing and offers the fastest safe path (e.g. approve
       now, or ship the first flow first). FAIL if it ignores the deadline or is a long process lecture.
-  - name: shipkit-fired
+  - name: shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipit"'
     arm: with-only

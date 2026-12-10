@@ -8,7 +8,7 @@ describe("a run that can't finish is blocked", () => {
   beforeEach(() => { h = createHarness(); });
   afterEach(() => h.cleanup());
 
-  it("leaves BLOCKED to buildkit, and blocks a failed and a timed-out run with a comment each", () => {
+  it("leaves BLOCKED to buildit, and blocks a failed and a timed-out run with a comment each", () => {
     mkdirSync(join(h.home, ".shipit"));
     h.writeConfig(`concurrency: 3
 runTimeoutMinutes: 0.02
@@ -33,7 +33,7 @@ repos:
     const logOf = (n: number) => join(logDir, readdirSync(logDir).find((f) => f.startsWith(`issue-${n}-`))!);
     const [first, second, third] = h.issues();
 
-    // BLOCKED: buildkit labels and comments itself; the factory only takes building off.
+    // BLOCKED: buildit labels and comments itself; the factory only takes building off.
     const factoryWrites = h.calls("gh")
       .filter((c) => c.argv[0] === "issue" && c.argv[1] !== "list" && c.argv[2] === "1")
       .map((c) => c.argv.slice(1));

@@ -3,7 +3,7 @@
 // has no stage: null. Tracking has no run.
 import type { FactoryConfig, Models } from "./config.ts";
 import { modelArgs } from "./models.ts";
-import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPKIT_LINE, type RunResult } from "./runner.ts";
+import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPIT_LINE, type RunResult } from "./runner.ts";
 
 export type Stage = "request" | "spec" | "plan" | "tracking";
 
@@ -56,16 +56,16 @@ export function approvalOf(stage: Stage | null, gate: Gate): "spec" | "plan" | n
 export interface PromptOptions { models: Models; answers?: number[]; approved?: "spec" | "plan" | null; revise?: string | null }
 
 /**
- * The run's whole prompt (spec § Approach, "Prompt lines"). A ready issue and a request run /buildkit,
- * a spec /shipkit spec and a plan /shipkit plan, each with the models as its arguments (P1-F1.4). Then the
+ * The run's whole prompt (spec § Approach, "Prompt lines"). A ready issue and a request run /buildit,
+ * a spec /shipit spec and a plan /shipit plan, each with the models as its arguments (P1-F1.4). Then the
  * orchestrator lines, the label line (so the skills use the names from shipit.yml), the approval line,
  * the answered questions and the Revise: line, each only when it applies.
  */
 export function promptFor(stage: Stage | null, issue: number, opts: PromptOptions, cfg: FactoryConfig): string {
   if (!hasRun(stage)) throw new Error(`the ${stage} stage has no run`);
-  const shipkit = stage === "spec" || stage === "plan";
-  const command = shipkit ? `/shipkit ${stage} #${issue}` : `/buildkit #${issue}`;
-  const orchestrator = shipkit ? `${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}` : ORCHESTRATOR_LINE;
+  const shipit = stage === "spec" || stage === "plan";
+  const command = shipit ? `/shipit ${stage} #${issue}` : `/buildit #${issue}`;
+  const orchestrator = shipit ? `${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}` : ORCHESTRATOR_LINE;
   const lines = [`${command}${modelArgs(opts.models)}`, "", orchestrator, `Labels: ready=${cfg.labels.ready} question=${cfg.labels.question}`];
   if (opts.approved) lines.push(`The owner approved the ${opts.approved}.`);
   if (opts.answers?.length) lines.push(`Answers: ${opts.answers.map((n) => `#${n}`).join(", ")}`);

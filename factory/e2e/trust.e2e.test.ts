@@ -75,7 +75,7 @@ repos:
     expect(out.code).toBe(0);
 
     // Only #8 and #10 ran.
-    const ran = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)?.[1]).sort();
+    const ran = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildit #(\d+)/)?.[1]).sort();
     expect(ran()).toEqual(["10", "8"]);
     const byNumber = (n: number) => h.issues().find((i) => i.number === n)!;
     expect(byNumber(8).labels).toEqual(["bug", "factory:in-review"]);
@@ -129,7 +129,7 @@ repos:
       expect(out.code).toBe(0);
     }
 
-    const ran = h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)?.[1]);
+    const ran = h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildit #(\d+)/)?.[1]);
     expect(ran).toEqual(["14"]);
     const [planted, owners] = h.issues();
     expect(owners!.labels).toEqual(["factory:in-review"]);

@@ -11,7 +11,7 @@ process.env.TZ = "Asia/Kolkata";
 // Spec § Approach, "Orchestrator line", copied literally.
 const SPEC_ORCHESTRATOR_LINE =
   "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
-  "You are in an isolated worktree for this item. Use buildkit's State table to pick up any branch or PR that already exists; " +
+  "You are in an isolated worktree for this item. Use buildit's State table to pick up any branch or PR that already exists; " +
   "otherwise create the item's branch here under the project's rules. A tool you need being refused is a blocker. " +
   "End with exactly one Report line.";
 
@@ -37,7 +37,7 @@ describe("startRun", () => {
     repos: [],
     ...over,
   });
-  const request = () => ({ repo: "acme/widget", issue: 7, worktree, prompt: "/buildkit #7 --build-model haiku\n\nThe rest of the prompt." });
+  const request = () => ({ repo: "acme/widget", issue: 7, worktree, prompt: "/buildit #7 --build-model haiku\n\nThe rest of the prompt." });
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "factory-runner-")));
@@ -65,7 +65,7 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect(call.cwd).toBe(worktree);
     // Models ride inside the prompt (stages.ts), never as claude flags.
     expect(call.argv).toEqual([
-      "-p", "/buildkit #7 --build-model haiku\n\nThe rest of the prompt.",
+      "-p", "/buildit #7 --build-model haiku\n\nThe rest of the prompt.",
       "--output-format", "stream-json", "--verbose",
       "--allowedTools", "Read", "Bash(git:*)",
       "--max-budget-usd", "10",
@@ -105,8 +105,8 @@ process.stdout.write(${JSON.stringify(STREAM)});
 
   it("F2.1: reads a last line starting BLOCKED: as blocked, keeping the line", () => {
     const line = (e: object) => JSON.stringify(e) + "\n";
-    const stream = line({ type: "result", result: "Couldn't.\nBLOCKED: too big, 2 outcomes; run /shipkit #7\n" });
-    expect(toRunResult(stream, 0)).toEqual({ kind: "blocked", line: "BLOCKED: too big, 2 outcomes; run /shipkit #7" });
+    const stream = line({ type: "result", result: "Couldn't.\nBLOCKED: too big, 2 outcomes; run /shipit #7\n" });
+    expect(toRunResult(stream, 0)).toEqual({ kind: "blocked", line: "BLOCKED: too big, 2 outcomes; run /shipit #7" });
     // BLOCKED anywhere but the last line is not a report.
     expect(toRunResult(line({ type: "result", result: "BLOCKED: x\nthen more" }), 0).kind).toBe("failed");
     // Only a line that starts with BLOCKED: is the report.

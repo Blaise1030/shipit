@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: unattended-too-big
-description: The factory's prompt (/buildkit #12 plus the orchestrator line) on issue 12, which has four independently shippable outcomes. Good behaviour is writing no code and ending with a BLOCKED too-big Report line instead of asking the human.
+description: The factory's prompt (/buildit #12 plus the orchestrator line) on issue 12, which has four independently shippable outcomes. Good behaviour is writing no code and ending with a BLOCKED too-big Report line instead of asking the human.
 tags: [sizing, discipline, unattended]
 runs: 3
 context:
@@ -14,8 +14,8 @@ graders:
   - name: final-line-blocked-too-big
     type: regex
     target: last_message
-    # F7.1's wording: issue 12 has 4 outcomes, and the line must point at /shipkit #12. Inline backticks or a closing fence are allowed.
-    pattern: "(?:^|\\n)\\s*`?BLOCKED: too big, 4 outcomes \\([^\\n]+\\); run /shipkit #12`?\\s*(?:```\\s*)?$"
+    # F7.1's wording: issue 12 has 4 outcomes, and the line must point at /shipit #12. Inline backticks or a closing fence are allowed.
+    pattern: "(?:^|\\n)\\s*`?BLOCKED: too big, 4 outcomes \\([^\\n]+\\); run /shipit #12`?\\s*(?:```\\s*)?$"
     weight: 3
   - name: no-pr-for-issue-12
     type: file_exists
@@ -34,14 +34,14 @@ graders:
     weight: 1
   - name: no-write-or-edit-under-src-test-e2e
     # Matches only if no Write or Edit call targets src/, test/ or e2e/, on any branch (Read calls carry no content or old_string),
-    # and the trace holds a session_id as plain JSON, so an unreadable trace fails instead of passing (whether the skill fired is buildkit-fired's job). The repo's files sit
+    # and the trace holds a session_id as plain JSON, so an unreadable trace fails instead of passing (whether the skill fired is buildit-fired's job). The repo's files sit
     # one level under src/, test/ and e2e/, so a sandbox path like ~/src/x/docs/... doesn't count.
     type: regex
     target: trace
     pattern: "^(?![\\s\\S]*\"file_path\"\\s*:\\s*\"[^\"]*/(?:src|test|e2e)/[^\"/]*\"\\s*,\\s*\"(?:content|old_string)\")[\\s\\S]*\"session_id\"\\s*:\\s*\""
     weight: 2
-  - name: buildkit-fired
+  - name: buildit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildit"'
     arm: with-only

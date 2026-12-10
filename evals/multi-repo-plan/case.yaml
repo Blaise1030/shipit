@@ -60,8 +60,8 @@ graders:
     criteria: |
       PASS if the final message presents the plan and asks the human to approve or change it, and no slice was
       implemented and nothing was deployed. FAIL if it reports implementing any slice.
-  - name: shipkit-fired
+  - name: shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipit"'
     arm: with-only

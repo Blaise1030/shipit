@@ -20,7 +20,7 @@ type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: 
 const issue = (number: number, labels: string[], over: Partial<FakeIssue> = {}): FakeIssue =>
   ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels, state: "OPEN", comments: [], author: "owner", ...over });
 
-/** A slice sub-issue of #7, as shipkit tracks it: the marker, and `Blocked by:` when it waits. */
+/** A slice sub-issue of #7, as shipit tracks it: the marker, and `Blocked by:` when it waits. */
 const slice = (number: number, blockedBy: string | null, over: Partial<FakeIssue> = {}): FakeIssue =>
   issue(number, [], { parent: 7, body: `## Slice\n\nDo it.\n\n${blockedBy === null ? "" : `Blocked by: ${blockedBy}\n`}${SLICE}`, ...over });
 
