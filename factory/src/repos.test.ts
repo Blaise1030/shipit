@@ -335,6 +335,18 @@ describe("F2.6: Create labels for one repo", () => {
     expect(watchedRepos(f).find((r) => r.github === "zeta/last")?.state).toBeNull();
   });
 
+  it("shows what the second check finds, not what creating implies: a label still missing after creating stays in the row's state", async () => {
+    const { f } = labelled({ "acme/first": ALL.filter((n) => n !== DEFAULT_LABELS.spec) });
+    const base = f.github.missingLabels;
+    let checks = 0;
+    // The second check still finds one label missing (say GitHub hasn't listed it yet).
+    f.github.missingLabels = async (repo, names) => (++checks <= 2 ? base(repo, names) : [DEFAULT_LABELS.plan]);
+    const reply = await createLabelsFor(f, { github: "acme/first" });
+    expect(checks).toBe(3); // the check before, the one create reads, the check after
+    expect(reply.body).toMatchObject({ created: [DEFAULT_LABELS.spec], state: `missing labels: ${DEFAULT_LABELS.plan}` });
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe(`missing labels: ${DEFAULT_LABELS.plan}`);
+  });
+
   it("refuses a repo that isn't watched or isn't owner/name, and creates nothing", async () => {
     const { f, made } = labelled({ "acme/other": [] });
     expect(await createLabelsFor(f, { github: "acme/other" })).toMatchObject({ status: 400, body: { field: "github" } });

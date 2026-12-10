@@ -189,14 +189,17 @@ describe("Create labels (F2.6)", () => {
     { github: "acme/first", path: "/src/first", state: "missing labels: q:review, q:question" },
     { github: "acme/second", path: "/src/second", state: "missing labels: q:spec" },
     { github: "acme/third", path: "/src/third", state: "watching" },
+    { github: "acme/fourth", path: "/src/fourth", state: null },
+    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipkit init" },
+    { github: "acme/sixth", path: "/src/sixth", state: "can't check: fetch failed" },
   ];
   const row = (name: string) => within(watching()).getByText(name).closest("li")!;
 
   it("shows Create labels on a row whose state is missing labels, and on no other row", async () => {
-    await open({ watched: MISSING }, ["acme/first", "acme/second", "acme/third"]);
+    await open({ watched: MISSING }, ["acme/first", "acme/second", "acme/third", "acme/fourth", "acme/fifth", "acme/sixth"]);
     expect(within(row("acme/first")).getByRole("button", { name: "Create labels" })).toBeTruthy();
     expect(within(row("acme/second")).getByRole("button", { name: "Create labels" })).toBeTruthy();
-    expect(within(row("acme/third")).queryByRole("button", { name: "Create labels" })).toBeNull();
+    for (const other of ["acme/third", "acme/fourth", "acme/fifth", "acme/sixth"]) expect(within(row(other)).queryByRole("button", { name: "Create labels" }), other).toBeNull();
   });
 
   it("sends only that repo, shows each name created and the row's new state", async () => {
