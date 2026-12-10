@@ -37,6 +37,8 @@ test("left open: an unchanged state's refresh gets 304; a hidden tab makes no /a
     await page.goto(await factory.ui);
     await expect(page.getByText("#7 Dark mode")).toBeVisible({ timeout: 20_000 });
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    // Let any refresh the pause fired land before counting.
+    await page.waitForTimeout(500);
     await expect.poll(() => calls.length).toBeGreaterThan(0);
     const before = calls.length;
     const got = calls.findLast((c) => c.status === 200)!.etag;
