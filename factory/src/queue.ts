@@ -88,10 +88,10 @@ async function unblockTrusted(f: Factory, w: Waiting): Promise<"yes" | "no" | "u
 }
 
 /**
- * Rule 1, F3.5: whether a stage's issue has an open question sub-issue. "unknown" when GitHub can't
+ * Rules 1 and 2, F3.5: whether a stage's issue waits on a question (open, or closed without a trusted answered).
  * answer (with a warning): the issue isn't claimed this poll, and the others still are.
  */
-async function openQuestions(f: Factory, repo: string, issue: number, question: string): Promise<"none" | "some" | "unknown"> {
+async function openQuestions(f: Factory, repo: string, issue: number): Promise<"none" | "some" | "unknown"> {
   try {
     const q = await questionsOf(f.github, repo, issue, f.config.labels);
     return q.open.length || q.unanswered.length ? "some" : "none";
@@ -111,7 +111,7 @@ async function openQuestions(f: Factory, repo: string, issue: number, question: 
  * with write access (F9); one that isn't is skipped, with a comment. So does the removal of a stage's blocked.
  */
 export async function claimOldest(f: Factory): Promise<void> {
-  const { ready, request, spec, plan, tracking, blocked, building, question, awaitingApproval } = f.config.labels;
+  const { ready, request, spec, plan, tracking, blocked, building, awaitingApproval } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
   for (const w of await oldestFirst(f, ready, request, spec, plan, tracking)) {
@@ -123,7 +123,7 @@ export async function claimOldest(f: Factory): Promise<void> {
     if (stage !== null && (w.labels.includes(building) || w.labels.includes(blocked))) continue;
     if (stage === "spec" && w.labels.includes(awaitingApproval)) continue;
     if (freeSlots(f) <= 0) continue;
-    if (stage !== null && (await openQuestions(f, w.repo, w.issue, question)) !== "none") continue;
+    if (stage !== null && (await openQuestions(f, w.repo, w.issue)) !== "none") continue;
     if ((await mayActOn(f, w.repo, w.issue, stage === null ? ready : f.config.labels[stage])) !== "yes") continue;
     if (stage !== null && (await unblockTrusted(f, w)) !== "yes") continue;
     await f.github.setLabels(w.repo, w.issue, [building], stage === null ? [ready, blocked] : []);

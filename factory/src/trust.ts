@@ -38,7 +38,11 @@ async function cachedViewer(gh: GitHub): Promise<string> {
  */
 export async function trusted(gh: GitHub, repo: string, issue: number, label: string): Promise<boolean> {
   const actor = await gh.labelActor(repo, issue, label);
-  if (actor === null) return false;
+  return actor !== null && trustedActor(gh, repo, actor);
+}
+
+/** Whether `actor` is the factory's own gh user or has write access or more on `repo`. */
+async function trustedActor(gh: GitHub, repo: string, actor: string): Promise<boolean> {
   // GitHub logins ignore case.
   if (actor.toLowerCase() === (await cachedViewer(gh)).toLowerCase()) return true;
   return STEERS.includes(await cachedPermission(gh, repo, actor));
@@ -62,8 +66,8 @@ const ownLabels = new WeakMap<GitHub, Set<string>>();
 
 /**
  * Records that the factory added `label` to `issue` itself (moving a request to spec, say). GitHub's
- * events feed can lag behind the relabel, so a claim in the same poll would read no actor and call
- * the label untrusted; mayActOn trusts it once instead.
+ * events feed can lag behind the relabel, so a claim soon after would read no actor and call the
+ * label untrusted. While the feed shows no actor, mayActOn trusts it; once it shows one, that actor decides.
  */
 export function noteOwnLabel(f: Factory, repo: string, issue: number, label: string): void {
   let own = ownLabels.get(f.github);
@@ -76,9 +80,12 @@ export function noteOwnLabel(f: Factory, repo: string, issue: number, label: str
  * "unknown" when GitHub can't answer, with a warning, so one issue can't stop the others.
  */
 export async function mayActOn(f: Factory, repo: string, issue: number, label: string): Promise<"yes" | "no" | "unknown"> {
-  if (ownLabels.get(f.github)?.delete(`${repo}#${issue} ${label}`)) return "yes";
+  const key = `${repo}#${issue} ${label}`;
   try {
-    if (await trusted(f.github, repo, issue, label)) return "yes";
+    const actor = await f.github.labelActor(repo, issue, label);
+    const own = ownLabels.get(f.github);
+    if (actor !== null) own?.delete(key);
+    if (actor === null ? own?.delete(key) : await trustedActor(f.github, repo, actor)) return "yes";
     if (await noteUntrusted(f.github, repo, issue, label)) f.log(`${repo}#${issue} ignored: ${label} added without write access`);
     return "no";
   } catch (err) {

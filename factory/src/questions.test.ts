@@ -383,6 +383,19 @@ describe("when GitHub fails or lags", () => {
     expect(gh.find(7).comments).toEqual([]);
   });
 
+  it("F9: a spec label the factory added, then re-added by a read-only user, isn't acted on: the latest actor decides", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.request])]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    // The feed already shows mallory as the latest to add spec (the owner removed it; mallory put it back).
+    gh.find(7).actors[LABELS.spec] = "mallory";
+    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+    await poll(factory);
+    expect(requests).toHaveLength(1);
+    expect(gh.find(7).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
+  });
+
   it("F9: a spec label nobody visible added (not the factory this run) still gets the untrusted comment", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.spec], { actors: { [LABELS.spec]: null } })]);
     const { d, requests } = deps(gh.github);
