@@ -15,6 +15,7 @@ import { conflicting, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
 import { trusted } from "./trust.ts";
 import { blockersOf } from "./unblock.ts";
+import { noteLabelled } from "./settings.ts";
 
 export interface IssueRef { number: number; title: string }
 /** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
@@ -226,6 +227,7 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ 
     }
     const runs = f.active.filter((a) => a.repo === repo.github);
     const labelled = await list(building);
+    noteLabelled(f, repo.github, "building", labelled.length > 0); // part 3, F5.5: Settings can't move this repo
     const running = [...labelled, ...runs.filter((a) => !labelled.some((i) => i.number === a.issue)).map((a) => ({ number: a.issue, title: titleOf(a.issue) }))]
       .map((i): RunningIssue => {
         const run = runs.find((a) => a.issue === i.number)?.run;

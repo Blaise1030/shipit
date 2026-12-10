@@ -96,7 +96,7 @@ describe("the Settings tab", () => {
         ],
       },
     }]);
-    expect(screen.getByRole("status").textContent).toBe("Saved to shipit.yml");
+    expect(screen.getByRole("status").textContent).toBe("Saved to shipit.yml. It applies at the next poll.");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

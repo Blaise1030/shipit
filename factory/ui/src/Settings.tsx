@@ -146,7 +146,7 @@ export function Settings({ token, onRejected }: { token: string; onRejected: () 
         <button type="submit" disabled={busy} className="rounded-md bg-slate-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50">
           Save
         </button>
-        {saved && <p role="status" className="text-sm text-emerald-700">Saved to shipit.yml</p>}
+        {saved && <p role="status" className="text-sm text-emerald-700">Saved to shipit.yml. It applies at the next poll.</p>}
       </div>
       {errors.length > 0 && (
         <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">

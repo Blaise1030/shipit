@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { configStamp, DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, runLoop, startupReport, type PollDeps } from "./poll.ts";
 import { ORCHESTRATOR_LINE, type RunRequest, type RunResult } from "./runner.ts";
+import { busyRepos } from "./settings.ts";
+import { attachStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
 const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
@@ -331,5 +336,188 @@ describe("start", () => {
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.awaitingApproval))).toHaveLength(3);
     expect(gh.listCalls).toHaveLength(28);
     expect(sleeps).toEqual([45_000, 45_000]);
+  });
+});
+
+describe("settings reload (part 3, F5.4, F5.6)", () => {
+  let dir: string;
+  let file: string;
+  let tick = 0;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "reload-"));
+    file = join(dir, "shipit.yml");
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /**
+   * Writes shipit.yml as config() reads, with `fields` first and `labels` over LABELS; its mtime moves
+   * on a second each time, so the next poll sees a change however fast the test writes.
+   */
+  const write = (fields: string, labels: Partial<typeof LABELS> = {}, logDir = "/logs", repos = WIDGET) => {
+    const names = Object.entries({ ...LABELS, ...labels }).map(([role, name]) => `  ${role}: "${name}"`).join("\n");
+    writeFileSync(file, `${fields}worktreeRoot: /wt\nlogDir: ${logDir}\nallowedTools: [Read]\nui:\n  port: 0\nlabels:\n${names}\nrepos:\n${repos}`);
+    const at = new Date(Date.now() + ++tick * 1000);
+    utimesSync(file, at, at);
+  };
+  const QUEUE = "pollIntervalSeconds: 45\nconcurrency: 1\n";
+  const WIDGET = "  - github: acme/widget\n    path: /src/widget\n";
+
+  /** A factory started from `file`, as `start` makes it, with its log and warn lines kept. */
+  const started = (github: GitHub) => {
+    const made = deps(github);
+    const lines: string[] = [];
+    const f = createFactory(config(), { ...made.d, log: (l) => lines.push(l), warn: (l) => lines.push(`warn: ${l}`) });
+    f.configPath = file;
+    f.configStamp = configStamp(file);
+    return { f, lines, requests: made.requests };
+  };
+
+  it("F5.4: a saved higher concurrency claims more on the next poll; a lower one stops no run, only new claims", async () => {
+    write(QUEUE);
+    const gh = memoryGitHub([issue(1, [LABELS.ready]), issue(2, [LABELS.ready]), issue(3, [LABELS.ready])]);
+    const { f, requests } = started(gh.github);
+    const stops: number[] = [];
+    const ends = new Map<number, (r: RunResult) => void>();
+    f.startRun = (req) => {
+      requests.push(req);
+      const result = new Promise<RunResult>((resolve) => ends.set(req.issue, resolve));
+      return { result, logFile: "/logs/x.jsonl", stop: () => void stops.push(req.issue) };
+    };
+    const end = async (n: number) => {
+      ends.get(n)!({ kind: "done", prUrl: `https://github.com/acme/widget/pull/${n}` });
+      await poll(f);
+    };
+    const labelsOf = (n: number) => gh.issues.find((i) => i.number === n)!.labels;
+    await poll(f);
+    expect(requests.map((r) => r.issue)).toEqual([1]);
+
+    write("pollIntervalSeconds: 45\nconcurrency: 2\n");
+    await poll(f);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2]);
+
+    write(QUEUE);
+    await poll(f);
+    expect(f.config.concurrency).toBe(1);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2]);
+    expect(f.active.map((a) => a.issue)).toEqual([1, 2]);
+    expect(stops).toEqual([]);
+    expect([labelsOf(1), labelsOf(2), labelsOf(3)]).toEqual([[LABELS.building], [LABELS.building], [LABELS.ready]]);
+
+    // One ends: one still runs, which fills concurrency 1, so #3 waits. Once both have ended, it runs.
+    await end(1);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2]);
+    expect(labelsOf(3)).toEqual([LABELS.ready]);
+    await end(2);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2, 3]);
+  });
+
+  it("F5.4: a saved pollIntervalSeconds applies from the next wait between polls", async () => {
+    write(QUEUE);
+    const { f } = started(memoryGitHub([]).github);
+    const sleeps: number[] = [];
+    const sleep = async (ms: number) => {
+      sleeps.push(ms);
+      if (sleeps.length === 1) write("pollIntervalSeconds: 5\nconcurrency: 1\n");
+    };
+    await runLoop(f, { maxPolls: 3, sleep });
+    expect(sleeps).toEqual([45_000, 5_000]);
+  });
+
+  it("F5.6: a valid hand edit applies the settings, and logs once each other changed field, which keeps its value", async () => {
+    write(QUEUE);
+    const { f, lines } = started(memoryGitHub([]).github);
+    await poll(f);
+    expect(lines.filter((l) => l.includes("changed"))).toEqual([]);
+
+    const repos = `${WIDGET}    models:\n      build: sonnet\n  - github: acme/gadget\n    path: /src/gadget\n`;
+    write(`${QUEUE.replace("concurrency: 1", "concurrency: 2")}runTimeoutMinutes: 30\nbudgetUsd: 4\nmodels:\n  build: opus\n`, { ready: "q:go" }, "/elsewhere", repos);
+    await poll(f);
+    expect(f.config).toEqual(config({
+      concurrency: 2, runTimeoutMinutes: 30, budgetUsd: 4, models: { build: "opus" },
+      repos: [{ github: "acme/widget", path: "/src/widget", models: { build: "sonnet" } }, { github: "acme/gadget", path: "/src/gadget" }],
+    }));
+    expect(lines.filter((l) => l.includes("changed"))).toEqual(["logDir changed: restart to apply", "labels changed: restart to apply"]);
+
+    // Another edit with the same fields still changed, and a poll after it: no new line for them.
+    write(`${QUEUE.replace("concurrency: 1", "concurrency: 3")}`, { ready: "q:go" }, "/elsewhere", repos);
+    await poll(f);
+    await poll(f);
+    expect(f.config.concurrency).toBe(3);
+    expect(f.config.labels).toEqual(LABELS);
+    expect(lines.filter((l) => l.includes("changed"))).toHaveLength(2);
+  });
+
+  it("F5.6: an invalid hand edit keeps the current config and logs each error once", async () => {
+    write(QUEUE);
+    const { f, lines } = started(memoryGitHub([]).github);
+    // Its valid change, the poll interval, isn't applied either.
+    write("pollIntervalSeconds: 5\nconcurrency: 0\nrunTimeoutMinutes: -1\n");
+    await poll(f);
+    await poll(f);
+    expect(f.config).toEqual(config());
+    const warned = [
+      `warn: ${file}: concurrency: must be a whole number greater than 0 (kept the running settings)`,
+      `warn: ${file}: runTimeoutMinutes: must be a number greater than 0 (kept the running settings)`,
+    ];
+    expect(lines.filter((l) => l.startsWith("warn:"))).toEqual(warned);
+
+    // Fixed: it applies, with no more warnings.
+    write("pollIntervalSeconds: 5\nconcurrency: 1\n");
+    await poll(f);
+    expect(f.config).toEqual(config({ pollIntervalSeconds: 5 }));
+    expect(lines.filter((l) => l.startsWith("warn:"))).toEqual(warned);
+  });
+});
+
+describe("F5.5: busy repos, from the label lists the poll reads", () => {
+  let dir: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "busy-")); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** A factory whose warn lines are kept; with `status`, its status step runs too, as under `start`. */
+  const factory = (github: GitHub, opts: { status?: boolean; healthy?: boolean } = {}) => {
+    const made = deps(github);
+    const warns: string[] = [];
+    const readAtCommit = opts.healthy === false ? async () => null : made.d.readAtCommit;
+    const f = createFactory(config(), { ...made.d, readAtCommit, warn: (l) => warns.push(l) });
+    if (opts.status) attachStatus(f, { path: join(dir, "status.json"), pid: process.pid, startedAt: "2026-12-10T00:00:00Z" });
+    return { f, warns };
+  };
+
+  it("is a repo with an issue labelled in review, closed ones too; a failed read keeps the last answer", async () => {
+    const gh = memoryGitHub([issue(1, [LABELS.inReview])]);
+    const { f } = factory(gh.github);
+    expect(busyRepos(f)).toEqual([]);
+    await poll(f);
+    expect(busyRepos(f)).toEqual(["acme/widget"]);
+
+    // GitHub fails a read: the repo stays busy.
+    const list = gh.github.issuesWithLabel;
+    gh.github.issuesWithLabel = async () => { throw new Error("HTTP 502"); };
+    await poll(f).catch(() => {});
+    expect(busyRepos(f)).toEqual(["acme/widget"]);
+
+    // Cleanup took the label off: not busy any more.
+    gh.github.issuesWithLabel = list;
+    gh.issues[0]!.labels = [];
+    await poll(f);
+    expect(busyRepos(f)).toEqual([]);
+  });
+
+  it("is a repo with an issue labelled building, even one no run picked up", async () => {
+    // The repo isn't watching (no /shipkit init), so the leftover building issue isn't resumed.
+    const gh = memoryGitHub([issue(2, [LABELS.building])]);
+    const { f } = factory(gh.github, { status: true, healthy: false });
+    await poll(f);
+    expect(f.active).toEqual([]);
+    expect(busyRepos(f)).toEqual(["acme/widget"]);
+  });
+
+  it("is a repo with an issue this factory claimed or runs, before any status is written", async () => {
+    const gh = memoryGitHub([issue(3, [LABELS.ready])]);
+    const { f } = factory(gh.github);
+    await poll(f);
+    expect(f.active.map((a) => a.issue)).toEqual([3]);
+    expect(busyRepos(f)).toEqual(["acme/widget"]);
   });
 });

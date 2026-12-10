@@ -248,3 +248,27 @@ budgetUsd: 4
     expect(readFileSync(file, "utf8")).toBe(yaml);
   });
 });
+
+describe("F5.5: a busy repo", () => {
+  const message = (repo: string) => `${repo} has running or in-review issues; change it when they're done`;
+
+  it("can't be removed or have its path changed; nothing in that save is written, and its models and other repos still save", () => {
+    writeFileSync(file, YAML(clone));
+    const removed = SETTINGS(clone);
+    removed.repos.shift();
+    removed.concurrency = 5;
+    expect(writeSettings(file, removed, ["acme/widget"])).toEqual({ ok: false, errors: [{ path: "repos", message: message("acme/widget") }] });
+    const moved = SETTINGS(clone);
+    moved.repos[1]!.path = dir;
+    moved.concurrency = 5;
+    // A busy name may differ in case from the file's: GitHub's names ignore case.
+    expect(writeSettings(file, moved, ["acme/widget", "Acme/Gadget"])).toEqual({ ok: false, errors: [{ path: "repos[1].path", message: message("Acme/Gadget") }] });
+    expect(readFileSync(file, "utf8")).toBe(YAML(clone));
+
+    const models = SETTINGS(clone);
+    models.repos[0]!.models = { build: "sonnet" };
+    models.repos[1]!.path = dir;
+    expect(writeSettings(file, models, ["acme/widget"])).toEqual({ ok: true });
+    expect(readSettings(file).repos).toEqual([{ github: "acme/widget", path: clone, models: { build: "sonnet" } }, { github: "acme/gadget", path: dir }]);
+  });
+});

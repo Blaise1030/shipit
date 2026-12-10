@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { isMap as isYamlMap, isScalar, isSeq, parse, parseDocument, Scalar, stringify, type Document, type YAMLMap } from "yaml";
+import type { Factory } from "./poll.ts";
 import { DEFAULT_LABELS, DEFAULT_QUEUE, duplicateLabels, expandHome, isMap, validate, type Labels, type Models, type Raw, type RepoConfig } from "./config.ts";
 
 export interface Settings { concurrency: number; pollIntervalSeconds: number; runTimeoutMinutes: number; budgetUsd?: number; models: Models; repos: RepoConfig[] }
@@ -222,10 +223,10 @@ function replaceFile(file: string, text: string): void {
 
 /**
  * F5.2, F5.3: saves `next` into the file at `path`, changing only the values that differ, or answers
- * each error by field path and leaves the file as it was. `busyRepos` is for F5.5 (slice 8, not yet
- * checked).
+ * each error by field path and leaves the file as it was. F5.5: no repo in `busyRepos` (from
+ * busyRepos) is removed or moved.
  */
-export function writeSettings(path: string, next: Settings, _busyRepos: string[]): { ok: true } | { ok: false; errors: SettingsError[] } {
+export function writeSettings(path: string, next: Settings, busyRepos: string[]): { ok: true } | { ok: false; errors: SettingsError[] } {
   // `next` comes from the network: its shape is checked before any value is used.
   const shape = shapeErrors(next);
   if (shape.length) return { ok: false, errors: shape };
@@ -237,11 +238,13 @@ export function writeSettings(path: string, next: Settings, _busyRepos: string[]
   if (!isYamlMap(doc.contents)) return { ok: false, errors: [{ path: "(top level)", message: "must be a mapping" }] };
   const root = doc.contents;
   const have = settingsOf(doc.toJS() as Raw);
+  const repos = next.repos as unknown as Raw[];
+  const busy = busyErrors(have, repos, busyRepos);
+  if (busy.length) return { ok: false, errors: busy };
   const ed: Edits = { doc, splices: [], structural: false, errors: [] };
   for (const key of QUEUE_KEYS) put(ed, root, key, next[key], have[key], key);
   put(ed, root, "budgetUsd", next.budgetUsd ?? undefined, have.budgetUsd, "budgetUsd");
   putModels(ed, root, next.models, have.models, "models");
-  const repos = next.repos as unknown as Raw[];
   const changedPaths = putRepos(ed, root, repos);
   if (ed.errors.length) return { ok: false, errors: ed.errors };
   if (!ed.structural && ed.splices.length === 0) return { ok: true };
@@ -265,4 +268,44 @@ export function writeSettings(path: string, next: Settings, _busyRepos: string[]
   }
   replaceFile(file, text);
   return { ok: true };
+}
+
+type BusyRole = "building" | "inReview";
+/** Per factory, per repo: whether the poll's last read of each label found any issue with it. */
+const labelled = new WeakMap<object, Map<string, Record<BusyRole, boolean>>>();
+
+/**
+ * F5.5: a poll step read `repo`'s issues labelled `role` (cleanup lists in review, closed ones too; the
+ * status step lists building) and found some or none. A read that fails notes nothing, so the last
+ * answer stands rather than a busy repo looking idle.
+ */
+export function noteLabelled(f: object, repo: string, role: BusyRole, any: boolean): void {
+  let repos = labelled.get(f);
+  if (!repos) labelled.set(f, (repos = new Map()));
+  repos.set(repo, { ...(repos.get(repo) ?? { building: false, inReview: false }), [role]: any });
+}
+
+/**
+ * F5.5: the repos with an issue labelled building or in review, as the poll last read them, or one this
+ * factory has claimed or runs (which a poll claims before its status step). In memory: no gh call.
+ */
+export function busyRepos(f: Pick<Factory, "claimed" | "active">): string[] {
+  const busy = new Set([...f.claimed, ...f.active].map((c) => c.repo));
+  for (const [repo, roles] of labelled.get(f) ?? []) if (roles.building || roles.inReview) busy.add(repo);
+  return [...busy];
+}
+
+/** F5.5: each busy repo `next` removes, or whose path it changes, as an error. Names match without case, as GitHub's do. */
+function busyErrors(have: Settings, next: Raw[], busy: string[]): SettingsError[] {
+  const errors: SettingsError[] = [];
+  for (const name of busy) {
+    const old = have.repos.find((r) => lower(r.github) === lower(name));
+    if (old === undefined) continue;
+    const message = `${name} has running or in-review issues; change it when they're done`;
+    const i = next.findIndex((r) => lower(r.github) === lower(name));
+    const path = i < 0 ? undefined : next[i]!.path;
+    if (i < 0) errors.push({ path: "repos", message });
+    else if (typeof path !== "string" || expandHome(path) !== expandHome(old.path)) errors.push({ path: `repos[${i}].path`, message });
+  }
+  return errors;
 }

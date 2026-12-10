@@ -2,7 +2,7 @@
 // shipit-factory: the CLI (docs/specs/2026-12-10-factory-loop.md).
 import { constants } from "node:os";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_CONFIG_PATH, expandHome, loadConfig } from "./config.ts";
+import { configStamp, DEFAULT_CONFIG_PATH, expandHome, loadConfig } from "./config.ts";
 import { createGitHub } from "./github.ts";
 import { createFactory, runLoop, startupReport } from "./poll.ts";
 import { submitRequest } from "./intake.ts";
@@ -50,6 +50,8 @@ async function start(args: string[]): Promise<number> {
       return fail(`shipit-factory start: bad argument '${args[i]}'\n\n${HELP}`);
     }
   }
+  // Before the read: a change made after it is then one the first poll applies (F5.6).
+  const stamp = configStamp(configPath);
   const loaded = loadConfig(configPath);
   if (!loaded.ok) {
     process.stderr.write(loaded.errors.map((e) => `${e}\n`).join(""));
@@ -78,6 +80,7 @@ async function start(args: string[]): Promise<number> {
       warn: (line) => process.stderr.write(`${line}\n`),
     });
     factory.configPath = expandHome(configPath);
+    factory.configStamp = stamp;
     attachStatus(factory, claim.holder);
     // F1.1: the UI and its API, before the first poll; the token is new on every start.
     // F1.5: a port that can't be used stops start here, before any repo is checked or issue claimed.
