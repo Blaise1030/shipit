@@ -38,7 +38,7 @@ function memoryGitHub(issues: MemoryIssue[]) {
     async comment(repo, n, body) { find(repo, n).comments.push(body); },
     async hasCommentWithMarker(repo, n, marker) { return find(repo, n).comments.some((c) => c.includes(marker)); },
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",

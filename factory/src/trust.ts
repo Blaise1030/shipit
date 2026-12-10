@@ -38,7 +38,11 @@ async function cachedViewer(gh: GitHub): Promise<string> {
  */
 export async function trusted(gh: GitHub, repo: string, issue: number, label: string): Promise<boolean> {
   const actor = await gh.labelActor(repo, issue, label);
-  if (actor === null) return false;
+  return actor !== null && trustedActor(gh, repo, actor);
+}
+
+/** Whether `actor` is the factory's own gh user or has write access or more on `repo`. */
+async function trustedActor(gh: GitHub, repo: string, actor: string): Promise<boolean> {
   // GitHub logins ignore case.
   if (actor.toLowerCase() === (await cachedViewer(gh)).toLowerCase()) return true;
   return STEERS.includes(await cachedPermission(gh, repo, actor));
@@ -57,13 +61,42 @@ export async function noteUntrusted(gh: GitHub, repo: string, issue: number, lab
   return true;
 }
 
+/** How long the factory's own label may stand in for an actor the events feed doesn't show yet. */
+const OWN_LABEL_TTL_MS = 2 * 60 * 1000;
+
+/** Per GitHub client (one per factory; a poll's Factory copies share it): `<repo>#<issue> <label>` → when the factory added it. */
+const ownLabels = new WeakMap<GitHub, Map<string, number>>();
+
+/**
+ * Records that the factory added the stage label `label` to `issue` itself (moving a request to spec,
+ * say). GitHub's events feed can lag behind the relabel, so a claim soon after would read no actor and
+ * call the label untrusted. For OWN_LABEL_TTL_MS, while the feed shows no actor, mayActOn trusts it;
+ * once the feed shows one, or the time is up, the feed decides.
+ */
+export function noteOwnLabel(f: Factory, repo: string, issue: number, label: string): void {
+  let own = ownLabels.get(f.github);
+  if (own === undefined) ownLabels.set(f.github, (own = new Map()));
+  for (const [key, at] of own) if (Date.now() - at >= OWN_LABEL_TTL_MS) own.delete(key);
+  own.set(`${repo}#${issue} ${label}`, Date.now());
+}
+
+/** Whether the factory added `key`'s label within OWN_LABEL_TTL_MS; uses the entry up either way. */
+function takeOwnLabel(gh: GitHub, key: string): boolean {
+  const at = ownLabels.get(gh)?.get(key);
+  ownLabels.get(gh)?.delete(key);
+  return at !== undefined && Date.now() - at < OWN_LABEL_TTL_MS;
+}
+
 /**
  * Whether the factory may act on `label` on `issue`: "yes", "no" (it got its comment once), or
  * "unknown" when GitHub can't answer, with a warning, so one issue can't stop the others.
  */
 export async function mayActOn(f: Factory, repo: string, issue: number, label: string): Promise<"yes" | "no" | "unknown"> {
+  const key = `${repo}#${issue} ${label}`;
   try {
-    if (await trusted(f.github, repo, issue, label)) return "yes";
+    const actor = await f.github.labelActor(repo, issue, label);
+    const own = takeOwnLabel(f.github, key);
+    if (actor === null ? own : await trustedActor(f.github, repo, actor)) return "yes";
     if (await noteUntrusted(f.github, repo, issue, label)) f.log(`${repo}#${issue} ignored: ${label} added without write access`);
     return "no";
   } catch (err) {

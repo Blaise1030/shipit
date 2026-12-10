@@ -113,6 +113,17 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect(toRunResult(line({ type: "result", result: "  BLOCKED: x" }), 0).kind).toBe("failed");
   });
 
+  it("F3.4: reads a last line QUESTIONS: #a, #b as questions, naming the issue numbers", () => {
+    const line = (e: object) => JSON.stringify(e) + "\n";
+    expect(toRunResult(line({ type: "result", result: "Opened two.\nQUESTIONS: #8, #9\n" }), 0)).toEqual({ kind: "questions", issues: [8, 9] });
+    expect(toRunResult(line({ type: "result", result: "QUESTIONS: #12" }), 0)).toEqual({ kind: "questions", issues: [12] });
+    // Not a question list, or a failed exit: not a report.
+    expect(toRunResult(line({ type: "result", result: "QUESTIONS: none" }), 0).kind).toBe("failed");
+    expect(toRunResult(line({ type: "result", result: "QUESTIONS: #8, foo" }), 0).kind).toBe("failed");
+    expect(toRunResult(line({ type: "result", result: "QUESTIONS: #8,#9" }), 0)).toEqual({ kind: "questions", issues: [8, 9] });
+    expect(toRunResult(line({ type: "result", result: "QUESTIONS: #8" }), 1).kind).toBe("failed");
+  });
+
   it("F2.2: a non-zero exit, or no DONE/BLOCKED last line (a budget stop too), fails with the exit code and the last 20 lines", () => {
     const line = (e: object) => JSON.stringify(e) + "\n";
     const text = Array.from({ length: 25 }, (_, i) => `line ${i + 1}`).join("\n");

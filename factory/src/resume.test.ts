@@ -40,7 +40,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -93,7 +93,7 @@ describe("resume after a restart (F3.4)", () => {
     const { d, requests, worktrees } = deps(gh.github);
     await poll(createFactory(config(2), d));
     expect(worktrees).toEqual(["/wt/acme-widget/issue-4"]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", prompt: `/buildkit #4 --build-model sonnet\n\n${ORCHESTRATOR_LINE}` }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 4, worktree: "/wt/acme-widget/issue-4", prompt: `/buildkit #4 --build-model sonnet\n\n${ORCHESTRATOR_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}` }]);
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
   });
 
@@ -111,7 +111,7 @@ describe("resume after a restart (F3.4)", () => {
       linkedPr: async () => null,
       hasCommentWithMarker: async () => false,
       missingLabels: async () => [],
-      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",
@@ -182,7 +182,8 @@ describe("resume after a restart (F3.4)", () => {
 
 describe("resume a request", () => {
   it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run yet alone", async () => {
-    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.spec, LABELS.building])]);
+    // plan has no run until the approvals slice; F2.3 then resumes it too, and this test changes.
+    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.plan, LABELS.building])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(2), d);
     await poll(factory);
@@ -190,7 +191,7 @@ describe("resume a request", () => {
     end(4);
     await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
-    expect(gh.issues[1]!.labels).toEqual([LABELS.spec, LABELS.building]);
+    expect(gh.issues[1]!.labels).toEqual([LABELS.plan, LABELS.building]);
     expect(requests).toHaveLength(1);
   });
 

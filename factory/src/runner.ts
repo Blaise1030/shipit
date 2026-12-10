@@ -5,20 +5,29 @@ import { createWriteStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FactoryConfig } from "./config.ts";
 
-// Spec § Approach: the line /shipkit gives a slice, then what a factory run needs to know.
+// Spec § Approach, "Prompt lines": every run starts with the shared sentence; buildkit runs follow it
+// with what a factory run needs to know (ORCHESTRATOR_LINE), shipkit runs with SHIPKIT_LINE.
+export const ORCHESTRATOR_SENTENCE = "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.";
+
 export const ORCHESTRATOR_LINE =
-  "You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
+  `${ORCHESTRATOR_SENTENCE} ` +
   "You are in an isolated worktree for this item. Use buildkit's State table to pick up any branch or PR that already exists; " +
   "otherwise create the item's branch here under the project's rules. A tool you need being refused is a blocker. " +
   "End with exactly one Report line.";
 
+export const SHIPKIT_LINE =
+  "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, " +
+  "and end with exactly one report line.";
+
 /** `prompt`: the whole `-p` text, from stages.ts's promptFor. */
 export interface RunRequest { repo: string; issue: number; worktree: string; prompt: string }
 
-// Spec § Approach. `failed` is any end without a DONE or BLOCKED report on an exit 0.
+// Spec § Approach. `failed` is any end without a report line on an exit 0. Which reports a stage
+// expects is stages.ts's onReport; `blocked` includes "too big" and "criteria unclear".
 export type RunResult =
   | { kind: "done"; prUrl: string }
   | { kind: "blocked"; line: string }
+  | { kind: "questions"; issues: number[] }
   | { kind: "failed"; exitCode: number | null; tail: string[] }
   | { kind: "timedOut"; minutes: number };
 
@@ -72,6 +81,8 @@ export function toRunResult(stream: string, exitCode: number | null): RunResult 
   const done = /^DONE: PR (\S+?);?(?:\s|$)/.exec(last);
   if (exitCode === 0 && done) return { kind: "done", prUrl: done[1]! };
   if (exitCode === 0 && last.startsWith("BLOCKED:")) return { kind: "blocked", line: last };
+  const questions = /^QUESTIONS: (#\d+(?:, *#\d+)*)\s*$/.exec(last);
+  if (exitCode === 0 && questions) return { kind: "questions", issues: questions[1]!.split(",").map((n) => Number(n.trim().slice(1))) };
   return { kind: "failed", exitCode, tail: lines.slice(-20) };
 }
 
