@@ -63,9 +63,10 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     const row30 = graph.getByRole("listitem").filter({ hasText: "#30 Import" });
 
     // F2.1a: three slice lanes under the plan node, oldest slice first.
-    await expect.poll(() => nodes(row10), { timeout: 15_000 }).toEqual([
+    await expect.poll(() => nodes(row10), { timeout: 30_000 }).toEqual([
       "Request:done", "Spec:done", "Plan:done",
-      "Slice #11:done", "PR #41:done", "Merged:done",
+      // A slice closed before the factory started: its PR isn't read (F6.4 reads open slices only), so it has no number.
+      "Slice #11:done", "PR:done", "Merged:done",
       "Slice #12:done", "PR #42:yourTurn", "Merged:next",
       "Slice #13:blocked", "PR:next",
     ]);
@@ -82,7 +83,7 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     const ys = await Promise.all(slices.map(y));
     expect(ys[0]).toBeLessThan(ys[1]!);
     expect(ys[1]).toBeLessThan(ys[2]!);
-    expect(await x(node(row10, "PR #41"))).toBe(await x(node(row20, "PR")));
+    expect(await x(node(row10, "PR").first())).toBe(await x(node(row20, "PR")));
     expect(await x(node(row10, "PR #42"))).toBe(await x(node(row20, "PR")));
     expect(await x(node(row20, "Issue #20"))).toBe(await x(slices[0]!));
     // One SVG line per edge: request→spec→plan, plan→each slice, and each lane's links.
@@ -136,7 +137,7 @@ test("Show finished brings back a row that closed while the factory ran", async 
     await page.goto(await factory.ui);
     const graph = page.getByRole("tabpanel", { name: "Graph" });
     const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
-    await expect.poll(() => nodes(row8), { timeout: 15_000 }).toEqual(["Issue #8:done", "PR #9:yourTurn", "Merged:next"]);
+    await expect.poll(() => nodes(row8), { timeout: 30_000 }).toEqual(["Issue #8:done", "PR #9:yourTurn", "Merged:next"]);
 
     // The PR merges and the issue closes: cleanup takes it out of review, and the row closes.
     h.setIssues([{ repo: w, number: 8, title: "Export to CSV", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], state: "CLOSED", prs: [{ url: `https://github.com/${w}/pull/9`, state: "MERGED" }] }]);

@@ -59,10 +59,11 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     await expect(spec).toHaveAttribute("target", "_blank");
 
     // The fake claude ends #8's run DONE: the next poll moves it to in review, so it is no longer
-    // a request row (slice 3 draws it as an issue row), and the page shows that within a refresh.
+    // a request row but an issue row, its PR the owner's turn, and the page shows that within a refresh.
     writeFileSync(release, "");
     await expect.poll(() => h.issues().find((i) => i.number === 8)?.labels, { timeout: 15_000 }).toEqual(["factory:in-review"]);
-    await expect(row8).toHaveCount(0, { timeout: 12_000 });
+    await expect(row8.getByRole("link", { name: /Request/ })).toHaveCount(0, { timeout: 12_000 });
+    await expect(row8.locator('[data-testid=node][data-label="Issue #8"]')).toHaveAttribute("data-state", "done");
     await expect(row7).toHaveCount(1);
 
     // The API answers only with the token, and only to its own origin.
