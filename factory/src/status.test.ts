@@ -8,7 +8,7 @@ import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue, SubIssue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
-import { attachStatus, claimStatus, releaseStatus, renderStatus, statusCommand, type StatusFile } from "./status.ts";
+import { attachStatus, claimStatus, currentState, releaseStatus, renderStatus, statusCommand, writeStatus, type StatusFile } from "./status.ts";
 
 const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 const HEALTHY_FILES: Record<string, string> = {
@@ -23,7 +23,7 @@ const issue = (repo: string, number: number, title: string, createdAt: string, l
 function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
   return {
     pollIntervalSeconds: 45, concurrency: 1, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs",
-    models: {}, labels: LABELS, allowedTools: ["Read"],
+    models: {}, labels: LABELS, allowedTools: ["Read"], ui: { port: 0 },
     repos: [{ github: "acme/alpha", path: "/src/alpha" }, { github: "acme/beta", path: "/src/beta" }],
     ...over,
   };
@@ -357,6 +357,43 @@ describe("F12.1: status lists each request and feature with its stage and what i
       { number: 5, title: "Search", stage: "tracking", wait: "can't tell: gh: down" },
       { number: 6, title: "Sync", stage: "spec", wait: "blocked" },
     ]);
+  });
+
+  it("F2.1, F6.1: the poll keeps the graph state in memory, each request with every question, for one sub-issue list per request", async () => {
+    const issues = [
+      issue("acme/alpha", 3, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
+      // waitOf returns before reading questions for a blocked stage: the graph still lists its question.
+      issue("acme/alpha", 4, "Sync", "2026-12-03T00:00:00Z", [LABELS.spec, LABELS.blocked]),
+      issue("acme/alpha", 5, "Search", "2026-12-04T00:00:00Z", [LABELS.tracking]),
+    ];
+    const github = memoryGitHub(issues, [], {
+      "acme/alpha#3": [sub(7, "CLOSED", [LABELS.question, LABELS.answered])],
+      "acme/alpha#4": [sub(8, "OPEN", [LABELS.question])],
+      "acme/alpha#5": [sub(10, "CLOSED", [LABELS.question]), sub(11, "OPEN")],
+    });
+    const listed: number[] = [];
+    const subIssues = github.subIssues;
+    github.subIssues = async (repo, n) => { listed.push(n); return subIssues(repo, n); };
+    // #3's question is answered, so #3 runs: waitOf says running without reading its questions.
+    const f = createFactory(config({ repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    expect(currentState(f)).toBeNull();
+    await poll(f);
+
+    const state = currentState(f)!;
+    expect(state.lastPollAt).toBe(read().lastPollAt);
+    expect(state.rows.map((r) => [r.issue, r.nodes.map((n) => `${n.label}:${n.state}`)])).toEqual([
+      [3, ["Request:done", "Question #7:done", "Spec:running", "Plan:next"]],
+      [4, ["Request:done", "Question #8:yourTurn", "Spec:blocked", "Plan:next"]],
+      [5, ["Request:done", "Question #10:done", "Spec:done", "Plan:done", "Slices:next"]],
+    ]);
+    // The status step alone: each request's sub-issues are listed once, whether waitOf read them (tracking) or returned early.
+    listed.length = 0;
+    await writeStatus(f);
+    expect(listed.sort()).toEqual([3, 4, 5]);
+    expect(currentState(f)!.rows).toEqual(state.rows);
   });
 
   it("prints the stage lines under Stages, each with its stage and wait", () => {

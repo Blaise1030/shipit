@@ -10,7 +10,7 @@ describe("a blocked issue made ready again, and a restart, resume in the same wo
   beforeEach(() => {
     h = createHarness();
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     h.setClaude({ result: DONE });
   });
   afterEach(() => h.cleanup());

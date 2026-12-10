@@ -13,7 +13,7 @@ describe("worktrees go away after the PR is done", () => {
 
   it("removes and prunes merged and closed PRs' worktrees, comments on the closed one, and keeps a dirty one with one marker comment", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     const root = join(h.home, ".shipit", "worktrees", "acme-widget");
     const wt = (n: number) => join(root, `issue-${n}`);
     for (const n of [11, 12, 13, 99]) expect(h.exec("git", ["worktree", "add", "-q", "--detach", wt(n), "main"]).code).toBe(0);
@@ -56,7 +56,7 @@ describe("worktrees go away after the PR is done", () => {
 
   it("goes by an issue's open PR, then its merged one, whatever order GitHub lists them in, when an earlier PR was closed (a retry)", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`repos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     const wt = (n: number) => join(h.home, ".shipit", "worktrees", "acme-widget", `issue-${n}`);
     for (const n of [14, 15]) expect(h.exec("git", ["worktree", "add", "-q", "--detach", wt(n), "main"]).code).toBe(0);
     const url = (n: number) => `https://github.com/acme/widget/pull/${n}`;

@@ -29,7 +29,7 @@ describe("F12.1: shipit-factory status shows each request and feature with its s
   beforeEach(() => {
     h = createHarness();
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `pollIntervalSeconds: 0.2\nconcurrency: 1\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`pollIntervalSeconds: 0.2\nconcurrency: 1\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
   });
   afterEach(() => h.cleanup());
 

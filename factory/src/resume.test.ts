@@ -20,7 +20,7 @@ function config(concurrency: number): FactoryConfig {
     logDir: "/logs",
     models: { build: "sonnet" },
     labels: LABELS,
-    allowedTools: ["Read"],
+    allowedTools: ["Read"], ui: { port: 0 },
     repos: [{ github: "acme/widget", path: "/src/widget" }],
   };
 }

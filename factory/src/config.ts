@@ -29,11 +29,16 @@ export interface FactoryConfig {
   labels: Labels;
   allowedTools: string[];
   repos: RepoConfig[];
+  /** The local UI (part 3): `port` 0 takes any free port (F1.9). Restart to change. */
+  ui: { port: number };
 }
 
 export type LoadResult = { ok: true; config: FactoryConfig } | { ok: false; errors: string[] };
 
 export const DEFAULT_CONFIG_PATH = "~/.shipit/shipit.yml";
+
+/** Where `start` serves the UI unless `ui.port` says otherwise (F1.1). */
+export const DEFAULT_UI_PORT = 4870;
 
 export const DEFAULT_LABELS: Labels = {
   ready: "factory:ready",
@@ -127,6 +132,16 @@ function checkRepos(v: unknown, errors: string[]): void {
   });
 }
 
+/** `ui`: a mapping whose `port`, if set, is a TCP port, or 0 for any free one (F1.9). */
+function checkUi(v: unknown, errors: string[]): void {
+  if (v === undefined || v === null) return; // blank means the default port
+  if (!isMap(v)) { errors.push("ui: must be a mapping"); return; }
+  if ("port" in v && !(Number.isInteger(v.port) && (v.port as number) >= 0 && (v.port as number) <= 65535)) {
+    errors.push("ui.port: must be a whole number from 0 to 65535");
+  }
+  unknownKeys(v, ["port"], "ui.", errors);
+}
+
 /** Every problem in a parsed shipit.yml, each as `<field path>: <what's wrong>`, in the order the README lists the fields. */
 function validate(raw: Raw): string[] {
   const errors: string[] = [];
@@ -143,7 +158,8 @@ function validate(raw: Raw): string[] {
     if (!Array.isArray(raw.allowedTools)) errors.push("allowedTools: must be a list");
     else raw.allowedTools.forEach((t: unknown, i) => { if (typeof t !== "string") errors.push(`allowedTools[${i}]: must be a string`); });
   }
-  unknownKeys(raw, ["pollIntervalSeconds", "concurrency", "runTimeoutMinutes", "budgetUsd", "worktreeRoot", "logDir", "models", "labels", "allowedTools", "repos"], "", errors);
+  checkUi(raw.ui, errors);
+  unknownKeys(raw, ["pollIntervalSeconds", "concurrency", "runTimeoutMinutes", "budgetUsd", "worktreeRoot", "logDir", "models", "labels", "allowedTools", "repos", "ui"], "", errors);
   checkRepos(raw.repos, errors);
   return errors;
 }
@@ -181,6 +197,7 @@ export function loadConfig(path: string): LoadResult {
     labels: { ...DEFAULT_LABELS, ...(raw.labels as Partial<Labels> | undefined) },
     allowedTools: (raw.allowedTools as string[] | undefined) ?? DEFAULT_ALLOWED_TOOLS,
     repos: repos.map((r) => ({ ...r, path: expandHome(r.path) })),
+    ui: { port: ((raw.ui as { port?: number } | null | undefined)?.port) ?? DEFAULT_UI_PORT },
   };
   if (raw.budgetUsd !== undefined) config.budgetUsd = raw.budgetUsd as number;
   const duplicates = duplicateLabels(config.labels);

@@ -23,9 +23,7 @@ describe("a ready issue becomes a PR", () => {
 
   it("claims issue #7, runs /buildkit in its worktree, logs the stream and moves it to in-review", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 60
+    h.writeConfig(`pollIntervalSeconds: 60
 concurrency: 1
 allowedTools: [Read, Edit, "Bash(git:*)"]
 repos:

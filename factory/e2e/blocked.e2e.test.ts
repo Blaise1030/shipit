@@ -10,9 +10,7 @@ describe("a run that can't finish is blocked", () => {
 
   it("leaves BLOCKED to buildkit, and blocks a failed and a timed-out run with a comment each", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `concurrency: 3
+    h.writeConfig(`concurrency: 3
 runTimeoutMinutes: 0.02
 repos:
   - github: acme/widget

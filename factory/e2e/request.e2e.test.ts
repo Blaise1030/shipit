@@ -14,9 +14,7 @@ describe("a request becomes an issue and, if small, a PR", () => {
 
   function writeConfig() {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 0.2
+    h.writeConfig(`pollIntervalSeconds: 0.2
 concurrency: 3
 repos:
   - github: acme/widget
