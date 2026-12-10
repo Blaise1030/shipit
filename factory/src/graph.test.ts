@@ -138,11 +138,31 @@ describe("buildState", () => {
     const first = buildState([{ github: w, requests: [], issues: [work(20, "running"), work(21, "waiting", { wait: "waits for a free slot" })] }], null, new Date("2026-12-10T12:00:00Z"));
     const second = buildState([{ github: w, requests: [], issues: [work(21, "running")] }], first, new Date("2026-12-10T12:01:00Z"));
     expect(second.rows.map((r) => [r.issue, r.closed, r.closedAt])).toEqual([[20, true, "2026-12-10T12:01:00.000Z"], [21, false, null]]);
-    // The closed row keeps what it last showed.
-    expect(lane(second.rows[0]!)).toEqual(["issue:running", "pr:next"]);
+    // The closed row keeps its nodes, but nothing on it runs, waits or waits for the owner any more.
+    expect(lane(second.rows[0]!)).toEqual(["issue:done", "pr:next"]);
     const third = buildState([{ github: w, requests: [], issues: [] }], second, new Date("2026-12-10T12:02:00Z"));
     expect(third.rows.map((r) => [r.issue, r.closed, r.closedAt])).toEqual([[20, true, "2026-12-10T12:01:00.000Z"], [21, true, "2026-12-10T12:02:00.000Z"]]);
     const back = buildState([{ github: w, requests: [], issues: [work(20, "waiting", { wait: "waits for a free slot" })] }], third, new Date("2026-12-10T12:03:00Z"));
     expect(back.rows.map((r) => [r.issue, r.closed])).toEqual([[20, false], [21, true]]);
+  });
+
+  it("F2.4: a closed row's your-turn, running, blocked and waiting nodes become done, so it no longer asks for the owner", () => {
+    const pr = { url: `https://github.com/${w}/pull/9`, state: "OPEN" as const };
+    const first = buildState([{ github: w, requests: [], issues: [work(22, "inReview", { pr }), work(23, "blocked"), work(24, "waiting", { wait: "waits for a free slot" })] }], null, NOW);
+    const second = buildState([{ github: w, requests: [], issues: [] }], first, NOW);
+    expect(second.rows.map((r) => [r.issue, r.closed, lane(r)])).toEqual([
+      [22, true, ["issue:done", "pr:done", "merged:next"]],
+      [23, true, ["issue:done", "pr:next"]],
+      [24, true, ["issue:done", "pr:next"]],
+    ]);
+    expect(second.rows.flatMap((r) => r.nodes).filter((n) => n.wait !== undefined)).toEqual([]);
+    // The PR link it last read stays.
+    expect(second.rows[0]!.nodes[1]!.url).toBe(pr.url);
+  });
+
+  it("F2.4: an issue row whose issue became a slice is dropped, not shown as finished", () => {
+    const first = buildState([{ github: w, requests: [tracking([])], issues: [work(12, "waiting", { wait: "waits for a free slot" })] }], null, NOW);
+    const second = buildState([{ github: w, requests: [tracking([work(12, "waiting", { wait: "waits for a free slot" })])], issues: [] }], first, NOW);
+    expect(second.rows.map((r) => [r.id, r.closed])).toEqual([[`${w}#10`, false]]);
   });
 });

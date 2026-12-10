@@ -126,7 +126,9 @@ describe("F2.4: the repo filter and Show finished", () => {
     fireEvent.change(repo, { target: { value: "" } });
     expect(titles()).toEqual(["#1 Widget fix", "#2 Gadget fix", "#3 Old export"]);
 
+    // With Show finished still on, another repo's finished row stays hidden.
     fireEvent.change(repo, { target: { value: "acme/gadget" } });
+    expect(titles()).toEqual(["#2 Gadget fix"]);
     fireEvent.click(screen.getByLabelText("Show finished"));
     expect(titles()).toEqual(["#2 Gadget fix"]);
   });

@@ -166,6 +166,8 @@ test("Show finished brings back a row that closed while the factory ran", async 
     await graph.getByLabel("Show finished").check();
     await expect(row8).toHaveCount(1);
     await expect(row8).toContainText("Finished");
+    // A finished row no longer asks for the owner: its PR is done, not Your turn.
+    expect(await nodes(row8)).toEqual(["Issue #8:done", "PR #9:done", "Merged:next"]);
   } finally {
     await factory.stop();
   }
