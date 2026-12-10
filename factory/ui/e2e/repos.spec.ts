@@ -109,6 +109,14 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
     expect(after).toContain("github: acme-org/gadget");
     expect(after).toContain(`path: ${gadget}`);
 
+    // F1.2: the owners come from `gh api user` and `gh api user/orgs --paginate`, each owner's repos from `gh repo list <owner> --limit 1000`.
+    const argv = h.calls("gh").map((c) => c.argv);
+    expect(argv).toContainEqual(["api", "user"]);
+    expect(argv).toContainEqual(["api", "user/orgs", "--paginate"]);
+    for (const owner of ["factory-bot", "acme-org"]) expect(argv).toContainEqual(["repo", "list", owner, "--json", "nameWithOwner,pushedAt,isArchived", "--limit", "1000"]);
+    // F2.4: the repo is looked up with `gh repo view <owner/name>`.
+    expect(argv).toContainEqual(["repo", "view", "acme-org/gadget", "--json", "nameWithOwner"]);
+
     // F4.1a: no token 401; a foreign Origin 403; both before anything runs.
     const api = new URL(url).origin;
     const body = { github: "factory-bot/notes", path: h.repo };

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -177,6 +177,28 @@ describe("F2.4: what POST /api/repos checks", () => {
     expect(readFileSync(file, "utf8")).toBe(before);
   });
 
+  it("refuses a folder that exists but can't be read, naming path", async () => {
+    if (process.getuid?.() === 0) return; // root reads anything
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    const path = clone("locked", "https://github.com/acme/gadget.git");
+    chmodSync(path, 0o000);
+    try {
+      expect(await addRepo(f, { github: "acme/gadget", path })).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("read") } });
+    } finally {
+      chmodSync(path, 0o755);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("checks the folder itself before its origin: a missing folder is named as missing, not as the wrong origin", async () => {
+    const { f } = setup();
+    const reply = await addRepo(f, { github: "acme/gadget", path: join(dir, "missing") });
+    expect(reply).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("existing folder") } });
+    const other = await addRepo(f, { github: "acme/gadget", path: clone("other", "https://github.com/acme/other.git") });
+    expect(other).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("origin is acme/other") } });
+  });
+
   it("refuses a folder whose origin is another repo, or none, naming path", async () => {
     const { f, file } = setup();
     const before = readFileSync(file, "utf8");
@@ -214,6 +236,27 @@ describe("F2.5, F2.5a, F2.5b: a passing add", () => {
     expect(reply.body).toMatchObject({ github: "acme/gadget", state: "needs /shipkit init" });
     expect(watchedRepos(f).find((r) => r.github === "acme/gadget")?.state).toBe("needs /shipkit init");
     expect(watchedRepos(f).find((r) => r.github === "zeta/last")?.state).toBeNull();
+  });
+
+  it("keeps a failed health check as the repo's state: the add still answers 201", async () => {
+    const { f } = setup();
+    f.fetchDefaultTip = async () => { throw new Error("can't reach origin"); };
+    const reply = await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") });
+    expect(reply).toMatchObject({ status: 201, body: { state: "can't check: can't reach origin" } });
+    expect(watchedRepos(f).find((r) => r.github === "acme/gadget")?.state).toBe("can't check: can't reach origin");
+  });
+
+  it("reads and writes shipit.yml with no wait between them: two adds that overlap both end up in the file", async () => {
+    const { f, file } = setup(["acme/gadget", "acme/gizmo"]);
+    const slow = f.catalog!.repoExists;
+    f.catalog!.repoExists = async (repo) => { await new Promise((r) => setTimeout(r, repo === "acme/gadget" ? 40 : 5)); return slow(repo); };
+    const replies = await Promise.all([
+      addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") }),
+      addRepo(f, { github: "acme/gizmo", path: clone("gizmo", "https://github.com/acme/gizmo.git") }),
+    ]);
+    expect(replies.map((r) => r.status)).toEqual([201, 201]);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["acme/first", "acme/gadget", "acme/gizmo", "zeta/last"]);
+    expect(readFileSync(file, "utf8")).toContain("# kept");
   });
 
   it("does not touch the running config: the repo is live from the next poll", async () => {
