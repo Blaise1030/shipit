@@ -588,6 +588,12 @@ describe("part 3 slice 3: the graph's slice lanes and issue rows come from the s
     github.issuesWithLabel = async (repo, label, s) => { calls.push(`list ${repo} ${label}`); return issuesWithLabel(repo, label, s); };
     github.subIssues = async (repo, n) => { calls.push(`subs ${repo}#${n}`); return subIssues(repo, n); };
     github.linkedPr = async (repo, n) => { calls.push(`pr ${repo}#${n}`); return linked[`${repo}#${n}`] ?? null; };
+    // Every other method is recorded too, so a read the graph adds can't go unseen.
+    for (const name of Object.keys(github) as (keyof GitHub)[]) {
+      if (["issuesWithLabel", "subIssues", "linkedPr"].includes(name)) continue;
+      const real = github[name] as (...args: unknown[]) => Promise<unknown>;
+      (github as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => { calls.push(`${name} ${args.join(" ")}`); return real(...args); };
+    }
     const f = createFactory(config(), deps(github));
     const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
     if (!claim.ok) throw new Error("claim failed");
@@ -610,6 +616,8 @@ describe("part 3 slice 3: the graph's slice lanes and issue rows come from the s
     expect(calls.filter((c) => c.startsWith("pr ")).sort()).toEqual(
       [`pr ${A}#12`, `pr ${A}#13`, `pr ${A}#14`, `pr ${A}#15`, `pr ${A}#16`, `pr ${A}#21`, `pr ${B}#3`].sort(),
     );
+    // Nothing else: no other GitHub read or write.
+    expect(calls.filter((c) => !/^(list|subs|pr) /.test(c))).toEqual([]);
   });
 
   it("F2.1a, F2.2: a tracking request's slices become its lanes, in whichever repo; other open issues become issue rows", async () => {

@@ -85,13 +85,33 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     expect(ys[1]).toBeLessThan(ys[2]!);
     expect(await x(node(row10, "PR").first())).toBe(await x(node(row20, "PR")));
     expect(await x(node(row10, "PR #42"))).toBe(await x(node(row20, "PR")));
+    // A question doesn't push the spec and plan right: they line up across rows.
+    expect(await x(node(row10, "Spec"))).toBe(await x(node(row30, "Spec")));
+    expect(await x(node(row10, "Plan"))).toBeGreaterThan(await x(node(row30, "Spec")));
     expect(await x(node(row20, "Issue #20"))).toBe(await x(slices[0]!));
     // One SVG line per edge: request→spec→plan, plan→each slice, and each lane's links.
     await expect(row10.locator("svg [data-edge]")).toHaveCount(2 + 3 + 2 + 2 + 1);
+    // Each line starts on its source node's right edge and ends on its target's left edge, as laid out.
+    const ends = (edge: string) => row10.locator(`svg [data-edge$="${edge}"]`).evaluate((p: SVGPathElement) => {
+      const svg = p.ownerSVGElement!.getBoundingClientRect();
+      const a = p.getPointAtLength(0);
+      const b = p.getPointAtLength(p.getTotalLength());
+      return { x1: svg.x + a.x, y1: svg.y + a.y, x2: svg.x + b.x, y2: svg.y + b.y };
+    });
+    for (const [from, to, edge] of [["Plan", "Slice #13", "#13"], ["Slice #12", "PR #42", "#12/pr"]] as const) {
+      const line = await ends(edge);
+      const a = (await node(row10, from).boundingBox())!;
+      const b = (await node(row10, to).boundingBox())!;
+      expect(Math.abs(line.x1 - (a.x + a.width))).toBeLessThan(2);
+      expect(Math.abs(line.y1 - (a.y + a.height / 2))).toBeLessThan(2);
+      expect(Math.abs(line.x2 - b.x)).toBeLessThan(2);
+      expect(Math.abs(line.y2 - (b.y + b.height / 2))).toBeLessThan(2);
+    }
 
     // F2.5: hovering a waiting node shows its wait text exactly as `shipit-factory status` prints it.
     const status = await h.run(["status"]);
     expect(status.stdout).toContain("#30 Import (spec): waits for questions #31");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     await node(row30, "Spec").hover();
     await expect(page.getByRole("tooltip")).toHaveText("waits for questions #31");
 
@@ -99,10 +119,11 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     await expect(graph.getByRole("listitem")).toHaveCount(3);
     await graph.getByLabel("Repo").selectOption(w);
     await expect(row20).toHaveCount(0);
-    await expect(row10).toHaveCount(1);
+    await expect(graph.getByRole("listitem")).toHaveCount(2);
     await graph.getByLabel("Repo").selectOption(g);
     await expect(row10).toHaveCount(0);
     await expect(row20).toHaveCount(1);
+    await expect(graph.getByRole("listitem")).toHaveCount(1);
 
     // F6.4: over one whole poll, the graph's linked-PR reads are one per open slice (#12, #13) and
     // per issue row in review (none), on top of cleanup's one for each in-review issue (#12). The
