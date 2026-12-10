@@ -1,7 +1,7 @@
 // The Graph tab: one row per request or issue, its nodes in fixed columns with their state (F2.3, F2.6),
 // SVG lines for its edges, a repo filter and Show finished (F2.4), and a waiting node's wait on hover (F2.5).
 // A CSS grid with SVG connectors, not a graph library (owner decision 7): rows have fixed columns.
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import type { GraphNode, GraphRow, State } from "../../src/graph.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { cn } from "@/lib/utils.ts";
@@ -60,7 +60,13 @@ function Node({ node, place }: { node: GraphNode; place: Place }) {
   );
 }
 
-function Row({ row }: { row: GraphRow }) {
+/**
+ * F6.6: a row re-renders only when its id or fingerprint changes. Each refresh parses a new State, so
+ * every row is a new object; the fingerprint, a hash of the whole row, says whether it changed.
+ */
+const Row = memo(RowView, (a, b) => a.row.id === b.row.id && a.row.fingerprint === b.row.fingerprint);
+
+function RowView({ row }: { row: GraphRow }) {
   const at = places(row);
   const lines = Math.max(1, ...[...at.values()].map((p) => p.line + 1));
   const width = left(COLUMNS.length - 1) + COL_W;
