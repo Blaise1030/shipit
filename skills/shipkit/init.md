@@ -12,7 +12,7 @@
 - **The owner decides, the repo suggests.** Every default comes from the repo (scripts, CI, branches, labels, existing docs, recent commits and PRs). Never invent a convention, and never write a value the owner didn't confirm.
 - **Point, don't copy.** A rule the repo already states stays where it is. The SDLC doc links to it. Copy a rule only when it lives somewhere agents don't read (a wiki page, someone's head).
 - **Move, don't rewrite.** When a rule does have to move, move it word for word and leave a link in the old spot.
-- **Any rule can be skipped.** List it as `not set (owner's choice)`. A phase that needs it later asks the human then.
+- **Any rule can be skipped** (except Builder, rule 16). List it as `not set (owner's choice)`. A phase that needs it later asks the human then.
 - **One PR.** Don't change settings outside the repo (labels, branch protection, secrets). List the ones a rule depends on in the PR body.
 
 ## 1. Preflight
@@ -55,6 +55,7 @@ The rules, and where `/shipkit` and `/buildkit` expect to find them. A rule the 
 | 13 | Deployment: how changes reach production, and in what order | a Deployment section in the SDLC doc | plan, release | deploy workflows, infra folders, runbooks, release docs |
 | 14 | Cost recording: whether agents record generation cost on gate artifacts and in the trial log | a row in the SDLC doc | spec, plan, buildkit, demokit, retro | existing cost or spend docs |
 | 15 | Models (optional): the build model and the review model. The audit counts it **set** even when absent (absent = session's model), so the wizard never asks; the owner adds the row by hand | a row in the SDLC doc | spec, plan, buildkit | existing agent or model settings |
+| 16 | Builder: who builds ready slices, `/shipkit` itself (`shipkit`) or the shipit factory watching this repo (`shipit factory`) | a row in the SDLC doc | dispatch | existing docs; only the owner knows whether their factory watches the repo |
 
 **The routing line** sits next to the SDLC doc link, so agents pick the right skill even when none loads on its own:
 
@@ -74,7 +75,7 @@ Show a scorecard: one row per rule with its status, the evidence (path and line)
 Go through the rules that aren't **set**, in table order. For each:
 
 1. Say in one line what the audit found.
-2. Ask with the human-question tool (Claude Code: `AskUserQuestion`), up to four questions per call, the default first and marked `(Recommended)` when the repo backs it. Every rule's first question offers **Skip this rule**.
+2. Ask with the human-question tool (Claude Code: `AskUserQuestion`), up to four questions per call, the default first and marked `(Recommended)` when the repo backs it. Every rule's first question offers **Skip this rule** (rule 16 excepted).
    - **found:** "Point the SDLC doc at `<path>`?" (Recommended), or write it fresh.
    - **missing:** offer the options below, built from the repo's facts.
 3. Keep the answers. Don't write anything yet.
@@ -96,6 +97,9 @@ Go through the rules that aren't **set**, in table order. For each:
 | 12 | The release checklist: security audits, full regression, announcements and docs, and who merges and publishes | Release workflows, existing release docs |
 | 13 | Does merging deploy? If not, what gets deployed by hand (migrations, config, infra, flags) and in what order | Deploy workflows (on push or manual), migration folders, infra-as-code files, runbooks |
 | 14 | Record generation cost on each gate artifact (spec, plan, PR Cost section, demo sidecar) and in the trial log? On (Recommended), or off | Existing spend or cost docs; default on |
+| 16 | Who builds ready slices: `shipkit` (`/shipkit` dispatches them itself), or `shipit factory` (the factory watches this repo and builds every ready slice; `/shipkit` only tracks them)? `shipkit` is Recommended unless the owner runs the factory on this repo | Nothing in the repo shows it: the owner's factory config lives outside it. Default `shipkit` |
+
+Rule 16 has no **Skip this rule**: its two answers are its only values, so the written doc always says who builds.
 
 For a rule written fresh, offer its default path from the audit table first. Only offer commands, paths and labels that exist. When the owner picks "Other", take their words as written.
 

@@ -53,6 +53,8 @@ Read them from the project's SDLC conventions doc. It maps each rule to the file
 
 Nothing is stored except the artifacts: the spec, the plan, tracker items and PRs. The first row that matches decides what runs next.
 
+When the SDLC doc's `Builder` row says `shipit factory`, the factory builds and reviews the slices: the ready row runs only § Dispatch's **Builder first**, and the row that runs `/buildkit review` on a slice PR is skipped (report that PR as the factory's).
+
 | Check | Next |
 |---|---|
 | No SDLC conventions doc | Don't open with the init scorecard. Do spec.md steps 1–4 in chat (explore, write back your understanding, approaches with a recommendation, the open questions), then offer `/shipkit init` in one line. Run init.md before writing anything that needs a rule: the spec file, tracker items, branches, PRs. A plain request to set up the repo goes straight to init.md |
@@ -81,6 +83,8 @@ Next: <what /shipkit does on continue>
 Drop the `This session` line when nothing ran. Never drop `Open questions`: a blocker nobody is asked about stays blocked.
 
 ## Dispatch (parallel slices)
+
+**Builder first.** Read the SDLC doc's `Builder` row. `shipit factory`: the factory watches this repo and builds every slice marked ready, so start no slice agents and no `/buildkit` runs, here or in the review row of **State**; step 1 still runs, and a slice whose dependencies are ready gets the project's ready label, since the factory builds only slices marked ready; end the state report's `Next:` line with `The shipit factory builds ready slices (Builder: shipit factory)`, and go on to the merge gate for PRs the factory opened. `shipkit`, or no `Builder` row, runs the steps below. Any other value is a missing rule: ask the human.
 
 1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
 2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.

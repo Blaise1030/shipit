@@ -15,6 +15,7 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Retros and trial log | `<folder>/<file pattern>`, `<trial log file>` |
 | Cost recording | `on` (default): fill Cost on each gate artifact and append trial-log cost lines · `off`: omit Cost fills and cost trial-log lines |
 | Models | build: `<model>` · review: `<model>` (values: `buildkit` SKILL.md § Models) · optional; unset uses the session's model. A run's `--build-model`/`--review-model` flag wins |
+| Builder | `<shipkit or shipit factory>` · `shipkit`: `/shipkit` builds ready slices itself · `shipit factory`: the factory watches this repo and builds them; `/shipkit` only tracks them |
 | Integration: branch names, base, building on unmerged work, PR target | <link> |
 | Commit and PR format, tracker linking, how a PR requests review | <link> |
 | Required checks and known-flaky tests | <link> |

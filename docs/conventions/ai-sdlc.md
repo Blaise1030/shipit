@@ -13,6 +13,7 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Plans | `docs/plans/<yyyy-mm-dd>-<slug>.md` |
 | Demos | `docs/demos/<slug>/` |
 | Retros and trial log | `docs/retros/<yyyy-mm-dd>-<slug>.md`, [docs/retros/trial-log.md](../retros/trial-log.md) |
+| Builder | shipit factory |
 | Integration: branch names, base, building on unmerged work, PR target | [branching.md](branching.md) |
 | Commit and PR format, tracker linking, how a PR requests review | [git.md](git.md) |
 | Required checks and known-flaky tests | [verification.md](verification.md) |
