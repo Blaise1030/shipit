@@ -131,9 +131,22 @@ describe("F1.1: the watched repos", () => {
   it("lists each repo in shipit.yml sorted by owner/name, with waiting for the next poll as the state before any check", () => {
     const { f } = setup();
     expect(watchedRepos(f)).toEqual([
-      { github: "acme/first", path: "~/src/first", state: null },
-      { github: "zeta/last", path: join(dir, "zeta"), state: null },
+      { github: "acme/first", path: "~/src/first", state: null, live: false },
+      { github: "zeta/last", path: join(dir, "zeta"), state: null, live: true },
     ]);
+  });
+});
+
+describe("F1.5: live", () => {
+  it("is true only for a repo the running config has loaded, whatever its case, and runs no gh", () => {
+    const { f, file, viewed } = setup();
+    f.config = { ...f.config, repos: [{ github: "Acme/First", path: "~/src/first" }] };
+    expect(watchedRepos(f).map((r) => [r.github, r.live])).toEqual([["acme/first", true], ["zeta/last", false]]);
+    // A repo the poll hasn't loaded yet (just added to the file) is not live.
+    f.config = { ...f.config, repos: [] };
+    expect(watchedRepos(f).every((r) => !r.live)).toBe(true);
+    expect(viewed).toEqual([]);
+    expect(file).toBeTruthy();
   });
 });
 

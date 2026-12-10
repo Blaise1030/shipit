@@ -403,7 +403,7 @@ describe("the UI server", () => {
     // With the token they answer; GET /api/repos and GET /api/state run no gh command (F4.3).
     const repos = await get(port, "/api/repos", t);
     expect(repos.status).toBe(200);
-    expect(JSON.parse(repos.body)).toEqual([{ github: "acme/widget", path: dir, state: null }]);
+    expect(JSON.parse(repos.body)).toEqual([{ github: "acme/widget", path: dir, state: null, live: true }]);
     expect((await get(port, "/api/state", t)).status).toBe(200);
     expect(asked).toEqual([]);
     expect(calls()).toBe(0);

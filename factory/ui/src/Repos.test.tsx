@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 const WATCHED: WatchedRepo[] = [
-  { github: "acme/first", path: "/src/first", state: "watching" },
-  { github: "acme/second", path: "/src/second", state: null },
+  { github: "acme/first", path: "/src/first", state: "watching", live: true },
+  { github: "acme/second", path: "/src/second", state: null, live: true },
 ];
 const OTHERS: ListedRepo[] = [
   { github: "acme/newer", pushedAt: daysAgo(3) },
@@ -289,12 +289,12 @@ describe("Add a repo that is not in the list (F1.3b)", () => {
 
 describe("Create labels (F2.6)", () => {
   const MISSING: WatchedRepo[] = [
-    { github: "acme/first", path: "/src/first", state: "missing labels: q:review, q:question" },
-    { github: "acme/second", path: "/src/second", state: "missing labels: q:spec" },
-    { github: "acme/third", path: "/src/third", state: "watching" },
-    { github: "acme/fourth", path: "/src/fourth", state: null },
-    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipit init" },
-    { github: "acme/sixth", path: "/src/sixth", state: "can't check: fetch failed" },
+    { github: "acme/first", path: "/src/first", state: "missing labels: q:review, q:question", live: true },
+    { github: "acme/second", path: "/src/second", state: "missing labels: q:spec", live: true },
+    { github: "acme/third", path: "/src/third", state: "watching", live: true },
+    { github: "acme/fourth", path: "/src/fourth", state: null, live: true },
+    { github: "acme/fifth", path: "/src/fifth", state: "needs /shipit init", live: true },
+    { github: "acme/sixth", path: "/src/sixth", state: "can't check: fetch failed", live: true },
   ];
   const row = (name: string) => within(watching()).getByText(name).closest("li")!;
 
