@@ -302,6 +302,28 @@ describe("the UI server", () => {
     expect(JSON.parse(bad.body)).toEqual({ error: expect.stringMatching(/^text/) });
   });
 
+  it("POST /api/requests: behind the token, Host and Origin checks; JSON only; a bad body is a 400 naming its field and reaches no gh", async () => {
+    const { github, calls } = countingGitHub();
+    const port = await serve(factory(github));
+    const t = { "X-Shipit-Token": TOKEN, "Content-Type": "application/json" };
+    const body = JSON.stringify({ repo: "acme/widget", title: "T", text: "x", buildModel: "gpt-5" });
+    const post = (headers: Record<string, string>, send = body) => get(port, "/api/requests", headers, "POST", send);
+    expect((await post({ "Content-Type": "application/json" })).status).toBe(401);
+    expect((await post({ ...t, Origin: "http://evil.test" })).status).toBe(403);
+    expect((await post({ ...t, "Content-Type": "text/plain" })).status).toBe(415);
+    expect((await get(port, "/api/requests", { "X-Shipit-Token": TOKEN })).status).toBe(405);
+    const refused = await post(t);
+    expect(refused.status).toBe(400);
+    expect(JSON.parse(refused.body)).toEqual({ error: expect.stringMatching(/^buildModel: /) });
+    expect(calls()).toBe(0);
+    // An empty title is a 400 naming title, and a repo submitRequest refuses is a 422 with its reason; neither reaches gh.
+    const noTitle = await post(t, JSON.stringify({ repo: "acme/widget", title: " ", text: "x" }));
+    expect([noTitle.status, JSON.parse(noTitle.body)]).toEqual([400, { error: expect.stringMatching(/^title: /) }]);
+    const unknown = await post(t, JSON.stringify({ repo: "acme/other", title: "T", text: "x" }));
+    expect([unknown.status, JSON.parse(unknown.body)]).toEqual([422, { error: "acme/other isn't in shipit.yml" }]);
+    expect(calls()).toBe(0);
+  });
+
   it("GET and PUT /api/settings: read shipit.yml's settings and nothing else (F5.1, F5.7), save them (F5.2), refuse invalid ones by field path (F5.3), behind every check, with no gh", async () => {
     const { github, calls } = countingGitHub();
     const f = factory(github);

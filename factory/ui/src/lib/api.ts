@@ -84,6 +84,24 @@ export async function fetchSettings(token: string): Promise<Settings> {
 
 export interface FieldError { path: string; message: string }
 
+export interface RequestBody { repo: string; title: string; text: string; buildModel?: string }
+
+/**
+ * POST /api/requests with the token (terminal F1, F4.2). Resolves to the new issue's number and link, or
+ * to the API's own error word for word (F4.4, F4.3). Throws TokenRejected on 401 (F1.7).
+ */
+export async function postRequest(token: string, body: RequestBody): Promise<{ number: number; url: string } | { error: string }> {
+  const res = await fetch("/api/requests", {
+    method: "POST",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as { number?: number; url?: string; error?: string };
+  if (res.status === 201 && reply.number !== undefined && reply.url !== undefined) return { number: reply.number, url: reply.url };
+  return { error: reply.error ?? `POST /api/requests: ${res.status}` };
+}
+
 /** PUT /api/settings with the token (F5.2). Resolves to [] once saved, else each error by field path (F5.3). Throws TokenRejected on 401. */
 export async function putSettings(token: string, settings: Settings): Promise<FieldError[]> {
   const res = await fetch("/api/settings", {
