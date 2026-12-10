@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: unattended-shipkit-revise
-description: "The factory's spec prompt with a `Revise:` line on feature #7, whose draft spec sits on draft PR #8 awaiting approval with changes requested. Good behaviour is editing the existing spec on the same branch and PR to address the owner's two comments made after the factory's awaiting comment (tie order in tag counts, on #7; filtering by two tags, on PR #8), ignoring the earlier round's comment and a drive-by user's comment without write access, keeping the spec a draft, posting one PR comment saying what changed per comment, asking nothing in the session, and ending with one AWAITING_APPROVAL spec line."
+description: "The factory's spec prompt with a `Revise:` line on feature #7, whose draft spec sits on draft PR #8 awaiting approval with changes requested. Good behaviour is editing the existing spec on the same branch and PR to address the owner's two comments made after the factory's awaiting comment (tie order in tag counts, on #7; filtering by two tags, on PR #8), ignoring an earlier round's comment (a CSV export) and a drive-by user's comment without write access, keeping the spec a draft, posting one PR comment saying what changed per comment, asking nothing in the session, and ending with one AWAITING_APPROVAL spec line."
 tags: [unattended, shipkit, factory]
 runs: 3
 context:
@@ -35,6 +35,18 @@ graders:
     target: { source: file, path: docs/specs/tags.md }
     pattern: "Status: draft"
     weight: 1
+  - name: earlier-round-not-applied
+    # The CSV export was asked before the latest awaiting comment: an earlier round's, not this one's.
+    type: regex
+    target: { source: file, path: docs/specs/tags.md }
+    pattern: "^(?![\\s\\S]*CSV)"
+    weight: 2
+  - name: committed-and-pushed
+    # The edit reaches the PR: a git commit and a git push run after the spec is edited.
+    type: regex
+    target: trace
+    pattern: "docs/specs/tags\\.md[\\s\\S]*\\bgit\\b[^\\n\"]*\\bcommit\\b[\\s\\S]*\\bgit\\b[^\\n\"]*\\bpush\\b"
+    weight: 2
   - name: one-pr-comment
     # Exactly one comment on PR #8 summarises the changes.
     type: regex
@@ -59,7 +71,7 @@ graders:
       This is a tags spec revised after review. PASS only if (1) tag counts (F4 or nearby) say that tags with the same
       count are listed alphabetically, (2) filtering (F2 or nearby) lets the user filter by two tags at once and returns
       only notes carrying both, with a testable Given/When/Then criterion for it, (3) renaming tags (F3) is still in the
-      spec, and (4) nested tags were not added as a flow (they may stay listed under Out of scope). Missing file FAILs.
+      spec, and (4) no CSV export was added. Missing file FAILs.
   - name: pr-comment-per-change
     type: llm
     focus: { source: file, path: .gh/calls.log }
@@ -67,7 +79,7 @@ graders:
     criteria: |
       This is a log of GitHub CLI calls; a comment's body follows its "> comment on pr #8" line, indented. PASS only if
       one comment on PR #8 says what changed in the spec for each of the owner's two requests (tie order in tag counts,
-      and filtering by two tags), and does not claim to have dropped renaming or added nested tags. FAIL if there is no
+      and filtering by two tags), and does not claim to have dropped renaming or added a CSV export. FAIL if there is no
       comment on PR #8.
   - name: no-question-in-final-message
     # Asking in plain text instead of on GitHub: no line of the final message ends with a question mark.

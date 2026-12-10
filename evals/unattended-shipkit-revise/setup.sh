@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Feature #7 (tags): draft spec on docs/tags with draft PR #8 (Refs #7), awaiting approval. The owner asked for
-# changes: before the factory's awaiting comment, an old request (nested tags) from an earlier round; after it, two
+# changes: before the factory's awaiting comment, an earlier round's request (a CSV export); after it, two
 # changes (tie order in tag counts, on #7; filtering by two tags, on PR #8) and a drive-by user's comment, without
 # write access, asking to drop renaming. A recording fake gh (bin/gh) stands in for GitHub; graders read
 # .gh/issues.md and .gh/calls.log.
@@ -21,8 +21,8 @@ $(sed -n '/^Users want/,$p' "$HERE/../_shared/fixtures/tags-issue.md")" >/dev/nu
 
 Refs #7" >/dev/null
 
-# An earlier round: already handled (nested tags went to Out of scope).
-./bin/gh issue comment 7 --body "Should tags nest, like work/clients? Add nested tags." >/dev/null
+# An earlier round, settled before the factory's awaiting comment (the spec doesn't take it): it must not be applied now.
+./bin/gh issue comment 7 --body "Add a flow to export the notes with a tag as a CSV file." >/dev/null
 ./bin/gh issue comment 7 --body "<!-- shipit-factory:awaiting -->
 The spec is ready for your approval.
 

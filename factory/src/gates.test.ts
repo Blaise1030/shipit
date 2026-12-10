@@ -95,6 +95,7 @@ describe("F5: approvals", () => {
       expect(gh.issues[0]!.labels).toEqual([LABELS[stage], AWAIT]);
       const marked = gh.issues[0]!.comments.filter((c) => c.body.includes(MARKER));
       expect(marked).toHaveLength(1);
+      expect(gh.issues[0]!.comments).toHaveLength(1);
       expect(marked[0]!.body).toContain(PR);
       expect(marked[0]!.body).toContain(`docs/${stage}s/x.md`);
       expect(q.requests).toHaveLength(1);
@@ -265,6 +266,16 @@ describe("F6: changes requested", () => {
     // Waiting for the owner again: no run.
     await poll(f);
     expect(q.requests).toHaveLength(1);
+  });
+
+  it("F6.2: a revise run that fails without a report keeps changes requested, so its retry revises again", async () => {
+    const gh = memoryGitHub([feature(7, [spec, AWAIT, CHANGES], [awaitingComment("spec")])]);
+    const q = deps(gh.github);
+    const f = createFactory(config(), q.d);
+    await poll(f);
+    q.end(7, { kind: "failed", exitCode: 1, tail: [] });
+    await poll(f);
+    expect(gh.issues[0]!.labels).toEqual([spec, AWAIT, CHANGES, blocked]);
   });
 
   it("F6.2: a revise run interrupted before it reports keeps changes requested, and a resume runs it with the Revise: line again", async () => {
