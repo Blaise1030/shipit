@@ -44,7 +44,7 @@ export async function fetchState(token: string): Promise<State> {
   return (await res.json()) as State;
 }
 
-export interface ActionBody { repo: string; issue: number; action: "approve" | "requestChanges"; text?: string }
+export interface ActionBody { repo: string; issue: number; action: "approve" | "requestChanges" | "answer" | "retry"; text?: string }
 
 /**
  * POST /api/actions with the token (F3). Resolves to null when it worked (204), else to what to show:
