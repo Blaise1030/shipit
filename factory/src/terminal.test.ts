@@ -132,11 +132,17 @@ describe("F2.1a: the tab's contents", () => {
 });
 
 describe("F2.2: Start runs claude in a PTY", () => {
-  it("lets the page open a websocket to this server and nowhere else, in browsers where CSP's 'self' leaves out ws:", async () => {
+  it("sets a CSP that lets the page open a websocket to this server and show xterm's inline styles, and still allows no inline script", async () => {
     const s = await serve();
     const csp = (await fetch(`${s.base}/`)).headers.get("content-security-policy") ?? "";
     const connect = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("connect-src"));
     expect(connect).toBe(`connect-src 'self' ws://127.0.0.1:${s.port} ws://localhost:${s.port}`);
+    // xterm.js sets its colours and row sizes as inline styles; without this the text is drawn black on black.
+    // Scripts stay 'self' only: `script-src` falls back to default-src, which has no 'unsafe-inline'.
+    const style = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("style-src"));
+    expect(style).toBe("style-src 'self' 'unsafe-inline'");
+    expect(csp).toContain("default-src 'self';");
+    expect(csp).not.toMatch(/script-src[^;]*unsafe/);
   });
 
   it("starts claude with fixed argv and no shell in the folder only once the websocket has authenticated, and carries keystrokes, resizes and output", async () => {

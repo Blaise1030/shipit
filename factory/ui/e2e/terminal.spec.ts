@@ -61,6 +61,8 @@ test("a session runs claude in the watched repo, and ends with the page; a fourt
     const token = new URL(url).hash.slice("#token=".length);
 
     // Open the tab, pick the watched repo, Start: claude runs there and the page types to it.
+    const blocked: string[] = [];
+    page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) blocked.push(m.text().slice(0, 120)); });
     await openTerminalTab(page, url);
     await expect(page.getByLabel("Folder")).toHaveValue(h.repo);
     await expect(page.getByLabel("Model")).toHaveValue("Default");
@@ -71,6 +73,9 @@ test("a session runs claude in the watched repo, and ends with the page; a fourt
     await page.keyboard.type("hi");
     await page.keyboard.press("Enter");
     await expect(screen).toContainText("echo:hi");
+    // The text is readable: xterm's colours reach the page past its CSP (white on the black screen), and nothing was blocked.
+    await expect(screen.locator(".xterm-rows > div").first()).toHaveCSS("color", "rgb(255, 255, 255)");
+    expect(blocked).toEqual([]);
 
     // It ran `claude` with no arguments, in the repo, with none of the factory's secrets.
     const [session] = h.claudeSessions();

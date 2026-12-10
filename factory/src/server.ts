@@ -51,10 +51,11 @@ const HEADERS = {
 
 /**
  * The page may load only its own files, and open a websocket only to this server (the Terminal tab). `'self'`
- * alone leaves out `ws:` in some browsers, so the two hosts are named.
+ * alone leaves out `ws:` in some browsers, so the two hosts are named. xterm.js sets its colours and sizes as
+ * inline styles, so styles may be inline; scripts may not (`script-src` falls back to `default-src 'self'`).
  */
 function contentSecurityPolicy(hosts: string[]): string {
-  return `default-src 'self'; connect-src 'self' ${hosts.map((h) => `ws://${h}`).join(" ")}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+  return `default-src 'self'; connect-src 'self' ${hosts.map((h) => `ws://${h}`).join(" ")}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 }
 
 /** Compares in constant time, so the answer's timing says nothing about how much of a guess was right. */
