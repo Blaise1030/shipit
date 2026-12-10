@@ -23,7 +23,8 @@ test("the Inbox answers a question, retries a blocked spec and a blocked ready i
     { repo: w, number: 21, title: "Which order?", createdAt: "2026-12-01T01:00:00Z", labels: ["factory:question"], parent: 20,
       labelEvents: [{ event: "labeled", label: "factory:question", actor: "owner" }] },
     { repo: w, number: 30, title: "Themes", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:spec", "factory:blocked"],
-      comments: ["shipit-factory: the run is blocked.\n\nTo retry, remove the `factory:blocked` label."], commentAuthors: ["factory-bot"] },
+      comments: ["shipit-factory: the run is blocked.\n\nTo retry, remove the `factory:blocked` label."], commentAuthors: ["factory-bot"],
+      labelEvents: [{ event: "labeled", label: "factory:spec", actor: "owner" }, { event: "labeled", label: "factory:blocked", actor: "factory-bot" }] },
     { repo: w, number: 31, title: "Fix login", createdAt: "2026-12-03T00:00:00Z", labels: ["factory:blocked"],
       labelEvents: [{ event: "labeled", label: "factory:blocked", actor: "factory-bot" }] },
     { repo: w, number: 32, title: "Export", createdAt: "2026-12-04T00:00:00Z", labels: ["factory:in-review"],
@@ -76,12 +77,13 @@ test("the Inbox answers a question, retries a blocked spec and a blocked ready i
     });
     await expect.poll(() => added(31, "factory:ready")).toBe(true);
 
-    // F3.9: the polls after trust what the UI added even though the events feed doesn't show it yet:
-    // the answered question closes, the ready issue is claimed (the claim removes blocked), and
-    // neither gets the untrusted-label comment.
+    // F3.9: the polls after trust what the UI changed even though the events feed doesn't show it yet:
+    // the answered question closes, the spec and the ready issue are claimed (the claim removes the
+    // issue's blocked), and none gets the untrusted-label comment.
     await expect.poll(() => issue(21).state, { timeout: 20_000 }).toBe("CLOSED");
+    await expect.poll(() => issue(30).labels, { timeout: 20_000 }).toEqual(["factory:spec", "factory:building"]);
     await expect.poll(() => issue(31).labels, { timeout: 20_000 }).toEqual(["factory:building"]);
-    for (const n of [21, 31]) expect((issue(n).comments ?? []).some((c) => c.includes(UNTRUSTED))).toBe(false);
+    for (const n of [21, 30, 31]) expect((issue(n).comments ?? []).some((c) => c.includes(UNTRUSTED))).toBe(false);
   } finally {
     writeFileSync(release, "");
     await factory.stop();

@@ -166,7 +166,7 @@ describe("POST /api/actions: approve and request changes", () => {
     expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 409, body: { stage: "plan", wait: "running" } });
     expect(await act(f, { repo: w, issue: 9, action: "approve" })).toEqual({ status: 409, body: { stage: "spec", wait: "closed" } });
     expect(await act(f, { repo: w, issue: 10, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "in review" } });
-    expect(await act(f, { repo: w, issue: 11, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "not waiting on you" } });
+    expect(await act(f, { repo: w, issue: 11, action: "approve" })).toEqual({ status: 409, body: { stage: null, wait: "waits for the ready label" } });
 
     expect(gh.calls.filter((c) => !c.startsWith("issue"))).toEqual([]);
     expect(labelsOf(issues, 7)).toEqual([spec]);

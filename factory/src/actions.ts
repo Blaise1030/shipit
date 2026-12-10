@@ -4,12 +4,11 @@
 // label, records the label as the factory's own, and marks the node pending until the next poll.
 // server.ts has already checked the Host, Origin and token.
 import { createHash } from "node:crypto";
-import type { Labels } from "./config.ts";
 import { awaitingRound } from "./gates.ts";
 import type { Issue } from "./github.ts";
 import type { Factory } from "./poll.ts";
 import { conflicting, stageOf, type Stage } from "./stages.ts";
-import { markPending, waitOf } from "./status.ts";
+import { markPending, waitOf, workOf } from "./status.ts";
 import { noteOwnLabel } from "./trust.ts";
 
 export type Action = "approve" | "requestChanges" | "answer" | "retry";
@@ -64,14 +63,15 @@ export async function act(f: Factory, body: unknown): Promise<ActionReply> {
   return turn;
 }
 
-/** An issue with no stage label, as a wait: what its labels say it waits on (F3.7). */
-function plainWait(labels: string[], l: Labels, busy: boolean): string {
-  if (busy) return "running";
-  if (labels.includes(l.question)) return labels.includes(l.answered) ? "answered: closes on the next poll" : "waits for your answer";
-  if (labels.includes(l.blocked) && !labels.includes(l.ready)) return "blocked";
-  if (labels.includes(l.ready)) return "waits for a free slot";
-  if (labels.includes(l.inReview)) return "in review";
-  return "not waiting on you";
+/**
+ * An open issue with no stage label, as a wait (F3.7): the graph's own text for it (status.ts
+ * workOf), so the 409 and the graph can't disagree. A question has none there, so it's said here.
+ */
+function plainWait(f: Factory, repo: string, now: Issue, busy: boolean): string {
+  const { question, answered } = f.config.labels;
+  if (!busy && now.labels.includes(question)) return now.labels.includes(answered) ? "answered: closes on the next poll" : "waits for your answer";
+  const work = workOf(f, repo, now.number, now.title, now.createdAt, true, now.labels, now.body);
+  return work.state === "inReview" ? "in review" : work.state === "waiting" ? work.wait! : work.state;
 }
 
 /**
@@ -111,7 +111,7 @@ async function run(f: Factory, { repo, issue, action, text }: Parsed): Promise<A
   const busy = now.labels.includes(building) || mine.includes(issue);
   const stale = async (error?: string): Promise<ActionReply> => {
     const wait = now.state !== "OPEN" ? "closed"
-      : stage === null ? plainWait(now.labels, f.config.labels, busy)
+      : stage === null ? plainWait(f, repo, now, busy)
       : await waitOf(f, repo, issue, stage, now.labels, mine).catch((err: Error) => `can't tell: ${err.message.split("\n")[0]}`);
     return { status: 409, body: { stage, wait, ...(error ? { error } : {}) } };
   };

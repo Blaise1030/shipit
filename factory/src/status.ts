@@ -256,7 +256,7 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ 
  * once it's ready; else the blockers its body names (unblock.ts readies it once they close), or the
  * ready label itself.
  */
-function workOf(f: Factory, repo: string, number: number, title: string, createdAt: string | null, open: boolean, labels: string[], body: string): CollectedWork {
+export function workOf(f: Factory, repo: string, number: number, title: string, createdAt: string | null, open: boolean, labels: string[], body: string): CollectedWork {
   const { ready, blocked, building, inReview } = f.config.labels;
   const base = { repo, number, title, createdAt, pr: null };
   if (!open) return { ...base, state: "closed" };
