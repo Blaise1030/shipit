@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 export const WORKTREE_KEPT_MARKER = "<!-- shipit-factory:worktree-kept -->";
 
 type Busy = { repo: string; issue: number }[];
-type CleanupFactory = Pick<Factory, "config" | "github" | "log" | "warn"> & { claimed: Busy; active: Busy };
+type CleanupFactory = Pick<Factory, "config" | "github" | "log" | "warn" | "held"> & { claimed: Busy; active: Busy };
 
 /** Every watched repo's in-review issues, open or closed (a merged PR closes its issue). */
 export async function cleanup(f: CleanupFactory): Promise<void> {
@@ -19,6 +19,7 @@ export async function cleanup(f: CleanupFactory): Promise<void> {
     for (const issue of inReview) {
       // Ready again (say after a kept worktree): a new run works in that worktree, and the old PR still reads done.
       if ([...f.claimed, ...f.active].some((c) => c.repo === repo.github && c.issue === issue.number)) continue;
+      if (f.held?.(repo.github, issue.number)) continue; // F2.8: a Terminal session is open in its worktree; stays in review, so a later poll removes it
       try {
         await cleanupIssue(f, repo.github, repo.path, issue.number);
       } catch (err) {

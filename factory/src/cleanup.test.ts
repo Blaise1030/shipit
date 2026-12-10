@@ -93,6 +93,24 @@ describe("cleanup", () => {
     });
   }
 
+  it("F2.8: keeps the worktree of a merged issue while a terminal session is open in it, and removes it once the session ends", async () => {
+    addWorktree(7);
+    addWorktree(8);
+    const issues = [
+      { number: 7, labels: [LABELS.inReview], pr: merged(9), comments: [] },
+      { number: 8, labels: [LABELS.inReview], pr: merged(10), comments: [] },
+    ];
+    const { f } = factory(issues);
+    let open = true;
+    (f as { held?: (repo: string, issue: number) => boolean }).held = (repo, n) => open && repo === "acme/widget" && n === 7;
+    await cleanup(f);
+    expect(listed()).toEqual([clone, wt(7)]);
+    expect(issues[0]!.labels).toEqual([LABELS.inReview]); // still in review, so the next poll tries again
+    open = false;
+    await cleanup(f);
+    expect(listed()).toEqual([clone]);
+  });
+
   it("with two repos, removes and prunes in the clone of the issue's own repo only", async () => {
     const gadget = join(root, "gadget");
     git(root, ["clone", "-q", join(root, "origin.git"), gadget]);

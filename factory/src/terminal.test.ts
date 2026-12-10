@@ -76,8 +76,8 @@ function factory(): Factory {
   } as never);
 }
 
-async function serve(extra: Partial<TerminalOptions> = {}): Promise<{ port: number; base: string; post(body: unknown, headers?: Record<string, string>): Promise<Response> }> {
-  const srv = await startServer(factory(), {
+async function serve(extra: Partial<TerminalOptions> = {}, f: Factory = factory()): Promise<{ port: number; base: string; f: Factory; post(body: unknown, headers?: Record<string, string>): Promise<Response> }> {
+  const srv = await startServer(f, {
     port: 0, token: TOKEN, uiDir: join(root, "no-ui"),
     terminal: {
       env: { PATH: join(root, "bin"), HOME: "/home/x" },
@@ -94,7 +94,7 @@ async function serve(extra: Partial<TerminalOptions> = {}): Promise<{ port: numb
   const base = `http://127.0.0.1:${srv.port}`;
   const post = (body: unknown, headers: Record<string, string> = { "X-Shipit-Token": TOKEN }) =>
     fetch(`${base}/api/terminal`, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-  return { port: srv.port, base, post };
+  return { port: srv.port, base, f, post };
 }
 
 /** A websocket to the session, with every message and the close recorded; open once the upgrade has answered. */
@@ -131,7 +131,194 @@ describe("F2.1a: the tab's contents", () => {
     const s = await serve();
     const res = await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ available: true, folders: [repoPath], command: "claude", models: ["Default"] });
+    expect(await res.json()).toEqual({ available: true, folders: [repoPath], command: "claude", models: ["Default", "opus", "sonnet", "haiku", "Other…"] });
+  });
+});
+
+/** A worktree of the repo, as worktree.ts makes it: <worktreeRoot>/<owner>-<repo>/issue-<n>. */
+const worktree = (n: number) => join(root, "wt", "acme-widget", `issue-${n}`);
+const makeWorktree = (n: number) => mkdirSync(worktree(n), { recursive: true });
+
+describe("F2.1b: worktree folders and the model", () => {
+  it("lists the watched repos' paths, then the factory's worktrees (issue-<n> folders of a watched repo), and nothing else under the root", async () => {
+    makeWorktree(7);
+    makeWorktree(12);
+    mkdirSync(join(root, "wt", "acme-widget", "notes"), { recursive: true }); // not an issue folder
+    mkdirSync(join(root, "wt", "acme-widget", "issue-9x"), { recursive: true });
+    mkdirSync(join(root, "wt", "other-repo", "issue-3"), { recursive: true }); // not a watched repo
+    writeFileSync(join(root, "wt", "acme-widget", "issue-4"), "a file"); // not a folder
+    const s = await serve();
+    const info = (await (await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } })).json()) as { folders: string[]; models: string[] };
+    expect(info.folders).toEqual([repoPath, worktree(7), worktree(12)]);
+    expect(info.models).toEqual(["Default", "opus", "sonnet", "haiku", "Other…"]);
+  });
+
+  it("starts claude in a worktree with --model <alias> for opus, sonnet and haiku, and with no --model for Default", async () => {
+    makeWorktree(7);
+    const s = await serve();
+    for (const model of ["opus", "sonnet", "haiku", "Default"]) {
+      const c = connect(s.port, await session(s, { folder: worktree(7), model }));
+      await c.opened;
+      c.ws.send(auth());
+      await until(() => c.messages.some((m) => m.data.includes("ready")), "ready");
+      c.ws.close();
+      await until(() => c.state.closed !== null, "the close");
+    }
+    expect(spawned.map((x) => x.args)).toEqual([["--model", "opus"], ["--model", "sonnet"], ["--model", "haiku"], []]);
+    expect(spawned.every((x) => x.opts.cwd === worktree(7))).toBe(true);
+  });
+
+  it("takes a full model ID from Other…, as one argv element", async () => {
+    const s = await serve();
+    const c = connect(s.port, await session(s, { folder: repoPath, model: "claude-opus-5-5" }));
+    await c.opened;
+    c.ws.send(auth());
+    await until(() => spawned.length === 1, "the session");
+    expect(spawned[0]!.args).toEqual(["--model", "claude-opus-5-5"]);
+  });
+
+  it("refuses with 400, naming the model, anything that is not a name matching ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$, and starts nothing", async () => {
+    const s = await serve();
+    const bad = ["--evil", "-x", ".hidden", "a b", "a;b", "a\nb", "x".repeat(65), "é", 7, ["opus"]];
+    for (const model of bad) {
+      const res = await s.post({ folder: repoPath, model });
+      expect(res.status, JSON.stringify(model)).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toMatch(/^model:/);
+    }
+    expect((await s.post({ folder: repoPath, model: "x".repeat(64) })).status).toBe(200); // the longest allowed
+    expect(spawned).toEqual([]);
+  });
+
+  it("refuses a worktree folder that is not listed (one that doesn't exist, or another repo's) with 400", async () => {
+    mkdirSync(join(root, "wt", "other-repo", "issue-3"), { recursive: true });
+    const s = await serve();
+    for (const folder of [worktree(5), join(root, "wt", "other-repo", "issue-3")]) {
+      expect((await s.post({ folder, model: "opus" })).status, folder).toBe(400);
+    }
+  });
+});
+
+describe("F2.3: a worktree with a build running", () => {
+  it("refuses with 422 `a build is running in this worktree` when its issue is active or claimed, and starts nothing", async () => {
+    makeWorktree(7);
+    makeWorktree(8);
+    makeWorktree(9);
+    const f = factory();
+    const claim = (issue: number): Factory["claimed"][number] => ({ repo: "acme/widget", clone: repoPath, issue, stage: null, gate: null, models: {} });
+    f.active.push({ ...claim(7), run: { result: new Promise(() => {}), logFile: "x", stop() {} } });
+    f.claimed.push(claim(8));
+    const s = await serve({}, f);
+    for (const n of [7, 8]) {
+      const res = await s.post({ folder: worktree(n) });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ error: "a build is running in this worktree" });
+    }
+    expect((await s.post({ folder: worktree(9) })).status).toBe(200); // an idle worktree is fine
+    expect((await s.post({ folder: repoPath })).status).toBe(200); // the repo's own path is not a worktree
+    expect(spawned).toEqual([]);
+  });
+});
+
+describe("F2.8: a session holds its worktree", () => {
+  it("holds the issue from POST until the session ends, and holds nothing for a watched repo's own path", async () => {
+    makeWorktree(7);
+    const s = await serve();
+    expect(s.f.held?.("acme/widget", 7)).toBe(false);
+    const id = await session(s, { folder: worktree(7) });
+    expect(s.f.held?.("acme/widget", 7)).toBe(true);
+    expect(s.f.held?.("acme/widget", 8)).toBe(false);
+    expect(s.f.held?.("acme/other", 7)).toBe(false);
+    const c = connect(s.port, id);
+    await c.opened;
+    c.ws.send(auth());
+    await until(() => spawned.length === 1, "the session");
+    expect(s.f.held?.("acme/widget", 7)).toBe(true);
+    spawned[0]!.pty.exit(0);
+    await until(() => s.f.held?.("acme/widget", 7) === false, "the hold to end");
+
+    await session(s, { folder: repoPath });
+    expect([7, 8, 1].some((n) => s.f.held?.("acme/widget", n))).toBe(false);
+  });
+
+  it("frees the hold when the slot's 30 seconds pass with no websocket", async () => {
+    makeWorktree(7);
+    const s = await serve({ holdMs: 50 });
+    await session(s, { folder: worktree(7) });
+    expect(s.f.held?.("acme/widget", 7)).toBe(true);
+    await until(() => s.f.held?.("acme/widget", 7) === false, "the hold to lapse");
+  });
+});
+
+/** A clock the test winds by hand: timers run when `advance` passes their time, in order. */
+function fakeClock() {
+  let now = 0;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let next = 1;
+  return {
+    setTimeout: (fn: () => void, ms: number) => { timers.set(next, { at: now + ms, fn }); return next++; },
+    clearTimeout: (h: unknown) => { timers.delete(h as number); },
+    advance(ms: number) {
+      const to = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= to).sort((a, b) => a[1].at - b[1].at)[0];
+        if (due === undefined) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].fn();
+      }
+      now = to;
+    },
+  };
+}
+
+describe("F2.6b: the idle kill", () => {
+  const MIN = 60_000;
+  async function running(clock: ReturnType<typeof fakeClock>) {
+    const s = await serve({ clock });
+    const c = connect(s.port, await session(s));
+    await c.opened;
+    c.ws.send(auth());
+    await until(() => c.messages.some((m) => m.data.includes("ready")), "ready");
+    return { s, c, pty: spawned[0]!.pty };
+  }
+
+  it("kills a session with no input and no output for 30 minutes, and tells the page", async () => {
+    const clock = fakeClock();
+    const { c, pty } = await running(clock);
+    clock.advance(29 * MIN + 59_000);
+    expect(pty.kills).toEqual([]);
+    clock.advance(2_000);
+    expect(pty.kills).toEqual([undefined]);
+    await until(() => c.state.closed !== null, "the close");
+    expect(c.messages.map((m) => m.data)).toContain(JSON.stringify({ type: "idle" }));
+  });
+
+  it("counts a keystroke and the program's output as activity, each restarting the 30 minutes", async () => {
+    const clock = fakeClock();
+    const { c, pty } = await running(clock);
+    clock.advance(29 * MIN);
+    c.ws.send(Buffer.from("x"), { binary: true });
+    await until(() => pty.written.length === 1, "the keystroke");
+    clock.advance(29 * MIN);
+    pty.emit("still working");
+    clock.advance(29 * MIN);
+    expect(pty.kills).toEqual([]);
+    clock.advance(2 * MIN);
+    expect(pty.kills).toEqual([undefined]);
+  });
+
+  it("kills only the idle session, not one that is active", async () => {
+    const clock = fakeClock();
+    const { s, pty } = await running(clock);
+    const other = connect(s.port, await session(s));
+    await other.opened;
+    other.ws.send(auth());
+    await until(() => spawned.length === 2, "a second session");
+    clock.advance(20 * MIN);
+    spawned[1]!.pty.emit("busy");
+    clock.advance(11 * MIN);
+    expect(pty.kills).toEqual([undefined]);
+    expect(spawned[1]!.pty.kills).toEqual([]);
   });
 });
 
@@ -336,14 +523,14 @@ describe("F3.2: the first message carries the token", () => {
 });
 
 describe("F3.3: the token and the lists on every route", () => {
-  it("refuses POST without the token, a folder that isn't a watched repo's path, and a model other than the default", async () => {
+  it("refuses POST without the token, a folder that isn't a watched repo's path, and a model that is not a name", async () => {
     const s = await serve();
     expect((await s.post({ folder: repoPath }, {})).status).toBe(401);
     expect((await fetch(`${s.base}/api/terminal`)).status).toBe(401); // the folder list too
     expect((await s.post({ folder: repoPath }, { "X-Shipit-Token": "0".repeat(64) })).status).toBe(401);
     for (const body of [
       { folder: "/etc" }, { folder: join(repoPath, "..") }, { folder: `${repoPath}/../widget` }, { folder: join(repoPath, "sub") }, {}, { folder: 5 },
-      { folder: repoPath, model: "opus" }, { folder: repoPath, model: "--evil" },
+      { folder: repoPath, model: "--evil" },
     ]) expect((await s.post(body)).status, JSON.stringify(body)).toBe(400);
     expect((await s.post({ folder: repoPath, model: null })).status).toBe(200);
     expect((await s.post({ folder: repoPath, model: "Default" })).status).toBe(200);

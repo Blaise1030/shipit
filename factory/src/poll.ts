@@ -44,6 +44,8 @@ export interface Factory extends PollDeps {
   active: ActiveRun[];
   /** The shipit.yml it was started with: the UI's Settings read and write it (part 3, F5). */
   configPath?: string;
+  /** F2.8: whether a Terminal session is open in that issue's worktree; set by the Terminal. The poll doesn't claim or resume such an issue, and cleanup keeps its worktree. */
+  held?: (repo: string, issue: number) => boolean;
   /** configStamp of shipit.yml when it was last read: a poll re-reads it only when this changes (F5.6). */
   configStamp?: string | null;
 }

@@ -89,6 +89,19 @@ describe("resume after a restart (F3.4)", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain("invalid build model in Models line");
   });
+  it("F2.8: doesn't resume a leftover whose worktree has a terminal session open, and resumes it once the session ends", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.building]), issue(6, [LABELS.building])]);
+    const { d, requests } = deps(gh.github);
+    const f = createFactory(config(2), d);
+    let open = true;
+    f.held = (repo, n) => open && repo === "acme/widget" && n === 4;
+    await poll(f);
+    expect(requests.map((r) => r.issue)).toEqual([6]);
+    open = false;
+    await poll(f);
+    expect(requests.map((r) => r.issue)).toEqual([6, 4]);
+  });
+
   it("on the first poll, runs each issue left building in its existing worktree, labels unchanged", async () => {
     const gh = memoryGitHub([issue(4, ["bug", LABELS.building])]);
     const { d, requests, worktrees } = deps(gh.github);

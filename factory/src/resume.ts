@@ -41,6 +41,7 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
     if (!left.has(key(w))) continue;
+    if (f.held?.(w.repo, w.issue)) continue; // F2.8: stays a leftover until the Terminal session ends
     // A stage with no run (tracking) or conflicting stage labels (rule 4; the claim step comments) is
     // left as it is. A document awaiting a gate nobody set (rules 2 and 5) loses building, since no
     // run will take it off, so it waits for the owner's gate again.

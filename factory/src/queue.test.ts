@@ -178,6 +178,20 @@ describe("queue", () => {
     expect(gh.edits).toEqual(["acme/alpha#1"]);
   });
 
+  it("F2.8: doesn't claim a ready issue whose worktree has a terminal session open, until the session ends", async () => {
+    const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), issue("acme/alpha", 2, "2026-12-02T00:00:00Z")]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(2), q.d);
+    let open = true;
+    factory.held = (repo, n) => open && repo === "acme/alpha" && n === 1;
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#2"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.ready]); // untouched: not even labelled building
+    open = false;
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#2", "acme/alpha#1"]);
+  });
+
   it("F3.1: doesn't claim an issue again while its claim is waiting to start", async () => {
     const gh = memoryGitHub([issue("acme/alpha", 1, "2026-12-01T00:00:00Z")]);
     const q = deps(gh.github);
