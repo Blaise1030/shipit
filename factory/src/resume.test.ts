@@ -193,6 +193,16 @@ describe("resume a request", () => {
     expect(gh.issues[1]!.labels).toEqual([LABELS.spec, LABELS.building]);
     expect(requests).toHaveLength(1);
   });
+
+  it("F7.4: doesn't resume an issue left building with conflicting stage labels", async () => {
+    const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.ready, LABELS.building])]);
+    const { d, requests } = deps(gh.github);
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests).toEqual([]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.request, LABELS.ready, LABELS.building]);
+  });
 });
 
 describe("retry a blocked issue (F2.4)", () => {

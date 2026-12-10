@@ -213,8 +213,10 @@ describe("poll with repo health", () => {
     await poll(t.factory);
     expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
-    // A poll lists ready and request, claims, and relabels; the other intake roles aren't used yet.
-    expect(new Set(t.seen)).toEqual(new Set([LABELS.ready, LABELS.request, LABELS.building, LABELS.blocked, LABELS.inReview]));
+    // A poll lists the five stage labels, claims, and relabels; the gate roles aren't used yet.
+    expect(new Set(t.seen)).toEqual(new Set([
+      LABELS.ready, LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking, LABELS.building, LABELS.blocked, LABELS.inReview,
+    ]));
   });
 });
 

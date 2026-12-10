@@ -316,11 +316,12 @@ describe("start", () => {
     const sleeps: number[] = [];
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
-    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.request))).toHaveLength(3);
+    // request, and spec, plan and tracking to find conflicting labels (rule 4).
+    for (const label of [LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking]) expect(gh.listCalls.filter((c) => c.endsWith(label))).toHaveLength(3);
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
     // Plus the one start-up scan for leftover building issues, and nothing else.
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
-    expect(gh.listCalls).toHaveLength(10);
+    expect(gh.listCalls).toHaveLength(19);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

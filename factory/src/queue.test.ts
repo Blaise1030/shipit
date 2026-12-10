@@ -51,8 +51,10 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
     },
     missingLabels: async () => [],
     createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
-    async labelActor(repo, number, label) {
-      actorReads.push(`${repo}#${number} ${label}`);
+    async labelActor(repo, number, label, change = "added") {
+      actorReads.push(`${repo}#${number} ${label}${change === "removed" ? " removed" : ""}`);
+      // `<repo>#<n> removed`: who last removed blocked. Unset: nobody did (the issue was never unblocked).
+      if (change === "removed") return actors[`${repo}#${number} removed`] ?? null;
       return actors[`${repo}#${number}`] ?? "owner";
     },
     permission: async (_repo, user) => permissions[user] ?? "none",
@@ -312,8 +314,8 @@ describe("queue: requests", () => {
     expect(gh.issues[1]!.labels).toEqual([LABELS.request, LABELS.building]);
     expect(q.prompts.get("acme/beta#2")!.split("\n")[0]).toBe("/buildkit #2");
     expect(q.prompts.get("acme/beta#2")).toContain("You were called by an orchestrator");
-    // trusted() checks the request label before the claim.
-    expect(gh.actorReads).toEqual([`acme/beta#2 ${LABELS.request}`]);
+    // trusted() checks the request label before the claim, and who last removed blocked (nobody, here).
+    expect(gh.actorReads).toEqual([`acme/beta#2 ${LABELS.request}`, `acme/beta#2 ${LABELS.blocked} removed`]);
     // Still running: it keeps request, but isn't claimed again.
     await poll(factory);
     expect(q.started).toEqual(["acme/beta#2"]);
@@ -366,5 +368,38 @@ describe("queue: requests", () => {
     expect(gh.comments[0]!.body).toContain(`\`${LABELS.request}\``);
     expect(gh.comments[1]!.body).toContain(`\`${LABELS.spec}\``);
     expect(gh.comments[1]!.body).not.toContain("bug");
+  });
+
+  it("F7.4: comments on a conflict between stages that have no run yet (spec and tracking), and runs neither alone", async () => {
+    const gh = memoryGitHub([
+      { ...issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), labels: [LABELS.spec, LABELS.tracking] },
+      { ...issue("acme/alpha", 2, "2026-12-02T00:00:00Z"), labels: [LABELS.plan] },
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(3), q.d);
+    for (let i = 0; i < 2; i++) await poll(factory);
+    expect(q.started).toEqual([]);
+    expect(gh.edits).toEqual([]);
+    expect(gh.comments.map((c) => c.key)).toEqual(["acme/alpha#1"]);
+    expect(gh.comments[0]!.body).toContain("<!-- shipit-factory:conflict -->");
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.spec}\``);
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.tracking}\``);
+  });
+
+  it("F9.1: retries a request whose blocked label was removed only if a collaborator removed it; once comments otherwise", async () => {
+    const gh = memoryGitHub(
+      [request("acme/alpha", 1, "2026-12-01T00:00:00Z"), request("acme/alpha", 2, "2026-12-02T00:00:00Z")],
+      { "acme/alpha#1 removed": "mallory", "acme/alpha#2 removed": "owner" },
+    );
+    const q = deps(gh.github);
+    const factory = createFactory(config(3), q.d);
+    for (let i = 0; i < 2; i++) await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#2"]);
+    expect(gh.edits).toEqual(["acme/alpha#2"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.request]);
+    expect(gh.comments.map((c) => c.key)).toEqual(["acme/alpha#1"]);
+    expect(gh.comments[0]!.body).toContain("<!-- shipit-factory:untrusted-label -->");
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.blocked}\``);
+    expect(gh.comments[0]!.body).toMatch(/collaborator with write access/);
   });
 });

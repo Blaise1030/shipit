@@ -6,7 +6,7 @@
 import { freeSlots, oldestFirst } from "./queue.ts";
 import type { Factory } from "./poll.ts";
 import { isWatching } from "./repoHealth.ts";
-import { hasRun, stageOf } from "./stages.ts";
+import { conflicting, hasRun, stageOf } from "./stages.ts";
 import { mayActOn } from "./trust.ts";
 
 /** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
@@ -28,9 +28,10 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
     if (!left.has(key(w))) continue;
-    // A stage this factory has no run for yet (spec, plan, tracking) is left as it is.
+    // A stage this factory has no run for yet (spec, plan, tracking), or conflicting stage labels
+    // (rule 4; the claim step comments), is left as it is.
     const stage = stageOf(w.labels, f.config);
-    if (!hasRun(stage)) { left.delete(key(w)); continue; }
+    if (!hasRun(stage) || conflicting(w.labels, f.config).length) { left.delete(key(w)); continue; }
     // Anyone with triage access can add building too (F9.1, extended): resume only the factory's own
     // or a collaborator's. One GitHub can't answer for stays a leftover and is tried next poll.
     const may = await mayActOn(f, w.repo, w.issue, f.config.labels.building);

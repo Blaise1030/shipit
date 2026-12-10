@@ -4,8 +4,8 @@
 import type { Models } from "./config.ts";
 import { resolveModels } from "./models.ts";
 import type { Factory } from "./poll.ts";
-import { conflicting, stageOf, type Stage } from "./stages.ts";
-import { mayActOn } from "./trust.ts";
+import { conflicting, hasRun, stageOf, type Stage } from "./stages.ts";
+import { mayActOn, UNTRUSTED_MARKER } from "./trust.ts";
 
 interface Waiting { repo: string; clone: string; issue: number; createdAt: number; labels: string[]; models: Models; invalid?: string }
 
@@ -53,25 +53,59 @@ async function noteConflict(f: Factory, w: Waiting, names: string[]): Promise<vo
   }
 }
 
+/** Permissions that may steer the factory, as trust.ts counts them. */
+const STEERS: readonly string[] = ["write", "maintain", "admin"];
+
+/**
+ * F9.1, removal of blocked: a request keeps its label when blocked, so removing blocked retries it.
+ * That counts only from the factory's own user or a collaborator with write access; otherwise the
+ * issue gets the untrusted-label comment once. "unknown" when GitHub can't answer (with a warning).
+ */
+async function unblockTrusted(f: Factory, w: Waiting): Promise<"yes" | "no" | "unknown"> {
+  const { blocked } = f.config.labels;
+  try {
+    const actor = await f.github.labelActor(w.repo, w.issue, blocked, "removed");
+    // No removal is the latest blocked event: the request was never unblocked.
+    if (actor === null) return "yes";
+    if (actor.toLowerCase() === (await f.github.viewer()).toLowerCase()) return "yes";
+    if (STEERS.includes(await f.github.permission(w.repo, actor))) return "yes";
+    if (!(await f.github.hasCommentWithMarker(w.repo, w.issue, UNTRUSTED_MARKER))) {
+      await f.github.comment(
+        w.repo,
+        w.issue,
+        `${UNTRUSTED_MARKER}\nThe factory didn't retry this request: whoever removed \`${blocked}\` last doesn't have write access to this repo. A collaborator with write access must remove it for the factory to run it again.`,
+      );
+      f.log(`${w.repo}#${w.issue} ignored: ${blocked} removed without write access`);
+    }
+    return "no";
+  } catch (err) {
+    f.warn(`${w.repo}#${w.issue} skipped: checking who removed ${blocked} failed, retrying next poll: ${(err as Error).message}`);
+    return "unknown";
+  }
+}
+
 /**
  * Takes the oldest ready issues and requests, in one queue, into the free slots: building on.
  * A ready issue loses ready and blocked; a request keeps request (rule 3), so one with building or
  * blocked is already claimed or waiting for a retry (rule 2). An issue with more than one stage
- * label is never claimed (rule 4). The label counts only from a collaborator with write access
- * (F9); one that isn't is skipped, with a comment.
+ * label is never claimed (rule 4), so spec, plan and tracking are listed too, to find conflicts;
+ * those stages have no run yet. The label counts only from a collaborator with write access
+ * (F9); one that isn't is skipped, with a comment. So does the removal of a request's blocked.
  */
 export async function claimOldest(f: Factory): Promise<void> {
-  const { ready, request, blocked, building } = f.config.labels;
+  const { ready, request, spec, plan, tracking, blocked, building } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
-  for (const w of await oldestFirst(f, ready, request)) {
+  for (const w of await oldestFirst(f, ready, request, spec, plan, tracking)) {
     if (taken.has(`${w.repo}#${w.issue}`)) continue;
     const conflict = conflicting(w.labels, f.config);
     if (conflict.length) { await noteConflict(f, w, conflict); continue; }
     const stage: Stage | null = stageOf(w.labels, f.config);
+    if (!hasRun(stage)) continue;
     if (stage === "request" && (w.labels.includes(building) || w.labels.includes(blocked))) continue;
     if (freeSlots(f) <= 0) continue;
     if ((await mayActOn(f, w.repo, w.issue, stage === null ? ready : request)) !== "yes") continue;
+    if (stage === "request" && (await unblockTrusted(f, w)) !== "yes") continue;
     await f.github.setLabels(w.repo, w.issue, [building], stage === null ? [ready, blocked] : []);
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, models: w.models, invalid: w.invalid });
     f.log(`${w.repo}#${w.issue} claimed`);
