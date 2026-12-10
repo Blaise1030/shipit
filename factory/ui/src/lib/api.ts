@@ -23,3 +23,21 @@ export async function fetchState(token: string): Promise<State> {
   if (!res.ok) throw new Error(`GET /api/state: ${res.status}`);
   return (await res.json()) as State;
 }
+
+export interface ActionBody { repo: string; issue: number; action: "approve" | "requestChanges"; text?: string }
+
+/**
+ * POST /api/actions with the token (F3). Resolves to null when it worked (204), else to what to show:
+ * the API's own error word for word (F3.8), or the issue's stage and wait when it has moved on (F3.7).
+ */
+export async function postAction(token: string, body: ActionBody): Promise<string | null> {
+  const res = await fetch("/api/actions", {
+    method: "POST",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 204) return null;
+  const reply = (await res.json().catch(() => ({}))) as { error?: string; stage?: string | null; wait?: string };
+  if (res.status === 409) return `It has moved on: ${reply.stage ?? "no stage"}, ${reply.wait ?? "unknown"}${reply.error ? ` (${reply.error})` : ""}`;
+  return reply.error ?? `POST /api/actions: ${res.status}`;
+}
