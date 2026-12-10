@@ -79,7 +79,7 @@ export default function App() {
             {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
           <TabsContent value="settings">
-            <Settings token={token} />
+            <Settings token={token} onRejected={onRejected} />
           </TabsContent>
         </Tabs>
       )}

@@ -5,7 +5,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { Models } from "../../src/config.ts";
 import type { Settings as SettingsBody } from "../../src/settings.ts";
-import { fetchSettings, putSettings, type FieldError } from "./lib/api.ts";
+import { fetchSettings, putSettings, TokenRejected, type FieldError } from "./lib/api.ts";
 
 interface RepoForm { legend: string; github: string; path: string; build: string; review: string }
 interface Form {
@@ -67,7 +67,8 @@ const box = "flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4
 const legend = "px-1 text-sm font-semibold";
 const grid = "grid grid-cols-1 gap-3 sm:grid-cols-2";
 
-export function Settings({ token }: { token: string }) {
+/** `onRejected`: the factory answered 401, so it restarted with a new token (F1.7). */
+export function Settings({ token, onRejected }: { token: string; onRejected: () => void }) {
   const [form, setForm] = useState<Form | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldError[]>([]);
@@ -78,10 +79,14 @@ export function Settings({ token }: { token: string }) {
     let live = true;
     fetchSettings(token).then(
       (s) => { if (live) setForm(toForm(s)); },
-      (err: Error) => { if (live) setLoadError(err.message); },
+      (err: Error) => {
+        if (!live) return;
+        if (err instanceof TokenRejected) onRejected();
+        else setLoadError(err.message);
+      },
     );
     return () => { live = false; };
-  }, [token]);
+  }, [token, onRejected]);
 
   if (loadError !== null) return <p role="alert" className="text-sm text-red-700">Can't read the settings: {loadError}</p>;
   if (form === null) return <p className="text-sm text-slate-500">Loading…</p>;
@@ -101,6 +106,7 @@ export function Settings({ token }: { token: string }) {
       setErrors(failed);
       setSaved(failed.length === 0);
     } catch (err) {
+      if (err instanceof TokenRejected) return onRejected();
       setErrors([{ path: "(settings)", message: `Can't reach the factory: ${(err as Error).message}` }]);
     } finally {
       setBusy(false);

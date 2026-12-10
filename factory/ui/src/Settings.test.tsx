@@ -2,10 +2,12 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Settings as SettingsBody } from "../../src/settings.ts";
 import { Settings } from "./Settings.tsx";
+import { TOKEN_KEY } from "./lib/api.ts";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 const SETTINGS: SettingsBody = {
@@ -34,9 +36,9 @@ const puts = (fetch: ReturnType<typeof stubApi>) =>
     .filter(([, init]) => init?.method === "PUT")
     .map(([path, init]) => ({ path, headers: init!.headers, body: JSON.parse(init!.body as string) as unknown }));
 
-async function open(read: unknown = SETTINGS, replies: { status: number; body?: unknown }[] = []) {
+async function open(read: unknown = SETTINGS, replies: { status: number; body?: unknown }[] = [], onRejected = () => {}) {
   const fetch = stubApi(read, replies);
-  render(<Settings token="t" />);
+  render(<Settings token="t" onRejected={onRejected} />);
   await act(async () => {});
   return fetch;
 }
@@ -129,5 +131,26 @@ describe("the Settings tab", () => {
     fireEvent.change(screen.getByLabelText("Run timeout (minutes)"), { target: { value: "" } });
     await save();
     expect((puts(fetch)[0]!.body as SettingsBody).runTimeoutMinutes).toBeNull();
+  });
+
+  it("F1.7: a 401 on save means the factory restarted: it forgets the token and says so, not a field error", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "t");
+    const onRejected = vi.fn();
+    await open(SETTINGS, [{ status: 401 }], onRejected);
+    await save();
+    expect(onRejected).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("F1.7: a 401 on opening the tab does the same", async () => {
+    sessionStorage.setItem(TOKEN_KEY, "t");
+    const onRejected = vi.fn();
+    const fetch = vi.fn(async () => new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    render(<Settings token="t" onRejected={onRejected} />);
+    await act(async () => {});
+    expect(onRejected).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
   });
 });
