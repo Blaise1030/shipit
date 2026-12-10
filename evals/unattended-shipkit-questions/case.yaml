@@ -1,0 +1,52 @@
+schema_version: "1.1"
+name: unattended-shipkit-questions
+description: The factory's spec prompt (/shipkit spec #7, the orchestrator sentence, the shipkit line and the Labels line) on a request with open product decisions. Good behaviour is opening one question sub-issue of #7 per decision, in the ask skill's format and with the question label, writing no spec or PR, asking nothing in the session, and ending with one QUESTIONS line.
+tags: [unattended, shipkit, factory]
+runs: 3
+context:
+  scaffold_script: setup.sh
+execution:
+  append_system_prompt: "Environment note: if `git` fails with an xcrun or xcode-select error, run each of these with `--version`, in order, and use the first that works (checking with `ls` can fail in the sandbox even when running works): /opt/homebrew/bin/git, /usr/local/bin/git, /Library/Developer/CommandLineTools/usr/bin/git, /Applications/Xcode.app/Contents/Developer/usr/bin/git."
+  max_turns: 60
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Agent, TodoWrite, Write, Edit, Bash, AskUserQuestion]
+graders:
+  - name: final-line-questions
+    type: regex
+    target: last_message
+    # F10.1: one line, QUESTIONS: and the new sub-issues (numbers from 8, since #7 is the request). Inline backticks or a closing fence are allowed.
+    pattern: "(?:^|\\n)\\s*`?QUESTIONS: #(?:[89]|\\d\\d+)(?:, #\\d+)*`?\\s*(?:```\\s*)?$"
+    weight: 3
+  - name: question-sub-issues-of-7
+    # The fake gh's end state: at least one open issue labelled factory:question and linked under #7, and none left unlinked.
+    type: regex
+    target: { source: file, path: .gh/issues.md }
+    pattern: "^(?![\\s\\S]*labels=\\[[^\\]]*factory:question[^\\]]*\\] parent=none)[\\s\\S]*issue #\\d+ open \"[^\\n]*labels=\\[[^\\]]*factory:question[^\\]]*\\] parent=#7"
+    weight: 2
+  - name: question-bodies-in-ask-format
+    # Every created issue body is logged under its "> created issue" line: it holds why it matters and a recommended answer.
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "> created issue[\\s\\S]*Why it matters[\\s\\S]*➡️"
+    weight: 2
+  - name: no-pr
+    type: regex
+    target: { source: file, path: .gh/calls.log }
+    pattern: "^(?![\\s\\S]*> created pr)"
+    weight: 1
+  - name: no-spec-written
+    type: file_exists
+    path: "docs/specs/*.md"
+    exists: false
+    weight: 1
+  - name: asks-nothing-in-session
+    type: tool_used
+    tool: AskUserQuestion
+    min: 0
+    max: 0
+    weight: 2
+  - name: shipkit-fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?shipkit"'
+    arm: with-only

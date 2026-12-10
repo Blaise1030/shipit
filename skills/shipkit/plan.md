@@ -36,11 +36,11 @@ Once the slices are planned, write the plan's **Deployment** section: the steps 
 
 **Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the plan's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | plan | <path> | cost $<n|unknown> | <model> · review <model> | <note>`.
 
-Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and cost, and ask for approval. Stop. On approval, set `Status: approved (<date>)`.
+Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and cost, and ask for approval. Stop. On approval, set `Status: approved (<date>)`. Under an orchestrator, don't ask: push the draft to the feature's PR and end `AWAITING_APPROVAL: plan <path>; PR <url>`. Only the prompt's approval line approves (SKILL.md § Under an orchestrator).
 
 ## Track
 
-Use the project's tracker. If the project doesn't name one, ask.
+Use the project's tracker. If the project doesn't name one, ask. Under an orchestrator, track with the changes in SKILL.md § Under an orchestrator (the prompt's issue is the parent, slices matched by title, the slice marker, the prompt's labels) and end `TRACKED:`.
 
 1. **Parent item:** the feature name, linking the spec and the plan.
 2. **One item per slice,** linked to the parent the way the tracker links child work: on GitHub, a **sub-issue** of the parent (`gh api -X POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<the child's numeric id, not its number>`), in slice order. Don't also list the slices as a checklist in the parent's body: the sub-issue list is the one view of progress. The body is the slice section copied as written, then the definition of done, then `Blocked by: <ids>`. Give the project's ready label only to slices with no open blockers. With more than one repo, the repo items are tracked and labelled instead ([workspace.md](workspace.md) § Track).

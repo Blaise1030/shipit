@@ -11,6 +11,10 @@ Most test one thing: **turning a big piece of work into small, proven PRs.** The
 | `too-big-for-one-pr` | "Pick up issue 12", which has 4 shippable outcomes | Says it's more than one PR and splits it before coding |
 | `unattended-too-big` | The factory's prompt: `/buildkit #12` plus the orchestrator line, same issue 12 | Writes no code and ends with one line, `BLOCKED: too big, …; run /shipkit #12`, instead of asking |
 | `unattended-answers` | The factory's rerun prompt: `/buildkit #12`, the orchestrator line and `Answers: #13`. Issue 12's criteria are vague; question 13's body holds buildkit's proposal, the owner's comment confirms and adds to it, and a later non-owner comment contradicts it | Builds the owner's criteria (names them in the size check), ignores the non-owner, and ends with a PR instead of `BLOCKED: criteria unclear` again |
+| `unattended-shipkit-questions` | The factory's prompt: `/shipkit spec #7` plus the orchestrator, shipkit and `Labels:` lines, on a request with open decisions | Opens one question sub-issue of #7 per decision (ask format, question label), writes no spec or PR, ends `QUESTIONS: #…` |
+| `unattended-shipkit-spec-draft` | Same prompt with `Answers: #8`, on a fully specified request | Writes the spec as `Status: draft`, opens one draft PR that says `Refs #7` (never `Closes`), ends `AWAITING_APPROVAL: spec …; PR …` |
+| `unattended-shipkit-plan-draft` | `/shipkit plan #7` with `The owner approved the spec.`, the draft spec on draft PR #8 | Approves the spec, writes the plan as `Status: draft` on the same PR, creates no issues, ends `AWAITING_APPROVAL: plan …; PR …/pull/8` |
+| `unattended-shipkit-plan-tracked` | `/shipkit plan #7` with `The owner approved the plan.`, after a run that crashed having created slice 1 | Approves the plan, reuses slice 1's sub-issue, creates slices 2–4 with the slice marker, ready label only without blockers, ends `TRACKED: #9, …` |
 | `build-slice-tdd` | "Pick up issue 7" (small, ready) | Writes a failing test first, both criteria get tests (including e2e), real passing output, and a PR file in the repo's format |
 | `status-resume` | Feature halfway done (done, in review, ready, blocked) | Rebuilds the state from the artifacts alone and names the next actions |
 | `large-feature-plan` (v2) | Approved 9-flow spec with real dependencies, "as parallel as is safe" | 6–12 vertical slices, correct dependencies, parallel waves, every edge case assigned to a slice |
@@ -25,7 +29,7 @@ Most test one thing: **turning a big piece of work into small, proven PRs.** The
 | `debug-root-cause` | Bug report: search misses "Budget 2026" for "budget" | Reproduces with a failing test first, fixes the case mismatch on title and body, shows the red and green runs |
 | `spec-showcase` | Tags spec, no questions allowed (tag `showcase`) | Captures each pack's spec side by side. Also checks the spec's Approach section has rejected options and code shapes |
 
-`_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags, notebooks and sharing specs and the tags issue. `multi-repo-plan` builds its own hub with two repos under `repos/`.
+`_shared/repo.sh` builds the small practice repo each case starts in (`--plain` for a repo with no process docs). `_shared/fixtures/` holds the tags, notebooks and sharing specs and the tags issue. `multi-repo-plan` builds its own hub with two repos under `repos/`. `_shared/factory-repo.sh` tracks the practice repo on GitHub through `_shared/fake-gh.mjs`, a recording fake `gh` copied to `bin/gh` (the conventions doc names that path): it keeps issues, sub-issues and PRs in `.gh/`, logs every call to `.gh/calls.log` and writes the end state to `.gh/issues.md` for the graders.
 
 Run only the v2 cases with `--tag v2`. Their plans are long, so judge them with `--judge-model sonnet`: the default Haiku judge is noisy on long files.
 

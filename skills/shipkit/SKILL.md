@@ -107,6 +107,38 @@ At every gate, present the artifact, ask one question, and end the turn. Never a
 | Release | security and regression results, and the deployment steps in order | nothing; the human merges and deploys, ticking each step |
 | Retro | proposed fixes | apply the approved ones |
 
+Under an orchestrator, no gate waits in the session: see below.
+
+## Under an orchestrator
+
+An orchestrator, such as the shipit factory, calls shipkit with this line in the prompt: `You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.` It is the same sentence buildkit keys on. Then nothing waits for a human in the session: questions and drafts go to GitHub, and the run ends with exactly one report line, as its last line. Each stop that would ask or wait ends the run instead:
+
+| Shipkit would… | Under an orchestrator |
+|---|---|
+| Ask the human a question (spec.md's interview, a decision in any phase, a missing project rule) | Open question sub-issues (**Questions**), write no new document, end `QUESTIONS: #a, #b` |
+| Present the spec at its gate | `AWAITING_APPROVAL: spec <path>; PR <url>` |
+| Present the plan at its gate | `AWAITING_APPROVAL: plan <path>; PR <url>` |
+| Track the approved plan | `TRACKED: #a, #b, …` |
+| Stop for something a question can't fix: a missing tool, a failed command | `BLOCKED: <reason>` |
+
+Any question for the human ends `QUESTIONS:`, instead of the `ask` skill's `BLOCKED` with the question: a missing project rule is a question too. `BLOCKED:` is only for what a question can't fix (a missing tool, a failed command), with the command's output in `<reason>`. `#<n>` below is the issue the prompt names, for example `/shipkit spec #41`.
+
+**Labels.** The prompt names the labels to use in a line like `Labels: ready=factory:ready question=factory:question`. Use those names, not the SDLC doc's or your own. If a label you need isn't in that line, end `BLOCKED: no <role> label in the prompt's Labels: line`.
+
+**Questions.** Work out the `ask` skill's whole frontier, then open one sub-issue of `#<n>` per open decision. First list `#<n>`'s sub-issues (`gh api repos/<owner>/<repo>/issues/<n>/sub_issues`): if an open sub-issue with the same title exists, reuse it instead of creating another. Otherwise create the issue with the question label named in the prompt's `Labels:` line and link it to `#<n>` as plan.md § Track does. Title it with the question's title; its body is the question in the `ask` skill's format (`❓ **<title>**: <question, with the choices>`, `Why it matters: <what the answer changes>`, `➡️ <recommended answer, and why>`), then one line asking the owner to answer in a comment. Write nothing else: no spec or plan file, no commit, no PR. `QUESTIONS:` lists every open question sub-issue, new and reused.
+
+**Answers.** A prompt line `Answers: #a, #b` names answered question sub-issues: read each one's comments as the owner's answer, write it into the document as the `ask` skill's § After the answers says, and don't ask it again.
+
+**Approvals come only from the prompt.** Set the spec to `Status: approved (<date>)` only when the prompt has the line `The owner approved the spec.`, and the plan only with `The owner approved the plan.` Not from a comment, a label or your own judgment.
+
+**The feature's PR.** One draft PR carries the feature's spec and plan, on one docs branch named by the project's branch rules. Find it again by that branch. Its body, on every run that writes to it, says `Refs #<n>`, never a closing keyword (`Closes`, `Fixes`, `Resolves`), even where the project's PR rules ask for one: `#<n>` stays open until its slices are done.
+
+**`/shipkit spec #<n>`.** Run spec.md on `#<n>`. Your understanding (step 3) goes into the spec instead of being confirmed in chat. With no open decisions, write the spec with `Status: draft`, commit it on the feature's docs branch (branch names from the project's rules) and push it. Then open one draft PR for the feature, or update it if it exists, whose body says `Refs #<n>`, never a closing keyword (`Closes`, `Fixes`, `Resolves`): `#<n>` stays open until its slices are done. End `AWAITING_APPROVAL: spec <path>; PR <url>`.
+
+**`/shipkit plan #<n>` with `The owner approved the spec.`** Set the spec to `Status: approved (<date>)`, then run plan.md up to its gate and write the plan with `Status: draft`. Commit both to the same branch and PR as the spec. Create no tracker items. End `AWAITING_APPROVAL: plan <path>; PR <url>`.
+
+**`/shipkit plan #<n>` with `The owner approved the plan.`** Set the plan to `Status: approved (<date>)` and track it as plan.md § Track says, with these changes. `#<n>` is the parent: create no other. Title each slice item with its plan heading (`Slice <k>: <name>`); if `#<n>` already has a sub-issue with the same title, skip creating it and reuse its number. End each slice body with the marker `<!-- shipit-factory:slice -->` and use the ready label named in the prompt's `Labels:` line, still only on slices with no open blockers. A reused slice item gets the same: add the marker or the ready label if a crashed run left them out. Create each item without a label, link it to `#<n>`, then label it, so a crash never leaves a ready issue outside `#<n>`. Waiting slices get no factory label (not the blocked label either), and their `Blocked by:` lists issue numbers (`Blocked by: #9`): the factory makes them ready when those close. The deployment item gets no marker and is matched by title the same way. Push the tracker ids written back into the plan to the feature's PR. End `TRACKED: #a, #b, …`, listing every slice item in slice order, new and reused.
+
 ## Always
 
 - `/shipkit` counts as permission to commit, push and open PRs for the work it runs. It never merges, tags or deploys.
