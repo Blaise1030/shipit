@@ -41,7 +41,7 @@ export interface Harness {
   setIssues(issues: FakeIssue[]): void;
   /** The fake `gh`'s issues now, with any label edits applied. */
   issues(): FakeIssue[];
-  /** Sets what the fake `claude` streams and how it exits; with `issue`, only for its `/buildkit #<issue>` run. */
+  /** Sets what the fake `claude` streams and how it exits; with `issue`, only for its `/buildkit #<issue>` or `/shipkit <phase> #<issue>` run. */
   setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
@@ -81,14 +81,22 @@ export interface FakeIssue {
    * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
    */
   labelEvents?: { event: "labeled" | "unlabeled"; label: string; actor: string | null }[];
+  /** The issue this is a sub-issue of, in the same repo: what `gh api …/sub_issues` lists and links. */
+  parent?: number;
 }
 
 /**
  * What the fake `claude` streams: its final `result` event's text, and its exit code.
  * With `holdUntil`, it waits until that file exists before streaming; `{issue}` in the
- * path is the issue number from its `/buildkit #<n>` prompt, so each run can be released alone.
+ * path is the issue number from its `/buildkit #<n>` or `/shipkit <phase> #<n>` prompt, so each run can be released alone.
  */
-export interface FakeClaude { result: string; exitCode?: number; holdUntil?: string }
+export interface FakeClaude {
+  result: string;
+  exitCode?: number;
+  holdUntil?: string;
+  /** Issues the run adds to the fake `gh` before it ends, as a skill run creates them (shipkit's questions). */
+  creates?: FakeIssue[];
+}
 
 // Each fake records its call, then answers from <root>/fixtures. With no fixture it
 // prints nothing and exits 0.
@@ -167,6 +175,14 @@ if (args[0] === "issue" && args[1] === "list") {
   if (body === undefined) { process.stderr.write("fake gh: issue comment without --body\\n"); process.exit(1); }
   issue.comments = [...(issue.comments ?? []), body];
   fs.writeFileSync(${state}, JSON.stringify(state));
+} else if (args[0] === "issue" && args[1] === "close") {
+  // gh issue close <n> -R <repo> [--comment=<c>]: CLOSED, with the comment posted.
+  const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
+  if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
+  const comment = args.find((a) => a.startsWith("--comment="))?.slice("--comment=".length) ?? values("--comment")[0];
+  if (comment !== undefined) issue.comments = [...(issue.comments ?? []), comment];
+  issue.state = "CLOSED";
+  fs.writeFileSync(${state}, JSON.stringify(state));
 } else if (args[0] === "issue" && args[1] === "view") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
@@ -190,6 +206,32 @@ if (args[0] === "issue" && args[1] === "list") {
     const per = Math.min(Number(q.get("per_page") ?? 30), 100);
     const page = Number(q.get("page") ?? 1);
     process.stdout.write(JSON.stringify(events.slice((page - 1) * per, page * per)) + "\\n");
+  } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)$/.exec(path))) {
+    // An issue's REST id (GitHub's database id, which the sub-issue API takes): here 100000 + its number.
+    const issue = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
+    if (!issue) notFound();
+    process.stdout.write(JSON.stringify({ id: 100000 + issue.number, number: issue.number }) + "\\n");
+  } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)\\/sub_issues$/.exec(path))) {
+    const parent = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
+    if (!parent) notFound();
+    const method = (values("-X")[0] ?? values("--method")[0] ?? "GET").toUpperCase();
+    if (method === "POST") {
+      // Links the issue whose id is sub_issue_id (sent with -F, so as an integer) under the parent.
+      const id = values("-F").find((v) => v.startsWith("sub_issue_id="))?.slice("sub_issue_id=".length);
+      const child = state.issues.find((i) => i.repo === m[1] && 100000 + i.number === Number(id));
+      if (!child) { process.stderr.write("gh: sub_issue_id must be an issue id sent with -F (HTTP 422)\\n"); process.exit(1); }
+      child.parent = parent.number;
+      fs.writeFileSync(${state}, JSON.stringify(state));
+      process.stdout.write(JSON.stringify({ id: 100000 + parent.number, number: parent.number }) + "\\n");
+    } else {
+      const subs = state.issues.filter((i) => i.repo === m[1] && i.parent === parent.number).map((i) => ({
+        id: 100000 + i.number, number: i.number, title: i.title, body: i.body ?? "",
+        state: (i.state ?? "OPEN").toLowerCase(), labels: i.labels.map((name) => ({ name })),
+      }));
+      const per = Math.min(Number(q.get("per_page") ?? 30), 100);
+      const page = Number(q.get("page") ?? 1);
+      process.stdout.write(JSON.stringify(subs.slice((page - 1) * per, page * per)) + "\\n");
+    }
   } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/collaborators\\/([^/]+)\\/permission$/.exec(path))) {
     const repos = fs.existsSync(${permState}) ? JSON.parse(fs.readFileSync(${permState}, "utf8")) : {};
     const users = repos[m[1]] ?? { owner: "admin" };
@@ -224,7 +266,7 @@ if (args[0] === "issue" && args[1] === "list") {
 // an assistant message, and a final `result` event carrying the run's text.
 // Each live process keeps a file in <running>; at start it appends how many there are
 // to <peak>, so the most at once is the largest number there. The fixture for issue <n>
-// (claude-<n>.json, from the `/buildkit #<n>` prompt) wins over the default claude.json.
+// (claude-<n>.json, from the `/buildkit #<n>` or `/shipkit <phase> #<n>` prompt) wins over the default claude.json.
 function fakeClaude(log: string, fixturesDir: string, running: string, peak: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
@@ -236,11 +278,17 @@ process.on("exit", () => fs.rmSync(mine, { force: true }));
 process.on("SIGTERM", () => process.exit(143));
 fs.appendFileSync(${peak}, fs.readdirSync(${running}).length + "\\n");
 const prompt = process.argv[process.argv.indexOf("-p") + 1] ?? "";
-const issue = /^\\/buildkit #(\\d+)/.exec(prompt)?.[1] ?? "";
+const issue = /^\\/(?:buildkit|shipkit \\w+) #(\\d+)/.exec(prompt)?.[1] ?? "";
 const fixture = [path.join(${fixturesDir}, "claude-" + issue + ".json"), path.join(${fixturesDir}, "claude.json")].find((f) => fs.existsSync(f));
 const fx = fixture ? JSON.parse(fs.readFileSync(fixture, "utf8")) : { result: "" };
 const hold = fx.holdUntil ? fx.holdUntil.replaceAll("{issue}", issue) : undefined;
 const finish = () => {
+if (fx.creates?.length) {
+  const gh = path.join(${fixturesDir}, "gh.json");
+  const state = fs.existsSync(gh) ? JSON.parse(fs.readFileSync(gh, "utf8")) : { issues: [] };
+  state.issues.push(...fx.creates);
+  fs.writeFileSync(gh, JSON.stringify(state));
+}
 const events = [
   { type: "system", subtype: "init", session_id: "fake", cwd: process.cwd() },
   { type: "assistant", session_id: "fake", message: { role: "assistant", content: [{ type: "text", text: fx.result }] } },
