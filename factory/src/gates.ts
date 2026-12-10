@@ -6,7 +6,7 @@
 import type { GitHub } from "./github.ts";
 import type { Factory } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
-import { AWAITING_MARKER, conflicting, stageOf } from "./stages.ts";
+import { AWAITING_MARKER, conflicting, gateOf, stageOf, type Gate, type Stage } from "./stages.ts";
 import { mayActOn, noteOwnLabel } from "./trust.ts";
 
 type Awaiting = Extract<RunResult, { kind: "awaitingApproval" }>;
@@ -27,14 +27,43 @@ export function awaitingComment(f: Factory, result: Awaiting): string {
 
 const PR_LINE = /^- PR: (https:\/\/\S+)$/m;
 
+/** Whether `url` is a pull request of `repo`: the only PR a run's report or a Revise: line may name. GitHub names ignore case. */
+export function isRepoPr(repo: string, url: string): boolean {
+  const m = /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/\d+$/.exec(url);
+  return m !== null && m[1]!.toLowerCase() === repo.toLowerCase();
+}
+
 /**
  * F6.1: the feature's PR, from the latest awaiting comment the factory itself posted on `issue`, or
- * null when there is none. Anyone can comment, so a marked comment by someone else never names the PR.
+ * null when there is none. Anyone can comment, so a marked comment by someone else never names the PR;
+ * nor does one naming a PR outside `repo`.
  */
 export async function revisePr(gh: GitHub, repo: string, issue: number): Promise<string | null> {
   const me = (await gh.viewer()).toLowerCase();
   const own = (await gh.comments(repo, issue)).filter((c) => c.author?.toLowerCase() === me && c.body.includes(AWAITING_MARKER));
-  return PR_LINE.exec(own.at(-1)?.body ?? "")?.[1] ?? null;
+  const url = PR_LINE.exec(own.at(-1)?.body ?? "")?.[1];
+  return url !== undefined && isRepoPr(repo, url) ? url : null;
+}
+
+/**
+ * Rules 2 and 5 with F9: the gate a spec or plan runs for, counting only gate labels a collaborator (or
+ * the factory) added. Changes requested from anyone else counts as absent, so it can't hold back a
+ * collaborator's approval; an approval from anyone else leaves the document waiting. "unknown" when
+ * GitHub can't answer (mayActOn warned). The untrusted-label comment is mayActOn's, once per issue.
+ */
+export async function trustedGate(f: Factory, repo: string, issue: number, stage: Stage | null, labels: string[]): Promise<Gate | "waiting" | "unknown"> {
+  const { approved, changesRequested } = f.config.labels;
+  let gate = gateOf(stage, labels, f.config);
+  if (gate === "revise") {
+    const may = await mayActOn(f, repo, issue, changesRequested);
+    if (may !== "no") return may === "yes" ? "revise" : "unknown";
+    gate = gateOf(stage, labels.filter((l) => l !== changesRequested), f.config);
+  }
+  if (gate === "approved") {
+    const may = await mayActOn(f, repo, issue, approved);
+    return may === "yes" ? "approved" : may === "no" ? "waiting" : "unknown";
+  }
+  return gate;
 }
 
 /**
@@ -59,8 +88,14 @@ export async function settleGates(f: Factory): Promise<void> {
       if (conflicting(i.labels, f.config).length || !i.labels.includes(approved)) continue;
       const stage = stageOf(i.labels, f.config);
       try {
-        if (i.labels.includes(changesRequested)) {
-          if ((await mayActOn(f, repo.github, i.number, changesRequested)) !== "yes") continue;
+        let changes = i.labels.includes(changesRequested);
+        if (changes) {
+          const may = await mayActOn(f, repo.github, i.number, changesRequested);
+          if (may === "unknown") continue;
+          // F9.1: changes requested from a user without write access counts as absent.
+          changes = may === "yes";
+        }
+        if (changes) {
           await f.github.setLabels(repo.github, i.number, [], [approved]);
           f.log(`${repo.github}#${i.number} changes requested: ${approved} removed`);
         } else if (stage === "spec") {

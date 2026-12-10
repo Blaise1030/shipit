@@ -141,6 +141,9 @@ test("F6.4: a Revise: line edits the existing draft on the same PR for each comm
   assert.match(r, /after the latest comment marked `<!-- shipit-factory:awaiting -->`[^\n]*posted by your own `gh` user/i);
   // anyone can comment on a public repo: only collaborators with write access steer the draft
   assert.match(r, /only comments by[^\n]*write access[^\n]*count/i);
+  // the permission check and the PR stay in the issue's repo, whatever URL the line carries
+  assert.match(r, /`<owner>\/<repo>` always `#<n>`'s repo/);
+  assert.match(r, /if the line names any other, end `BLOCKED:/i);
   // edit, don't start over: the draft that is there, on the branch and PR that are there
   assert.match(r, /edit the existing draft[^\n]*on the same branch and PR/i);
   assert.match(r, /no new PR/i);

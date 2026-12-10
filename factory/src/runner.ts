@@ -90,7 +90,7 @@ export function toRunResult(stream: string, exitCode: number | null): RunResult 
   if (exitCode === 0 && last.startsWith("BLOCKED:")) return { kind: "blocked", line: last };
   const questions = /^QUESTIONS: (#\d+(?:, *#\d+)*)\s*$/.exec(last);
   if (exitCode === 0 && questions) return { kind: "questions", issues: issueList(questions[1]!) };
-  const awaiting = /^AWAITING_APPROVAL: (spec|plan) (\S+); PR (\S+)\s*$/.exec(last);
+  const awaiting = /^AWAITING_APPROVAL: (spec|plan) (\S+); PR (https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)\s*$/.exec(last);
   if (exitCode === 0 && awaiting) return { kind: "awaitingApproval", doc: awaiting[1] as "spec" | "plan", path: awaiting[2]!, prUrl: awaiting[3]! };
   const tracked = /^TRACKED: (#\d+(?:, *#\d+)*)\s*$/.exec(last);
   if (exitCode === 0 && tracked) return { kind: "tracked", issues: issueList(tracked[1]!) };

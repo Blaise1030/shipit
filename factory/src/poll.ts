@@ -13,7 +13,7 @@ import { unblock } from "./unblock.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { approvalOf, onReport, promptFor, stageOf, type Gate, type Stage } from "./stages.ts";
-import { awaitingComment, revisePr, settleGates } from "./gates.ts";
+import { awaitingComment, isRepoPr, revisePr, settleGates } from "./gates.ts";
 import { writeStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
@@ -95,6 +95,10 @@ async function finish(f: Factory): Promise<void> {
 /** What the factory writes for one ended run (the stage table, else blocked.ts). Throws on a gh failure. */
 async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void> {
   const relabel = onReport(a.stage, result, f.config, a.gate);
+  // F5.1: the factory links the PR under its own name, and every Revise: line names it: only one in the issue's repo.
+  if (relabel !== null && result.kind === "awaitingApproval" && !isRepoPr(a.repo, result.prUrl)) {
+    return settleUnexpected(f, a, reportLine(result), `its PR isn't a pull request of ${a.repo}`);
+  }
   // F3.4: QUESTIONS must name question sub-issues of the issue; else nothing holds the spec, and it would run every poll.
   if (relabel !== null && result.kind === "questions") {
     const strays = await notQuestionsOf(f, a, result.issues);

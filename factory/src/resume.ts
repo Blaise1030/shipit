@@ -8,6 +8,7 @@ import type { Factory } from "./poll.ts";
 import { isWatching } from "./repoHealth.ts";
 import { conflicting, gateOf, hasRun, stageOf } from "./stages.ts";
 import { mayActOn } from "./trust.ts";
+import { trustedGate } from "./gates.ts";
 
 /** Per factory: leftovers from the start-up list still waiting for a slot. Unset until the first poll. */
 const leftovers = new WeakMap<Factory, Set<string>>();
@@ -31,14 +32,16 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A stage with no run (tracking), conflicting stage labels (rule 4; the claim step comments), or a
     // document awaiting a gate nobody set (rules 2 and 5) is left as it is.
     const stage = stageOf(w.labels, f.config);
-    const gate = gateOf(stage, w.labels, f.config);
-    if (!hasRun(stage) || conflicting(w.labels, f.config).length || gate === "waiting") { left.delete(key(w)); continue; }
+    if (!hasRun(stage) || conflicting(w.labels, f.config).length || gateOf(stage, w.labels, f.config) === "waiting") { left.delete(key(w)); continue; }
     // Anyone with triage access can add building too (F9.1, extended): resume only the factory's own
     // or a collaborator's. One GitHub can't answer for stays a leftover and is tried next poll.
     const may = await mayActOn(f, w.repo, w.issue, f.config.labels.building);
     if (may === "unknown") continue;
+    // F9.1: so with the gate. Its labels may have changed while no factory ran, so it's read again here.
+    const gate = may === "yes" ? await trustedGate(f, w.repo, w.issue, stage, w.labels) : null;
+    if (gate === "unknown") continue;
     left.delete(key(w));
-    if (may === "no") continue;
+    if (may === "no" || gate === "waiting") continue;
     // F2.3, F6.2: the run its labels give, with any approval or Revise: line.
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, gate, models: w.models, invalid: w.invalid });
     f.log(`${key(w)} resuming: building with no run`);

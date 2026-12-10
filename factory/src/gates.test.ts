@@ -190,6 +190,26 @@ describe("F5: approvals", () => {
     expect(q.requests).toHaveLength(1);
   });
 
+  it("an AWAITING_APPROVAL naming a PR in another repo isn't trusted: it is blocked, and no awaiting comment links it", async () => {
+    const gh = memoryGitHub([feature(7, [spec])]);
+    const q = deps(gh.github);
+    const f = createFactory(config(), q.d);
+    await poll(f);
+    q.end(7, { kind: "awaitingApproval", doc: "spec", path: "docs/specs/x.md", prUrl: "https://github.com/evil/repo/pull/1" });
+    await poll(f);
+    expect(gh.issues[0]!.labels).toEqual([spec, blocked]);
+    expect(gh.issues[0]!.comments.some((c) => c.body.includes(MARKER))).toBe(false);
+  });
+
+  it("F6.1: an awaiting comment of the factory's naming a PR in another repo doesn't name the PR to revise", async () => {
+    const elsewhere = { author: "factory", body: `${MARKER}\n- PR: https://github.com/evil/repo/pull/1\n` };
+    const gh = memoryGitHub([feature(7, [spec, AWAIT, CHANGES], [elsewhere])]);
+    const q = deps(gh.github);
+    await poll(createFactory(config(), q.d));
+    expect(q.requests).toEqual([]);
+    expect(gh.issues[0]!.labels).toContain(blocked);
+  });
+
   it("an approved plan's run that ends AWAITING_APPROVAL isn't expected: it is blocked, as part 1 blocks", async () => {
     const gh = memoryGitHub([feature(7, [plan, AWAIT, APPROVED], [awaitingComment("plan")])]);
     const q = deps(gh.github);
@@ -302,6 +322,32 @@ describe("F6: changes requested", () => {
       expect(prompt).toContain(REVISE);
       expect(prompt).not.toContain("The owner approved the plan.");
     }
+  });
+
+  it("F9.1: changes requested by a user without write access count as absent: a collaborator's approval still acts", async () => {
+    const untrusted = { [`7 ${CHANGES}`]: "mallory" };
+    const gh = memoryGitHub([feature(7, [spec, AWAIT, APPROVED, CHANGES], [awaitingComment("spec")])], untrusted);
+    const q = deps(gh.github);
+    await poll(createFactory(config(), q.d));
+    // The spec moved to plan, and the plan run started for the spec's approval; the untrusted label is left alone.
+    expect(gh.issues[0]!.labels).toEqual([CHANGES, plan, building]);
+    expect(lines(q.requests[0]!.prompt)).toContain("The owner approved the spec.");
+    expect(lines(q.requests[0]!.prompt).some((l) => l.startsWith("Revise:"))).toBe(false);
+
+    const gh2 = memoryGitHub([feature(7, [plan, AWAIT, APPROVED, CHANGES], [awaitingComment("plan")])], untrusted);
+    const q2 = deps(gh2.github);
+    await poll(createFactory(config(), q2.d));
+    expect(lines(q2.requests[0]!.prompt)).toContain("The owner approved the plan.");
+    expect(lines(q2.requests[0]!.prompt).some((l) => l.startsWith("Revise:"))).toBe(false);
+  });
+
+  it("F9.1: a resume runs only for a gate a collaborator set: an approval from a user without write access isn't resumed", async () => {
+    const gh = memoryGitHub([feature(7, [plan, AWAIT, APPROVED, building], [awaitingComment("plan")])], { [`7 ${APPROVED}`]: "mallory" });
+    const q = deps(gh.github);
+    const f = createFactory(config(), q.d);
+    await poll(f);
+    await poll(f);
+    expect(q.requests).toEqual([]);
   });
 
   it("F6.3: approved is removed even when no slot is free for the revise run", async () => {

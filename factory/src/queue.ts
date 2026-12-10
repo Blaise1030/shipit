@@ -7,6 +7,7 @@ import type { Factory } from "./poll.ts";
 import { conflicting, gateOf, hasRun, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
 import { mayActOn, UNTRUSTED_MARKER } from "./trust.ts";
+import { trustedGate } from "./gates.ts";
 
 interface Waiting { repo: string; clone: string; issue: number; createdAt: number; labels: string[]; models: Models; invalid?: string }
 
@@ -112,7 +113,7 @@ async function openQuestions(f: Factory, repo: string, issue: number): Promise<"
  * skipped, with a comment. So does the removal of a stage's blocked.
  */
 export async function claimOldest(f: Factory): Promise<void> {
-  const { ready, request, spec, plan, tracking, blocked, building, approved, changesRequested } = f.config.labels;
+  const { ready, request, spec, plan, tracking, blocked, building } = f.config.labels;
   // An issue already claimed or running keeps its one slot, even if it gets ready back.
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
   for (const w of await oldestFirst(f, ready, request, spec, plan, tracking)) {
@@ -123,13 +124,13 @@ export async function claimOldest(f: Factory): Promise<void> {
     if (!hasRun(stage)) continue;
     if (stage !== null && (w.labels.includes(building) || w.labels.includes(blocked))) continue;
     // Rules 2 and 5: a document awaiting approval waits for its gate (settleGates moves an approved spec).
-    const gate = gateOf(stage, w.labels, f.config);
-    if (gate === "waiting") continue;
+    if (gateOf(stage, w.labels, f.config) === "waiting") continue;
     if (freeSlots(f) <= 0) continue;
     if (stage !== null && (await openQuestions(f, w.repo, w.issue)) !== "none") continue;
     if ((await mayActOn(f, w.repo, w.issue, stage === null ? ready : f.config.labels[stage])) !== "yes") continue;
-    // F9.1: the gate counts only from a collaborator, like the stage label.
-    if (gate !== null && (await mayActOn(f, w.repo, w.issue, gate === "revise" ? changesRequested : approved)) !== "yes") continue;
+    // F9.1: a gate counts only from a collaborator, like the stage label.
+    const gate = await trustedGate(f, w.repo, w.issue, stage, w.labels);
+    if (gate === "waiting" || gate === "unknown") continue;
     if (stage !== null && (await unblockTrusted(f, w)) !== "yes") continue;
     await f.github.setLabels(w.repo, w.issue, [building], stage === null ? [ready, blocked] : []);
     f.claimed.push({ repo: w.repo, clone: w.clone, issue: w.issue, stage, gate, models: w.models, invalid: w.invalid });
