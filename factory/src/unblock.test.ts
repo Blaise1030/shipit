@@ -119,6 +119,45 @@ describe("unblock", () => {
     await poll(f);
     expect(find(10).labels).toEqual([LABELS.ready]);
     expect(edits).toEqual([{ issue: 10, add: [LABELS.ready], remove: [] }]);
+    // Some sub-issues are still open, so the parent stays.
+    expect(find(7).state).toBe("OPEN");
+    expect(find(7).comments).toEqual([]);
+  });
+
+  it("F8.1: reads blockers from the Blocked by line only; other issue numbers in the body don't hold a slice", async () => {
+    const { f, edits } = factory([
+      issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, null),
+      slice(10, "#8", { body: `Tracker: #7 · Depends on #9\n\nBlocked by: #8\n${SLICE}` }),
+    ]);
+    await poll(f);
+    expect(edits).toEqual([{ issue: 10, add: [LABELS.ready], remove: [] }]);
+  });
+
+  it("F8.1: an unmarked sub-issue (the deployment item) never gets ready, though its blockers closed", async () => {
+    const { f, edits } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, "#8", { body: "Deploy\n\nBlocked by: #8" })]);
+    await poll(f);
+    expect(edits).toEqual([]);
+  });
+
+  it("F8.2: whichever blocker is open, first or last, the slice keeps waiting", async () => {
+    const { f, edits } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, null), slice(10, "#9, #8"), slice(11, "#8, #9")]);
+    await poll(f);
+    expect(edits).toEqual([]);
+  });
+
+  it("F8.2: a blocker that isn't a sub-issue of the parent counts as open, even if it is closed elsewhere", async () => {
+    const { f, edits } = factory([issue(7, [LABELS.tracking]), issue(30, [], { state: "CLOSED" }), slice(8, "#30")]);
+    await poll(f);
+    expect(edits).toEqual([]);
+  });
+
+  it("F8.3: a tracking parent with no sub-issues yet stays open, with its worktree", async () => {
+    git(clone, ["worktree", "add", "-q", "--detach", wt(7), "trunk"]);
+    const { f, find } = factory([issue(7, [LABELS.tracking])]);
+    await poll(f);
+    expect(find(7).state).toBe("OPEN");
+    expect(find(7).comments).toEqual([]);
+    expect(existsSync(wt(7))).toBe(true);
   });
 
   it("F8.2: a marked waiting slice with any blocker still open keeps its labels", async () => {
