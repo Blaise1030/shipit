@@ -83,11 +83,31 @@ export interface Harness {
    */
   setPermissions(repo: string, users: Record<string, string>): void;
   /**
+   * What the fake `gh` knows of the logged-in account's GitHub repos (Repos tab): `gh api user` answers `factory-bot`, `gh api user/orgs`
+   * answers `orgs`, `gh repo list <owner>` answers `repos[owner]` (cut to `--limit`), and `gh repo view <o/n>` succeeds for a listed repo or
+   * one in `exists`, else fails like gh does for a missing repo. `listError` makes every `gh repo list` fail with that message.
+   */
+  setGithubRepos(github: FakeGithub): void;
+  /**
    * Another local clone with its own bare origin, holding `files` in one commit on `main`, pushed.
    * Returns the clone's path.
    */
   addRepo(name: string, files: Record<string, string>): string;
   cleanup(): void;
+}
+
+/** A repo as `gh repo list --json nameWithOwner,pushedAt,isArchived` lists it. */
+export interface FakeListedRepo { nameWithOwner: string; pushedAt: string; isArchived?: boolean }
+
+export interface FakeGithub {
+  /** The organisations `gh api user/orgs` lists, by login. */
+  orgs?: string[];
+  /** `gh repo list <owner>`'s repos, by owner login. */
+  repos?: Record<string, FakeListedRepo[]>;
+  /** Repos `gh repo view` finds though no list shows them. */
+  exists?: string[];
+  /** Every `gh repo list` fails with this on stderr. */
+  listError?: string;
 }
 
 /** An issue the fake `gh` serves; `gh issue edit` changes its labels in place. */
@@ -159,7 +179,7 @@ const DEFAULT_REPO_LABELS = [
   "factory:answered", "factory:awaiting-approval", "factory:approved", "factory:changes-requested",
 ];
 
-function fakeGh(log: string, state: string, labelState: string, permState: string): string {
+function fakeGh(log: string, state: string, labelState: string, permState: string, githubState: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
 const fs = require("node:fs");
@@ -197,6 +217,21 @@ if (args[0] === "issue" && args[1] === "list") {
     if (!name || have.some((l) => l.toLowerCase() === name.toLowerCase())) { process.stderr.write("fake gh: can't create label " + name + "\\n"); process.exit(1); }
     repos[repo] = [...have, name];
     fs.writeFileSync(${labelState}, JSON.stringify(repos));
+  }
+} else if (args[0] === "repo" && (args[1] === "list" || args[1] === "view")) {
+  // The logged-in account's repos (Repos tab): a list per owner, and a view that finds a listed or known repo.
+  const gh = fs.existsSync(${githubState}) ? JSON.parse(fs.readFileSync(${githubState}, "utf8")) : {};
+  if (args[1] === "list") {
+    if (gh.listError) { process.stderr.write(gh.listError + "\\n"); process.exit(1); }
+    const limit = Number(values("--limit")[0] ?? 30);
+    process.stdout.write(JSON.stringify((gh.repos?.[args[2]] ?? []).slice(0, limit)) + "\\n");
+  } else {
+    const known = [...Object.values(gh.repos ?? {}).flat().map((r) => r.nameWithOwner), ...(gh.exists ?? [])];
+    if (!known.some((n) => n.toLowerCase() === String(args[2]).toLowerCase())) {
+      process.stderr.write("GraphQL: Could not resolve to a Repository with the name '" + args[2] + "'. (repository)\\n");
+      process.exit(1);
+    }
+    process.stdout.write(JSON.stringify({ nameWithOwner: args[2] }) + "\\n");
   }
 } else if (args[0] === "issue" && args[1] === "edit") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
@@ -257,6 +292,10 @@ if (args[0] === "issue" && args[1] === "list") {
   if (path === "user") {
     // The account gh is logged in as: the factory's own user, not a collaborator by default.
     process.stdout.write(JSON.stringify({ login: "factory-bot" }) + "\\n");
+  } else if (path === "user/orgs") {
+    // --paginate: gh prints each page's array; the fake has one page.
+    const gh = fs.existsSync(${githubState}) ? JSON.parse(fs.readFileSync(${githubState}, "utf8")) : {};
+    process.stdout.write(JSON.stringify((gh.orgs ?? []).map((login) => ({ login }))) + "\\n");
   } else if ((m = /^repos\\/([^/]+\\/[^/]+)\\/issues\\/(\\d+)\\/events$/.exec(path))) {
     const issue = state.issues.find((i) => i.repo === m[1] && i.number === Number(m[2]));
     if (!issue) notFound();
@@ -426,6 +465,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
   const ghState = join(fixturesDir, "gh.json");
   const ghLabels = join(fixturesDir, "gh-labels.json");
   const ghPermissions = join(fixturesDir, "gh-permissions.json");
+  const ghGithub = join(fixturesDir, "gh-github.json");
   const claudeRunning = join(root, "running");
   const claudePeakFile = join(callsDir, "claude-peak.txt");
   mkdirSync(claudeRunning);
@@ -452,7 +492,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
 
   const fakes = {
     claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(fixturesDir), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
-    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels), JSON.stringify(ghPermissions)),
+    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels), JSON.stringify(ghPermissions), JSON.stringify(ghGithub)),
   };
   for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
@@ -548,6 +588,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
       const repos = existsSync(ghPermissions) ? (JSON.parse(readFileSync(ghPermissions, "utf8")) as Record<string, Record<string, string>>) : {};
       writeFileSync(ghPermissions, JSON.stringify({ ...repos, [repoName]: users }));
     },
+    setGithubRepos: (github) => writeFileSync(ghGithub, JSON.stringify(github)),
     addRepo,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };

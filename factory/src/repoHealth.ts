@@ -88,10 +88,33 @@ export function describeState(s: RepoState): string {
 /** Each factory's last described state per repo, so a poll logs only changes. */
 const lastStates = new WeakMap<Factory, Map<string, string>>();
 
+/**
+ * Each factory's last structured state per repo, by lower-case name, as the Repos tab shows it. Unlike
+ * `lastStates` it also holds a repo added through the UI before the next poll has loaded it, and a
+ * check replaces one repo's entry only, so a check already running doesn't drop that one.
+ */
+const keptStates = new WeakMap<Factory, Map<string, RepoState>>();
+
+/** Keeps `state` as `repo`'s last check, for the Repos tab (repos.ts's add runs a check at once). */
+export function keepState(f: Factory, repo: string, state: RepoState): void {
+  let kept = keptStates.get(f);
+  if (!kept) keptStates.set(f, (kept = new Map()));
+  kept.set(repo.toLowerCase(), state);
+}
+
+/** `repo`'s state at its last check, structured, or undefined before one. */
+export function keptState(f: Factory, repo: string): RepoState | undefined {
+  return keptStates.get(f)?.get(repo.toLowerCase());
+}
+
 /** Checks every watched repo and remembers each state: `start` prints these before the first poll. */
 export async function checkRepos(f: Factory): Promise<Map<string, string>> {
   const states = new Map<string, string>();
-  for (const repo of f.config.repos) states.set(repo.github, describeState(await checkRepo(repo, f.config.labels, f)));
+  for (const repo of f.config.repos) {
+    const state = await checkRepo(repo, f.config.labels, f);
+    keepState(f, repo.github, state);
+    states.set(repo.github, describeState(state));
+  }
   lastStates.set(f, states);
   return states;
 }

@@ -1,5 +1,6 @@
 // The page's side of the start token (F1.6), its reads (state, settings) and its writes (actions, settings).
 import type { State } from "../../../src/graph.ts";
+import type { ListedRepo, WatchedRepo } from "../../../src/repos.ts";
 import type { Settings } from "../../../src/settings.ts";
 
 export const TOKEN_KEY = "shipit-token";
@@ -140,4 +141,40 @@ export async function postTerminal(token: string, folder: string, model: string 
   const reply = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
   if (res.ok && typeof reply.id === "string") return { id: reply.id };
   return { error: reply.error ?? `POST /api/terminal: ${res.status}` };
+}
+
+/** GET /api/repos with the token (repos F1.1): the watched repos and their state; throws TokenRejected on 401 and an Error on any other answer but 200. */
+export async function fetchRepos(token: string): Promise<WatchedRepo[]> {
+  const res = await fetch("/api/repos", { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (!res.ok) throw new Error(`GET /api/repos: ${res.status}`);
+  return (await res.json()) as WatchedRepo[];
+}
+
+/**
+ * GET /api/github/repos with the token (repos F1.2, F1.4): your other repos, or gh's own message word for word when it failed (a 502).
+ * Throws TokenRejected on 401.
+ */
+export async function fetchGithubRepos(token: string): Promise<{ repos: ListedRepo[]; truncated: boolean } | { error: string }> {
+  const res = await fetch("/api/github/repos", { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as { repos?: ListedRepo[]; truncated?: boolean; error?: string };
+  if (res.ok && Array.isArray(reply.repos)) return { repos: reply.repos, truncated: reply.truncated === true };
+  return { error: reply.error ?? `GET /api/github/repos: ${res.status}` };
+}
+
+/**
+ * POST /api/repos with the token (repos F2.4, F2.5): the repo as it is now watched, or the API's own reason word for word.
+ * Throws TokenRejected on 401.
+ */
+export async function postRepo(token: string, body: { github: string; path: string }): Promise<{ repo: WatchedRepo } | { error: string }> {
+  const res = await fetch("/api/repos", {
+    method: "POST",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as Partial<WatchedRepo> & { error?: string };
+  if (res.status === 201 && typeof reply.github === "string" && typeof reply.path === "string") return { repo: { github: reply.github, path: reply.path, state: reply.state ?? null } };
+  return { error: reply.error ?? `POST /api/repos: ${res.status}` };
 }

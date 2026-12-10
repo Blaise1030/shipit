@@ -367,4 +367,51 @@ describe("the UI server", () => {
     expect((await get(port, "/api/settings", t, "POST")).status).toBe(405);
     expect(calls()).toBe(0);
   });
+
+  it("F4.1a, F4.3: GET /api/github/repos, GET /api/repos and POST /api/repos need the token and pass the Host and Origin checks; GET /api/state and GET /api/repos run no gh", async () => {
+    const { github, calls } = countingGitHub();
+    const asked: string[] = [];
+    // The routes that do run gh, as the spec names them: listing owners and repos, and viewing one.
+    const f = factory(github);
+    f.catalog = {
+      listOwners: async () => (asked.push("listOwners"), ["me"]),
+      listRepos: async () => (asked.push("listRepos"), []),
+      repoExists: async () => (asked.push("repoExists"), false),
+    };
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: acme/widget\n    path: ${dir}\n`);
+    f.configPath = file;
+    const port = await serve(f);
+    const t = { "X-Shipit-Token": TOKEN };
+    const j = { ...t, "Content-Type": "application/json" };
+    const body = JSON.stringify({ github: "acme/other", path: dir });
+    const routes: [string, string, string?][] = [["GET", "/api/github/repos"], ["GET", "/api/repos"], ["POST", "/api/repos", body]];
+
+    for (const [method, path, send] of routes) {
+      const at = `${method} ${path}`;
+      expect((await get(port, path, { "Content-Type": "application/json" }, method, send)).status, `${at} without the token`).toBe(401);
+      expect((await get(port, path, { ...j, "X-Shipit-Token": "00".repeat(32) }, method, send)).status, `${at} with another token`).toBe(401);
+      expect((await get(port, path, { ...j, Origin: "http://evil.test" }, method, send)).status, `${at} from another origin`).toBe(403);
+      expect((await get(port, path, { ...j, Host: "evil.test" }, method, send)).status, `${at} for another host`).toBe(403);
+    }
+    // None of the refused requests reached gh or the file.
+    expect(asked).toEqual([]);
+    expect(readFileSync(file, "utf8")).not.toContain("acme/other");
+
+    // With the token they answer; GET /api/repos and GET /api/state run no gh command (F4.3).
+    const repos = await get(port, "/api/repos", t);
+    expect(repos.status).toBe(200);
+    expect(JSON.parse(repos.body)).toEqual([{ github: "acme/widget", path: dir, state: null }]);
+    expect((await get(port, "/api/state", t)).status).toBe(200);
+    expect(asked).toEqual([]);
+    expect(calls()).toBe(0);
+    expect(JSON.parse((await get(port, "/api/github/repos", t)).body)).toEqual({ repos: [], truncated: false });
+    expect(asked).toEqual(["listOwners", "listRepos"]);
+    // A path that is not there answers 404 for the verb, and a bad POST body is a 400.
+    expect((await get(port, "/api/repos", t, "DELETE")).status).toBe(405);
+    const bad = await get(port, "/api/repos", j, "POST", JSON.stringify({ github: "--help", path: dir }));
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toMatchObject({ field: "github" });
+    expect(asked).toEqual(["listOwners", "listRepos"]);
+  });
 });

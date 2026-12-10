@@ -64,6 +64,24 @@ export interface GitHub {
   viewer(): Promise<string>;
 }
 
+/**
+ * What the Repos tab asks of GitHub (docs/specs/2026-12-10-factory-repos.md). Apart from `GitHub` because only the
+ * UI's repo routes use it: the poll never does, so the factory's many fakes of `GitHub` needn't know it.
+ */
+export interface RepoCatalog {
+  listOwners(): Promise<string[]>;
+  /** `owner`'s repos as `gh repo list` shows them, at most 1,000, archived ones included: one `gh repo list` call. Fails with gh's own message. */
+  listRepos(owner: string): Promise<GithubRepo[]>;
+  /** Whether `gh repo view` finds `repo` (`owner/name`, already checked for shape). False for a repo GitHub doesn't have; any other failure throws gh's own message. */
+  repoExists(repo: string): Promise<boolean>;
+}
+
+/** One repo as `gh repo list` shows it. */
+export interface GithubRepo { github: string; pushedAt: string; archived: boolean }
+
+/** How many repos one `gh repo list` asks for: GitHub's own cut for a listing this way. */
+export const REPO_LIST_LIMIT = 1000;
+
 export type Permission = "admin" | "maintain" | "write" | "triage" | "read" | "none";
 
 const PERMISSIONS: readonly string[] = ["admin", "maintain", "write", "triage", "read", "none"];
@@ -83,13 +101,24 @@ async function gh(args: string[]): Promise<string> {
   return stdout;
 }
 
+/** gh's own message for a failed call: what it wrote to stderr, else Node's. */
+function ghMessage(err: unknown): string {
+  const stderr = (err as { stderr?: unknown }).stderr;
+  return (typeof stderr === "string" && stderr.trim() !== "" ? stderr.trim() : (err as Error).message).split("\n").map((l) => l.trim()).filter(Boolean).join(" ");
+}
+
+/** The items of `gh api --paginate`'s output: one JSON array per page, printed back to back. */
+function pages<T>(out: string): T[] {
+  return (JSON.parse(`[${out.trim().replace(/\]\s*\[/g, "],[")}]`) as T[][]).flat();
+}
+
 async function addSubIssue(repo: string, parent: number, child: number): Promise<void> {
   // The sub-issue API takes the child's REST id, not its number; -F sends it as an integer.
   const { id } = JSON.parse(await gh(["api", `repos/${repo}/issues/${child}`])) as { id: number };
   await gh(["api", `repos/${repo}/issues/${parent}/sub_issues`, "-X", "POST", "-F", `sub_issue_id=${id}`]);
 }
 
-export function createGitHub(): GitHub {
+export function createGitHub(): GitHub & RepoCatalog {
   return {
     async issuesWithLabel(repo, label, state = "open") {
       const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt,labels,author", "--limit", "1000"]);
@@ -212,6 +241,35 @@ export function createGitHub(): GitHub {
     },
     async viewer() {
       return (JSON.parse(await gh(["api", "user"])) as { login: string }).login;
+    },
+    async listOwners() {
+      try {
+        const login = (JSON.parse(await gh(["api", "user"])) as { login: string }).login;
+        const orgs = pages<{ login: string }>(await gh(["api", "user/orgs", "--paginate"]));
+        return [login, ...orgs.map((o) => o.login)];
+      } catch (err) {
+        throw new Error(ghMessage(err));
+      }
+    },
+    async listRepos(owner) {
+      let out: string;
+      try {
+        out = await gh(["repo", "list", owner, "--json", "nameWithOwner,pushedAt,isArchived", "--limit", String(REPO_LIST_LIMIT)]);
+      } catch (err) {
+        throw new Error(ghMessage(err));
+      }
+      type Listed = { nameWithOwner: string; pushedAt: string; isArchived: boolean };
+      return (JSON.parse(out) as Listed[]).map((r) => ({ github: r.nameWithOwner, pushedAt: r.pushedAt, archived: r.isArchived }));
+    },
+    async repoExists(repo) {
+      try {
+        await gh(["repo", "view", repo, "--json", "nameWithOwner"]);
+        return true;
+      } catch (err) {
+        const message = ghMessage(err);
+        if (/Could not resolve to a Repository|HTTP 404|Not Found/i.test(message)) return false;
+        throw new Error(message);
+      }
     },
   };
 }
