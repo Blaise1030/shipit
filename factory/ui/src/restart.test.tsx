@@ -1,5 +1,6 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { State } from "../../src/graph.ts";
 import App from "./App.tsx";
 import { TOKEN_KEY } from "./lib/api.ts";
 
@@ -113,5 +114,31 @@ describe("F1.7: the factory restarted", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.getByText("No requests yet.")).toBeTruthy();
+  });
+
+  it("an Inbox action that gets 401 clears the token, shows the restart message, and stops calling the API", async () => {
+    const awaiting: State = {
+      etag: "e", lastPollAt: "2026-12-10T12:00:00Z", repos: ["acme/widget"],
+      rows: [{
+        id: "acme/widget#7", repo: "acme/widget", issue: 7, title: "Dark mode", closed: false, closedAt: null, fingerprint: "f", edges: [],
+        nodes: [{ id: "s", kind: "spec", label: "Spec", state: "yourTurn", url: "https://github.com/acme/widget/issues/7", issue: 7, createdAt: "2026-12-01T00:00:00Z", doc: "spec" }],
+      }],
+    };
+    const fetch = vi.fn(async (path: string, init?: RequestInit) =>
+      path === "/api/actions" && init?.method === "POST" ? new Response("Unauthorized\n", { status: 401 }) : new Response(JSON.stringify(awaiting), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    // Radix tabs switch on mousedown.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Inbox" }), { button: 0 });
+    await act(async () => { fireEvent.click(within(screen.getByRole("tabpanel", { name: "Inbox" })).getByRole("button", { name: "Approve" })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+    expect(screen.getByRole("alert").textContent).toBe("The factory restarted: open the URL it printed");
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
+    const calls = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(fetch.mock.calls.length).toBe(calls);
   });
 });

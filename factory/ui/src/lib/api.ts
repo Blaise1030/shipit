@@ -27,14 +27,18 @@ export class TokenRejected extends Error {
   }
 }
 
+/** F1.7: on a 401, forgets `token` (unless a newer one was stored meanwhile) and throws TokenRejected. */
+function checkToken(res: Response, token: string): void {
+  if (res.status !== 401) return;
+  // Only if it is still the stored one: a new URL opened meanwhile stored a newer token.
+  if (sessionStorage.getItem(TOKEN_KEY) === token) sessionStorage.removeItem(TOKEN_KEY);
+  throw new TokenRejected();
+}
+
 /** GET /api/state with the token; throws TokenRejected on 401 and an Error on any other answer but 200. */
 export async function fetchState(token: string): Promise<State> {
   const res = await fetch("/api/state", { headers: { "X-Shipit-Token": token } });
-  if (res.status === 401) {
-    // Only if it is still the stored one: a new URL opened meanwhile stored a newer token.
-    if (sessionStorage.getItem(TOKEN_KEY) === token) sessionStorage.removeItem(TOKEN_KEY);
-    throw new TokenRejected();
-  }
+  checkToken(res, token);
   if (!res.ok) throw new Error(`GET /api/state: ${res.status}`);
   return (await res.json()) as State;
 }
@@ -44,6 +48,7 @@ export interface ActionBody { repo: string; issue: number; action: "approve" | "
 /**
  * POST /api/actions with the token (F3). Resolves to null when it worked (204), else to what to show:
  * the API's own error word for word (F3.8), or the issue's stage and wait when it has moved on (F3.7).
+ * Throws TokenRejected on 401 (F1.7).
  */
 export async function postAction(token: string, body: ActionBody): Promise<string | null> {
   const res = await fetch("/api/actions", {
@@ -52,6 +57,7 @@ export async function postAction(token: string, body: ActionBody): Promise<strin
     body: JSON.stringify(body),
   });
   if (res.status === 204) return null;
+  checkToken(res, token);
   const reply = (await res.json().catch(() => ({}))) as { error?: string; stage?: string | null; wait?: string };
   if (res.status === 409) return `It has moved on: ${reply.stage ?? "no stage"}, ${reply.wait ?? "unknown"}${reply.error ? ` (${reply.error})` : ""}`;
   return reply.error ?? `POST /api/actions: ${res.status}`;

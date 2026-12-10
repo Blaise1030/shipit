@@ -74,7 +74,7 @@ export default function App() {
             {state ? <Graph state={state} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
           <TabsContent value="inbox">
-            {state ? <Inbox state={state} token={token} onActed={reload} /> : <p className="text-sm text-slate-500">Loading…</p>}
+            {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
         </Tabs>
       )}

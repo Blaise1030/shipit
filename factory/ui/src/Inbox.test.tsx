@@ -68,7 +68,7 @@ const sent = (fetch: ReturnType<typeof stubFetch>) =>
 
 describe("F3.0: the Inbox tab", () => {
   it("lists every yourTurn and blocked node across repos, oldest issue first, each linking to its issue, and no other nodes", () => {
-    render(<Inbox state={STATE} token="t" onActed={() => {}} />);
+    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(items().map((i) => within(i).getByRole("heading").textContent)).toEqual([
       "#9 Search: Plan", "#4 Sync: Question #11", "#4 Sync: Spec", "#7 Dark mode: Spec",
     ]);
@@ -78,14 +78,14 @@ describe("F3.0: the Inbox tab", () => {
   });
 
   it("says when nothing waits for you", () => {
-    render(<Inbox state={{ ...STATE, rows: [STATE.rows[1]!] }} token="t" onActed={() => {}} />);
+    render(<Inbox state={{ ...STATE, rows: [STATE.rows[1]!] }} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(screen.getByText("Nothing waits for you.")).toBeTruthy();
   });
 });
 
 describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("offers Approve and Request changes only on a spec or plan in yourTurn", () => {
-    render(<Inbox state={STATE} token="t" onActed={() => {}} />);
+    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("#7 Dark mode")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
     expect(within(itemFor("#9 Search")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
     expect(within(itemFor("Question #11")).queryAllByRole("button")).toEqual([]);
@@ -94,7 +94,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("F3.1: Approve posts the approve action with the token, then asks for the state again", async () => {
     const fetch = stubFetch(204);
     const onActed = vi.fn();
-    render(<Inbox state={STATE} token="t" onActed={onActed} />);
+    render(<Inbox state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
     await act(async () => { fireEvent.click(within(itemFor("#7 Dark mode")).getByRole("button", { name: "Approve" })); });
     expect(sent(fetch)).toEqual([{
       path: "/api/actions", method: "POST", headers: { "X-Shipit-Token": "t", "Content-Type": "application/json" },
@@ -105,7 +105,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
 
   it("F3.2: Request changes posts the text entered; it can't be sent blank (F3.6)", async () => {
     const fetch = stubFetch(204);
-    render(<Inbox state={STATE} token="t" onActed={() => {}} />);
+    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     const item = itemFor("#9 Search");
     const button = within(item).getByRole("button", { name: "Request changes" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -119,7 +119,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("F3.7, F3.8: shows why an action failed, word for word, and keeps the text to send again", async () => {
     stubFetch(502, { error: "Comment posted; label not added: HTTP 502: Server Error" });
     const onActed = vi.fn();
-    render(<Inbox state={STATE} token="t" onActed={onActed} />);
+    render(<Inbox state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
     const item = itemFor("#9 Search");
     fireEvent.change(within(item).getByRole("textbox", { name: "Changes to request" }), { target: { value: "Tie order?" } });
     await act(async () => { fireEvent.click(within(item).getByRole("button", { name: "Request changes" })); });
@@ -141,7 +141,7 @@ describe("F3.10: a pending node", () => {
       ...r,
       nodes: r.nodes.map((n) => (n.id === `${w}#7/spec` ? pending(n, "approve") : n.id === `${w}#9/plan` ? pending(n, "requestChanges") : n)),
     }));
-    render(<Inbox state={{ ...STATE, rows }} token="t" onActed={() => {}} />);
+    render(<Inbox state={{ ...STATE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("#7 Dark mode")).getByText("Approved")).toBeTruthy();
     expect(within(itemFor("#9 Search")).getByText("Changes requested")).toBeTruthy();
     expect(within(itemFor("#7 Dark mode")).queryAllByRole("button")).toEqual([]);
