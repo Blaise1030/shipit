@@ -1,12 +1,12 @@
 // The UI's JSON API (part 3, docs/specs/2026-12-10-factory-ui.md § Approach). server.ts has already
 // checked the Host, Origin and token. Reads answer from memory: no read runs gh (F6.1). The routes that
-// do run gh are the writes, GET /api/github/repos and POST /api/repos (the Repos tab: repos spec F4.3).
+// do run gh are the writes, GET /api/github/repos and POST /api/repos (the Repos tab: repos spec F4.3). DELETE /api/repos/<owner>/<name> runs none.
 // Writes go through actions.ts, settings through settings.ts and the repo list through repos.ts.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
-import { addRepo, catalogOf, listGithubRepos, watchedRepos } from "./repos.ts";
+import { addRepo, catalogOf, listGithubRepos, removeRepo, watchedRepos } from "./repos.ts";
 import { createRequest } from "./requests.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
@@ -155,6 +155,18 @@ async function postRepo(f: Factory, req: IncomingMessage, res: ServerResponse): 
   json(res, reply.status, reply.body);
 }
 
+/** DELETE /api/repos/<owner>/<name> (repos F3.1, F3.2): 200 once removed, 400 for a malformed name, 404, or 409 with the reason. */
+function deleteRepo(f: Factory, path: string, res: ServerResponse): void {
+  let github: string;
+  try {
+    github = decodeURIComponent(path.slice(REPO_PREFIX.length));
+  } catch {
+    return json(res, 400, { field: "github", error: "github: must be owner/name" });
+  }
+  const reply = removeRepo(f, github);
+  json(res, reply.status, reply.body);
+}
+
 /** GET /api/terminal: what the Terminal tab shows (F2.1a, F2.7). */
 async function getTerminal(t: Terminals, res: ServerResponse): Promise<void> {
   json(res, 200, await t.info());
@@ -179,8 +191,14 @@ const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };
 
+const REPO_PREFIX = "/api/repos/";
+
 export async function handleApi(f: Factory, req: IncomingMessage, res: ServerResponse, terminals: Terminals): Promise<void> {
   const path = (req.url ?? "/").split("?")[0]!;
+  if (path.startsWith(REPO_PREFIX)) {
+    if (req.method !== "DELETE") return json(res, 405, { error: "method not allowed" }, { Allow: "DELETE" });
+    return deleteRepo(f, path, res);
+  }
   const route = ROUTES[path];
   if (!route) return json(res, 404, { error: "no such route" });
   const handler = route[req.method ?? ""];

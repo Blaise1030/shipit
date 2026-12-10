@@ -24,13 +24,17 @@ const OTHERS: ListedRepo[] = [
   { github: "me/Notes", pushedAt: daysAgo(30) },
 ];
 
-interface Api { watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown } }
+interface Api { watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown }; del?: { status: number; body: unknown } }
 
 /** GET /api/repos, GET /api/github/repos and POST /api/repos answer from `api`; every call is recorded. */
 function stub(api: Api = {}) {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/api/repos" && init?.method === "POST") {
       const reply = api.post ?? { status: 201, body: { ...JSON.parse(init.body as string), state: "watching" } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
+    if (path.startsWith("/api/repos/") && init?.method === "DELETE") {
+      const reply = api.del ?? { status: 200, body: { github: path.slice("/api/repos/".length) } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     if (path === "/api/repos") return new Response(JSON.stringify(api.watched ?? WATCHED), { status: 200 });
@@ -187,6 +191,41 @@ describe("the token", () => {
     const onRejected = vi.fn();
     render(<Repos token="t" liveRepos={[]} onRejected={onRejected} />);
     await act(async () => {});
+    expect(onRejected).toHaveBeenCalled();
+  });
+});
+
+describe("Stop watching (F3.1, F3.2)", () => {
+  const stopButton = (name: string) => within(within(watching()).getByText(name).closest("li")!).getByRole("button", { name: "Stop watching" });
+
+  it("F3.1: each watched row has a Stop watching button; clicking sends DELETE with the token and drops the row, with no menu or dialog", async () => {
+    const fetch = await open();
+    expect(within(watching()).getAllByRole("button", { name: "Stop watching" })).toHaveLength(2);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
+    const del = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([, init]) => init?.method === "DELETE")!;
+    expect(del[0]).toBe("/api/repos/acme/first");
+    expect(del[1].headers).toMatchObject({ "X-Shipit-Token": "t" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(watching()).queryByText("acme/first")).toBeNull();
+    expect(within(watching()).getByText("acme/second")).toBeTruthy();
+  });
+
+  it("F3.2: a 409 shows the server's reason in the row and keeps the row", async () => {
+    await open({ del: { status: 409, body: { error: "acme/first has running or in-review issues; stop watching it when they're done" } } });
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
+    const row = within(watching()).getByText("acme/first").closest("li")!;
+    expect(within(row).getByRole("alert").textContent).toContain("acme/first has running or in-review issues");
+    expect(within(watching()).getByText("acme/second")).toBeTruthy();
+  });
+
+  it("a 401 calls onRejected", async () => {
+    stub({ del: { status: 401, body: {} } });
+    const onRejected = vi.fn();
+    sessionStorage.setItem(TOKEN_KEY, "t");
+    render(<Repos token="t" liveRepos={[]} onRejected={onRejected} />);
+    await act(async () => {});
+    await act(async () => { fireEvent.click(stopButton("acme/first")); });
     expect(onRejected).toHaveBeenCalled();
   });
 });

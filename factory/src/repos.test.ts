@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, RepoCatalog } from "./github.ts";
 import { createFactory, type Factory } from "./poll.ts";
-import { addRepo, cloneOrigin, listGithubRepos, parseOrigin, watchedRepos } from "./repos.ts";
+import { addRepo, cloneOrigin, listGithubRepos, parseOrigin, removeRepo, watchedRepos } from "./repos.ts";
+import { noteLabelled } from "./settings.ts";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "repos-")); });
@@ -295,5 +296,77 @@ describe("F2.5, F2.5a, F2.5b: a passing add", () => {
     const { f } = setup();
     delete f.configPath;
     expect(await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") })).toMatchObject({ status: 404 });
+  });
+});
+
+describe("F3.1: stop watching", () => {
+  it("removes the repo from shipit.yml with the rest and its comments kept, and answers 200", () => {
+    const { f, file } = setup();
+    const reply = removeRepo(f, "zeta/last");
+    expect(reply).toEqual({ status: 200, body: { github: "zeta/last" } });
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toContain("zeta/last");
+    expect(text).not.toContain("# kept");
+    for (const kept of ["# Queue", "# keep it low", "github: acme/first"]) expect(text).toContain(kept);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["acme/first"]);
+  });
+
+  it("matches the name without case, and leaves the running config alone (the next poll drops it)", () => {
+    const { f } = setup();
+    expect(removeRepo(f, "ACME/First").status).toBe(200);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["zeta/last"]);
+    expect(f.config.repos.map((r) => r.github)).toEqual(["zeta/last"]);
+  });
+
+  it("answers 400 for a malformed owner/name and changes nothing", () => {
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    for (const bad of ["", "acme", "acme/first/extra", "-x/y", "acme/fi rst", "acme/%00", "a/b?c", "a/b\n"]) {
+      expect(removeRepo(f, bad).status, bad).toBe(400);
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("answers 404 for a repo that isn't watched, and 404 when the factory has no shipit.yml", () => {
+    const { f } = setup();
+    expect(removeRepo(f, "acme/unknown").status).toBe(404);
+    delete f.configPath;
+    expect(removeRepo(f, "acme/first").status).toBe(404);
+  });
+
+  it("answers 400 with the reason when it would leave no repo, and keeps the file", () => {
+    const { f, file } = setup();
+    expect(removeRepo(f, "acme/first").status).toBe(200);
+    const before = readFileSync(file, "utf8");
+    const reply = removeRepo(f, "zeta/last");
+    expect(reply).toMatchObject({ status: 400, body: { error: expect.stringContaining("at least one repo") } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+});
+
+describe("F3.2: a repo with work in flight is refused", () => {
+  it.each([["building"], ["inReview"]] as const)("an issue %s as of the last poll answers 409 with the reason and changes nothing", (role) => {
+    const { f, file } = setup();
+    noteLabelled(f, "acme/first", role, true);
+    const before = readFileSync(file, "utf8");
+    const reply = removeRepo(f, "acme/first");
+    expect(reply).toMatchObject({ status: 409, body: { error: expect.stringContaining("acme/first has running or in-review issues") } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    // Another repo is not affected.
+    expect(removeRepo(f, "zeta/last").status).toBe(200);
+  });
+
+  it("a claimed or active run answers 409", () => {
+    const { f } = setup();
+    f.claimed.push({ repo: "acme/first", issue: 4, stage: null, gate: null } as never);
+    expect(removeRepo(f, "acme/first").status).toBe(409);
+  });
+
+  it("once the poll finds no building or in-review issue, it is removed", () => {
+    const { f } = setup();
+    noteLabelled(f, "acme/first", "inReview", true);
+    expect(removeRepo(f, "acme/first").status).toBe(409);
+    noteLabelled(f, "acme/first", "inReview", false);
+    expect(removeRepo(f, "acme/first").status).toBe(200);
   });
 });
