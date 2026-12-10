@@ -7,7 +7,7 @@ import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
-import { askCriteria, closeAnswered, questionsOf } from "./questions.ts";
+import { askCriteria, closeAnswered, namesOpenQuestions, questionsOf } from "./questions.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { onReport, promptFor, type Stage } from "./stages.ts";
@@ -71,15 +71,18 @@ async function finish(f: Factory): Promise<void> {
     // An already-settled result wins the race against the sentinel.
     const result: RunResult | typeof PENDING = await Promise.race([a.run.result, Promise.resolve(PENDING)]);
     if (result === PENDING) continue;
-    const relabel = onReport(a.stage, result, f.config);
+    let relabel = onReport(a.stage, result, f.config);
+    // F3.4: QUESTIONS must name open question sub-issues; else nothing holds the spec, and it would run every poll.
+    if (relabel !== null && result.kind === "questions" && !(await namesOpenQuestions(f, a, result.issues))) relabel = null;
     if (relabel !== null) {
       // Rule 7: the question comes before the relabel, so a retry after a crash finds it.
       if (relabel.createQuestion !== undefined) await askCriteria(f, a.repo, a.issue, relabel.createQuestion);
       // Relabel first: if gh fails, the run stays active and the next poll tries again.
       await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
       f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
-    } else if (result.kind === "done" || result.kind === "questions") {
-      // A report this stage doesn't expect: blocked, as part 1 blocks a failed run.
+    } else if (result.kind === "done" || result.kind === "questions" || (result.kind === "blocked" && a.stage !== null)) {
+      // A report this stage doesn't expect, or a skill's BLOCKED that only buildkit comments on itself:
+      // blocked with a comment quoting it, as part 1 blocks a failed run.
       await settleUnexpected(f, a, reportLine(result));
     } else {
       await settleUnfinished(f, a, result);

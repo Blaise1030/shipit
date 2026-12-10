@@ -35,6 +35,12 @@ describe("promptFor", () => {
 
   it("F3.3: runs /shipkit spec #<n> with the shared orchestrator sentence, the shipkit line and the label line", () => {
     expect(promptFor("spec", 7, { models: {} }, cfg)).toBe(`/shipkit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}`);
+    // The spec's words, copied literally, so a change to the constants can't pass unnoticed.
+    expect(promptFor("spec", 7, { models: {} }, cfg)).toBe(
+      "/shipkit spec #7\n\nYou were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
+      "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, " +
+      "and end with exactly one report line.\nLabels: ready=q:ready question=q:question",
+    );
     expect(promptFor("spec", 7, { models: { build: "haiku" } }, cfg)).toBe(`/shipkit spec #7 --build-model haiku\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}`);
   });
 
@@ -74,8 +80,12 @@ describe("onReport", () => {
     expect(onReport("spec", { kind: "questions", issues: [8, 9] }, cfg)).toEqual({ add: [], remove: [LABELS.building] });
   });
 
-  it("an ending a stage doesn't expect is blocked: BLOCKED adds blocked; anything else is left to blocked.ts", () => {
-    expect(onReport("spec", { kind: "blocked", line: "BLOCKED: no network" }, cfg)).toEqual({ add: [LABELS.blocked], remove: [LABELS.building] });
+  it("a request's other BLOCKED endings add blocked; a report a stage doesn't expect is left to blocked.ts", () => {
+    // Near misses of a request's two expected BLOCKED endings are plain BLOCKED.
+    for (const line of ["BLOCKED: diff too big to post", "BLOCKED: criteria unclear", "BLOCKED: criteria unclear; proposed:   ", "BLOCKED: too bigger"]) {
+      expect(onReport("request", { kind: "blocked", line }, cfg), line).toEqual({ add: [LABELS.blocked], remove: [LABELS.building] });
+    }
+    expect(onReport("spec", { kind: "blocked", line: "BLOCKED: no network" }, cfg)).toBeNull();
     expect(onReport("spec", done, cfg)).toBeNull();
     expect(onReport("request", { kind: "questions", issues: [8] }, cfg)).toBeNull();
     expect(onReport(null, { kind: "questions", issues: [8] }, cfg)).toBeNull();

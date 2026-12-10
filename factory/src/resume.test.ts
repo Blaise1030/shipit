@@ -182,6 +182,7 @@ describe("resume after a restart (F3.4)", () => {
 
 describe("resume a request", () => {
   it("runs a request left building with /buildkit, and its DONE takes request off; leaves a stage with no run yet alone", async () => {
+    // plan has no run until the approvals slice; F2.3 then resumes it too, and this test changes.
     const gh = memoryGitHub([issue(4, [LABELS.request, LABELS.building]), issue(5, [LABELS.plan, LABELS.building])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(2), d);

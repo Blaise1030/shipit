@@ -46,24 +46,26 @@ export function hasRun(stage: Stage | null): boolean {
 export interface Relabel { add: string[]; remove: string[]; createQuestion?: string }
 
 const TOO_BIG = /^BLOCKED: too big\b/;
-const CRITERIA_UNCLEAR = /^BLOCKED: criteria unclear; proposed: (.+)$/;
+const CRITERIA_UNCLEAR = /^BLOCKED: criteria unclear; proposed: (.*\S.*)$/;
 
 /**
  * The labels the factory writes when a run of `stage` reports `result` (the stage table), or null
- * when part 1's handling (blocked.ts) applies. A stage keeps its label while it runs, so any other
- * BLOCKED gets blocked here: without it, the next poll would claim it again. Too big and criteria
- * unclear are a request's expected endings: it moves to spec, or waits on its question (rule 2).
+ * when blocked.ts applies: a failure, a timeout, or a report the stage doesn't expect. Too big and
+ * criteria unclear are a request's expected endings: it moves to spec, or waits on its question
+ * (rule 2). Any other BLOCKED request gets blocked here (buildkit commented why): a request keeps
+ * its label while it runs, so without blocked the next poll would claim it again.
  */
 export function onReport(stage: Stage | null, result: RunResult, cfg: FactoryConfig): Relabel | null {
   const { building, blocked, inReview, request, spec } = cfg.labels;
   if (stage === null && result.kind === "done") return { add: [inReview], remove: [building] };
   if (stage === "request") {
     if (result.kind === "done") return { add: [inReview], remove: [building, request] };
-    if (result.kind === "blocked" && TOO_BIG.test(result.line)) return { add: [spec], remove: [building, request, blocked] };
-    const unclear = result.kind === "blocked" ? CRITERIA_UNCLEAR.exec(result.line) : null;
+    if (result.kind !== "blocked") return null;
+    if (TOO_BIG.test(result.line)) return { add: [spec], remove: [building, request, blocked] };
+    const unclear = CRITERIA_UNCLEAR.exec(result.line);
     if (unclear) return { add: [], remove: [building], createQuestion: unclear[1]!.trim() };
+    return { add: [blocked], remove: [building] };
   }
   if (stage === "spec" && result.kind === "questions") return { add: [], remove: [building] };
-  if (stage !== null && result.kind === "blocked") return { add: [blocked], remove: [building] };
   return null;
 }

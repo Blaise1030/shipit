@@ -115,6 +115,23 @@ describe("a request with unclear criteria gets one question (F3.2)", () => {
     expect(gh.created).toHaveLength(0);
     expect(gh.issues.filter((i) => i.parent === 10)).toHaveLength(1);
     expect(gh.find(10).labels).toEqual([LABELS.request]);
+    // The question is reused as it is: its proposal is the one the owner may already be answering.
+    expect(left.body).toBe(`${MARKER}\nold proposal`);
+  });
+
+  it("F3.2, rule 7: a closed (answered) marked question isn't reused: unclear again opens a new one, which holds the request", async () => {
+    const answeredBefore = issue(11, [LABELS.question, LABELS.answered], { parent: 10, body: `${MARKER}\nold`, state: "CLOSED" });
+    const gh = memoryGitHub([issue(10, [LABELS.request]), answeredBefore]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    expect(requests[0]!.prompt.split("\n").at(-1)).toBe("Answers: #11");
+    end(10, unclear("still unclear"));
+    await poll(factory);
+    expect(gh.created).toHaveLength(1);
+    expect(gh.issues.filter((i) => i.parent === 10 && i.state === "OPEN").map((i) => i.body.includes("still unclear"))).toEqual([true]);
+    await poll(factory);
+    expect(requests).toHaveLength(1);
   });
 });
 
@@ -138,14 +155,21 @@ describe("open questions hold a stage; answers move it on", () => {
       issue(7, [LABELS.spec]),
       issue(8, [LABELS.question, LABELS.answered], { parent: 7 }),
       issue(9, [LABELS.question, LABELS.answered], { parent: 7, actors: { [LABELS.answered]: "mallory" } }),
+      // answered on an issue that isn't a question (rule 1) is not the factory's to act on.
+      issue(20, [LABELS.ready, LABELS.answered]),
     ]);
     const { d, requests } = deps(gh.github);
-    await poll(createFactory(config(), d));
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    await poll(factory);
     expect(gh.find(8).state).toBe("CLOSED");
     expect(gh.find(9).state).toBe("OPEN");
+    expect(gh.find(20).state).toBe("OPEN");
+    expect(gh.closed).toEqual([8]);
+    // One untrusted comment however many polls ignore it (F9.2).
     expect(gh.find(9).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
     // #9 is still open, so #7 waits.
-    expect(requests).toHaveLength(0);
+    expect(requests.filter((r) => r.issue === 7)).toHaveLength(0);
   });
 
   it("F4.2: runs a spec again once its questions are closed, with Answers: naming every closed question", async () => {
@@ -197,6 +221,22 @@ describe("a spec run (F3.3, F3.4)", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("blocks a spec run whose QUESTIONS line names an issue that isn't an open question sub-issue, so it can't rerun every poll", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.spec]), issue(8, [LABELS.question], { parent: 7 }), issue(9, ["bug"], { parent: 7 })]);
+    const { d, requests, end } = deps(gh.github);
+    d.warn = () => {};
+    const factory = createFactory(config(), d);
+    // #8 starts closed, so #7 runs; the run then reopens nothing and names #8, #9 and #30.
+    gh.find(8).state = "CLOSED";
+    await poll(factory);
+    end(7, { kind: "questions", issues: [8, 9, 30] });
+    await poll(factory);
+    await poll(factory);
+    expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.blocked]);
+    expect(gh.find(7).comments.join("\n")).toContain("QUESTIONS: #8, #9, #30");
+    expect(requests).toHaveLength(1);
+  });
+
   it("F3.1: a request ending too big becomes a spec, and the next poll runs /shipkit spec on it", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.request])]);
     const { d, requests, end } = deps(gh.github);
@@ -219,6 +259,7 @@ describe("a spec run (F3.3, F3.4)", () => {
       await poll(factory);
       await poll(factory);
       expect(gh.find(7).labels, result.kind).toEqual([LABELS.spec, LABELS.blocked]);
+      expect(gh.find(7).comments, result.kind).toHaveLength(1);
       expect(requests, result.kind).toHaveLength(1);
     }
   });

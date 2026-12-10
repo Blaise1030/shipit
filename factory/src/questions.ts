@@ -21,6 +21,12 @@ export async function questionsOf(gh: GitHub, repo: string, issue: number, quest
   };
 }
 
+/** Whether every issue a QUESTIONS report names is an open question sub-issue of the run's issue. A gh failure throws: the run stays active and the next poll tries again. */
+export async function namesOpenQuestions(f: Factory, a: { repo: string; issue: number }, named: number[]): Promise<boolean> {
+  const { open } = await questionsOf(f.github, a.repo, a.issue, f.config.labels.question);
+  return named.every((n) => open.includes(n));
+}
+
 /**
  * F4.1: closes each open question a collaborator (or the factory) marked answered. One the factory
  * may not act on gets the untrusted-label comment once (trust.ts) and stays open; one GitHub can't
