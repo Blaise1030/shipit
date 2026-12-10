@@ -1,6 +1,6 @@
 # Factory UI and graph: slice plan
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-ui.md](../specs/2026-12-10-factory-ui.md)
 - Parent: <id>
 
