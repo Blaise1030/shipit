@@ -2,7 +2,7 @@
 
 - Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-ui.md](../specs/2026-12-10-factory-ui.md)
-- Parent: <id>
+- Parent: #74
 
 ```mermaid
 flowchart LR
@@ -32,7 +32,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 1: Open the UI and see each request (walking skeleton)
 
-- Tracker: <id>
+- Tracker: #75
 - Depends on: none
 - Flow: Owner runs shipit-factory start → opens the printed URL → sees one row per request with its stage, refreshing every 5 seconds
 - Acceptance criteria:
@@ -57,7 +57,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 2: Clear messages when the UI can't start or the factory restarted
 
-- Tracker: <id>
+- Tracker: #76
 - Depends on: 1
 - Flow: The port is taken, the UI isn't built, or the factory restarted → the owner is told what to do
 - Acceptance criteria:
@@ -74,7 +74,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 3: See each feature's slices and PRs in the graph
 
-- Tracker: <id>
+- Tracker: #77
 - Depends on: 1
 - Flow: Owner opens the Graph tab → sees a tracking feature fan out into one lane per slice, each to its PR
 - Acceptance criteria:
@@ -98,7 +98,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 4: Approve or request changes from the Inbox
 
-- Tracker: <id>
+- Tracker: #78
 - Depends on: 1
 - Flow: Owner opens the Inbox → clicks Approve, or types changes and clicks Request changes → the factory applies the label → the item shows pending
 - Acceptance criteria:
@@ -122,7 +122,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 5: Answer questions, retry blocked runs and see PRs in the Inbox
 
-- Tracker: <id>
+- Tracker: #79
 - Depends on: 3, 4
 - Flow: Owner answers a question, retries a blocked run, or opens a PR in review, from the Inbox
 - Acceptance criteria:
@@ -143,7 +143,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 6: Send a request from the UI
 
-- Tracker: <id>
+- Tracker: #80
 - Depends on: 1
 - Flow: Owner fills in New request → sees the new issue's link, and on the next poll its row in the graph
 - Acceptance criteria:
@@ -163,7 +163,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 7: See and save settings
 
-- Tracker: <id>
+- Tracker: #81
 - Depends on: 1
 - Flow: Owner opens Settings → changes concurrency or a model → saves → shipit.yml changes and nothing else in it does
 - Acceptance criteria:
@@ -181,7 +181,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 8: Saved settings apply without a restart
 
-- Tracker: <id>
+- Tracker: #82
 - Depends on: 7
 - Flow: Owner saves a change, or edits shipit.yml by hand → the next poll uses it; a busy repo can't be removed or moved
 - Acceptance criteria:
@@ -202,7 +202,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Slice 9: The page stays fast when left open
 
-- Tracker: <id>
+- Tracker: #83
 - Depends on: 3
 - Flow: Owner leaves the UI open → refreshes cost almost nothing, stop while the tab is hidden, and re-render only what changed
 - Acceptance criteria:
@@ -269,7 +269,7 @@ No slice 0: slice 1 is the walking skeleton. It sets up Playwright beside part 1
 
 ## Deployment
 
-- Tracker: <id> · Blocked by: every slice item · Deployed by: the owner, ticking each step
+- Tracker: #84 · Blocked by: every slice item · Deployed by: the owner, ticking each step
 
 Merging to `main` deploys the plugin (`ai-sdlc.md`), but the factory runs from a local clone, so it needs these steps. Picking up a slice early, between merges, is the same steps 1–2, outside this item.
 

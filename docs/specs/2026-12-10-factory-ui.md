@@ -1,7 +1,7 @@
 # Factory UI and graph
 
 - Status: approved (2026-12-10)
-- Tracker: none yet (the plan creates the parent issue)
+- Tracker: #74
 - Areas: `factory/src/` (`cli.ts`, `config.ts`, `poll.ts`, `status.ts`, `github.ts`, NEW `server.ts`, `api.ts`, `graph.ts`, `actions.ts`, `settings.ts`), NEW `factory/ui/` (its own npm project: Vite, React, shadcn/ui, Tailwind), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `docs/conventions/verification.md`, `README.md`
 - Part 3 of 3. Part 1 ([factory-loop](2026-12-10-factory-loop.md)) builds `ready` issues; part 2 ([factory-intake](2026-12-10-factory-intake.md)) takes requests through questions, spec, plan and sub-issues. Ids written **P1-F…** and **P2-F…** refer to their flows. Label names are the role names from `shipit.yml` § `labels`. "Gate", "stage" and "open question" are as in [P2 § The stages](2026-12-10-factory-intake.md#the-stages).
 
