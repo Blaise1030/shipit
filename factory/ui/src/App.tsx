@@ -5,6 +5,7 @@ import type { State } from "../../src/graph.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
+import { NewRequest } from "./NewRequest.tsx";
 import { Settings } from "./Settings.tsx";
 import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 
@@ -94,6 +95,7 @@ export default function App() {
           <TabsList>
             <TabsTrigger value="graph">Graph</TabsTrigger>
             <TabsTrigger value="inbox">Inbox</TabsTrigger>
+            <TabsTrigger value="request">New request</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
           {error && <p role="status" className="text-sm text-red-700">Can't read the factory's state: {error}</p>}
@@ -102,6 +104,9 @@ export default function App() {
           </TabsContent>
           <TabsContent value="inbox">
             {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
+          </TabsContent>
+          <TabsContent value="request">
+            {state ? <NewRequest token={token} repos={state.repos} onCreated={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
           <TabsContent value="settings">
             <Settings token={token} onRejected={onRejected} />
