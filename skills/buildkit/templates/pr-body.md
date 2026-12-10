@@ -37,9 +37,18 @@
 <Findings from the fresh reviews and how each was resolved.>
 
 ## Cost
-<!-- Generation cost for this PR's artifacts. Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
+<!-- Generation cost for this PR's artifacts. Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. Each run appends one Run block below, grouped by phase; never edit, overwrite or delete an earlier run. A phase this run did not do is `— (not run)`; Demo is `n/a` when there is no demo. Any figure the host does not report is `unknown`: never estimate it from another phase and never allocate a whole-session total across phases. -->
 
 - Build: $<… | unknown> · Review: $<… | unknown> · Demo: $<… | n/a | unknown>
 - Total: $<… | unknown> (say if it excludes subagent spend) · model(s): build <…> · review <…>
+
+### Run <n> — <YYYY-MM-DD HH:MM UTC>
+
+| Phase | Session time | Tokens used | Cached | Uncached | Est. cost |
+|---|---|---|---|---|---|
+| Build | <… \| unknown> | <… \| unknown> | <… \| unknown> | <… \| unknown> | $<… \| unknown> |
+| Review | <… \| unknown> | <… \| unknown> | <… \| unknown> | <… \| unknown> | $<… \| unknown> |
+| Demo | <… \| n/a \| unknown> | <… \| n/a \| unknown> | <… \| n/a \| unknown> | <… \| n/a \| unknown> | $<… \| n/a \| unknown> |
+| Total | <… \| unknown> | <… \| unknown> | <… \| unknown> | <… \| unknown> | $<… \| unknown> |
 
 Closes #<id>

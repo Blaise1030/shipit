@@ -5,6 +5,7 @@
 **Out:** commits on the item's branch, with every acceptance criterion covered by a passing test.
 **Gate:** none. Go straight to review.md.
 
+0. Before step 1, record this phase's start: the session time and, when the host reports it, its token usage counters. Step 9 turns the delta into the Build usage snapshot. Under **Builder subagent**, the runner records it before dispatching the builder.
 1. Read the item and any spec and plan sections it links to. SKILL.md's **Before building** checks have already run, so the work fits one PR and its expected outcome is confirmed. If a blocker is still open, mark the item blocked and stop.
 2. If it's a tracker item, claim it: remove the ready label and comment which branch you're working on.
 3. Work in an isolated workspace on the branch the project's integration rules give you.
@@ -16,6 +17,7 @@
 6. When something breaks, follow **When something breaks** below rather than guessing.
 7. Make small commits in the project's commit format.
 8. **Fresh eyes on the tests, before review.md:** `elephant-goldfish-review` with `test_critic`, given the acceptance criteria and the changed test files only, never the production code. Fix every criterion with no test and every test that couldn't fail, through the cycle below: the test must fail first.
+9. **Snapshot this phase's usage for the PR Cost section.** At the start of this phase, note the session time and, when the host reports it, its token usage counters. At the end, write the delta to `usage-build.txt` in the item's evidence folder (`${TMPDIR:-/tmp}/buildkit/<item>/`, the same folder as the red runs): session time (wall clock, for example `12m 30s`), tokens used, cached (cache-read plus cache-creation tokens), uncached (tokens used minus cached, only when both are reported), and estimated cost. A builder subagent's host-reported usage counts in this phase; say if it is excluded. Any figure the host does not report is `unknown` — never invent one. review.md appends this as the Build row of this run; with no PR yet, the file carries it to the later review run.
 
 ## Builder subagent
 
