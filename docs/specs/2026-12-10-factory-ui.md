@@ -2,7 +2,7 @@
 
 - Status: draft
 - Tracker: none yet (the plan creates the parent issue)
-- Areas: `factory/src/` (`cli.ts`, `config.ts`, `poll.ts`, `status.ts`, `trust.ts`, NEW `server.ts`, `api.ts`, `graph.ts`, `actions.ts`, `settings.ts`), NEW `factory/ui/` (its own npm project: Vite, React, shadcn/ui, Tailwind), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `docs/conventions/verification.md`, `README.md`
+- Areas: `factory/src/` (`cli.ts`, `config.ts`, `poll.ts`, `status.ts`, `github.ts`, `repoHealth.ts`, NEW `server.ts`, `api.ts`, `graph.ts`, `actions.ts`, `settings.ts`), NEW `factory/ui/` (its own npm project: Vite, React, shadcn/ui, Tailwind), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `docs/conventions/verification.md`, `README.md`
 - Part 3 of 3. Part 1 ([factory-loop](2026-12-10-factory-loop.md)) builds `ready` issues; part 2 ([factory-intake](2026-12-10-factory-intake.md)) takes requests through questions, spec, plan and sub-issues. Ids written **P1-F…** and **P2-F…** refer to their flows. Label names are the role names from `shipit.yml` § `labels`. "Gate", "stage" and "open question" are as in [P2 § The stages](2026-12-10-factory-intake.md#the-stages).
 
 ## Problem
@@ -31,25 +31,28 @@ Driving the factory today means GitHub and a terminal:
 ### F2: See where each request is
 `owner opens the Graph tab → sees one row per request, across repos, each node coloured by state`
 
-**Rows:**
-- A **request row** is for an issue that has, or had, a stage label: `request`, `spec`, `plan` or `tracking`.
-- A **slice** is a sub-issue, not labelled `question`, of an issue labelled `tracking`.
-- An **issue row** is for a `ready` issue that isn't a slice.
+**Rows** come from what each poll can read on GitHub:
+- A **request row** is an open issue with a stage label: `request`, `spec`, `plan` or `tracking`.
+- A **slice** is a sub-issue, not labelled `question`, of an issue labelled `tracking`. It appears in its parent's row, not in a row of its own.
+- An **issue row** is an open issue with `ready`, `building`, `blocked` or `inReview` that is neither a request row nor a slice. A request that went straight to a PR (P2's `request` row ending `DONE`) loses its stage label there, so it shows as an issue row from then on.
+- A row that closes stays in memory, marked `closed`, until the factory restarts.
+
+**Lanes:** a row has one lane for the feature, request → questions → spec → plan. A tracking row adds one lane per slice under the plan node, each lane slice → PR → merged, stacked in the slices column, oldest slice first. An issue row is one lane: issue → PR → merged. A lane's **current** node is its furthest node that isn't `next`.
 
 **Node states,** worked out from labels with part 2's rules:
 
 | State | When |
 |---|---|
-| `done` | The stage is behind the issue, the question is closed, or the PR is merged |
+| `done` | A node before its lane's current node, a closed question, a closed slice, or a merged PR |
 | `running` | The issue has `building` |
 | `yourTurn` | One of these: a spec or plan with `awaitingApproval` and no trusted gate (the case `waitOf` prints as `waits for your approval`); an open question without `answered`; a PR on an issue labelled `inReview` |
 | `blocked` | The issue has `blocked` |
 | `waiting` | Runnable, or set by a gate, but not yet running. Its `wait` is `waitOf`'s text, for example `waits for a free slot` |
-| `next` | The one node after the current one, drawn faded. A row shows only one `next` node |
+| `pending` | The owner acted on it from the UI since the last poll (F3.10) |
+| `next` | The one node after a lane's current node, drawn faded. Each lane shows at most one `next` node |
 
-- F2.1: Given a request at any stage, when `GET /api/state` answers, then the request has one row. The row's nodes, in order, are: request, then each question, then spec, plan, each slice, each slice's PR, merged. The row includes only nodes that exist, plus one `next` node.
-  - Every question of the request sits in the questions column, whichever stage raised it.
-  - A request that went straight to a PR (P2's `request` row ending `DONE`) is drawn as request → PR → merged.
+- F2.1: Given a request row at any stage, when `GET /api/state` answers, then its feature lane has: request, then each question, then spec and plan, as far as they exist, plus one `next` node. Every question of the request sits in the questions column, whichever stage raised it.
+- F2.1a: Given a tracking row with three slices (one merged, one in review, one blocked), when the state is built, then the row has three slice lanes under the plan node: slice `done` → PR `done` → merged `done`; slice `done` → PR `yourTurn` → merged `next`; slice `blocked` → PR `next`.
 - F2.2: Given an issue row, when the state is built, then its nodes are issue → PR → merged.
 - F2.3: Given rows in the state, when the Graph tab renders, then each row is drawn left to right in fixed columns: request, questions, spec, plan, slices, PRs, merged. A `yourTurn` node shows `Your turn`, and clicking any node opens its GitHub URL in a new tab.
 - F2.4: Given rows from several repos, when the owner picks a repo in the filter, then only that repo's rows show. By default the graph shows open rows. `Show finished` also shows rows that closed while the factory was running.
@@ -58,21 +61,26 @@ Driving the factory today means GitHub and a terminal:
 ### F3: Act on what waits for you
 `owner opens the Inbox tab → sees each yourTurn and blocked node → clicks an action → the factory applies the label → the item shows it's done`
 
-The Inbox is the graph's `yourTurn` and `blocked` nodes as a list, oldest `since` first, across repos. `since` is when the node entered its state: when its label was added (or, for a question, when it opened). It holds no data of its own.
+The Inbox is the graph's `yourTurn` and `blocked` nodes as a list, across repos, oldest issue first (by the issue's `createdAt`, which the poll already reads). It holds no data of its own. Each item links to its issue, where the factory's comments say why it waits.
 
 The UI acts through the factory's `gh` login. On GitHub, its comments and labels appear under that account, which is normally yours. That login needs write access to each repo, as P2-F9 already requires for the factory's own labels.
 
 - F3.1: Given a spec or plan in `yourTurn`, when the owner clicks **Approve**, then the factory adds `approved` to the issue, and the item shows `Approved`.
-- F3.2: Given a spec or plan in `yourTurn`, when the owner enters a comment and clicks **Request changes**, then the factory first posts the comment on the feature's PR, then adds `changesRequested` to the issue. The PR is the one in the factory's awaiting comment (P2-F5.1), as read by `revisePr`.
+- F3.2: Given a spec or plan in `yourTurn`, when the owner enters a comment and clicks **Request changes**, then the factory first posts the comment on the feature's PR, then adds `changesRequested` to the issue. The PR is the one in the factory's awaiting comment (P2-F5.1), read by `revisePr` when the action runs. It is posted with `gh pr comment <url>`.
 - F3.3: Given an open question, when the owner enters an answer and clicks **Answer**, then the factory first posts the answer as a comment on the question issue, then adds `answered` to it.
-- F3.4: Given a `blocked` issue, when the owner clicks **Retry**, then the factory removes `blocked`. A blocked item shows the factory's latest comment on the issue (the one quoting why, P1-F2.2 or P2-F7.1), so the owner can see why before retrying.
+- F3.4: Given a `blocked` issue, when the owner clicks **Retry**, then the factory does what `retryHow` (`blocked.ts`) tells a human to do:
+  - for a stage issue, it removes `blocked`;
+  - for a ready issue or slice, it adds `ready`, and the claim removes `blocked`.
+
+  The button reads `Retry`, and the item says `Fix what the issue's latest factory comment asks first, if anything`, linking to the issue.
 - F3.5: Given a PR in review, when the Inbox renders, then the item links to the PR and offers no merge button. Merging stays on GitHub.
 - F3.6: Given **Request changes** or **Answer** with an empty or whitespace-only text, when it's sent, then the API answers `400` and nothing is posted or labelled.
 - F3.7: Given an action whose issue no longer has the labels it needs, when it's sent, then the API answers `409` with the issue's current stage and wait text, and changes nothing. For example, **Approve** on an issue that has lost `awaitingApproval`. The API reads the issue's labels from GitHub before acting.
 - F3.8: Given a comment that posted and a label change that then failed, when the API answers, then it answers `502` with `Comment posted; label not added: <error>`.
   - Each comment the UI posts ends with `<!-- shipit-factory:ui <action> <sha256 of the text, first 12 hex> -->`.
   - Sending the same action with the same text again finds that marker on the target. It then adds the label without posting a second comment.
-- F3.9: Given an action that added or removed a label, when it succeeds, then the factory records it as its own label change (`noteOwnLabel`). The next poll then trusts it even if GitHub's events feed hasn't caught up.
+- F3.9: Given an action that added a label, when it succeeds, then the factory records it with `noteOwnLabel`. The next claim and `settleGates` then trust it even if GitHub's events feed hasn't caught up. A removed label needs no record: the factory's own login is trusted when the feed shows it.
+- F3.10: Given a successful action, when the page next calls `GET /api/state`, then the acted-on node shows `pending`, with the action's name, and a new `ETag`, until the next poll's state replaces it. The node offers no actions while `pending`.
 
 ### F4: Send a request
 `owner fills in the New request form → the factory creates the request issue → owner sees its link and a new row in the graph`
@@ -100,7 +108,7 @@ Only these fields reload while the factory runs. Changing anything else in the f
 - F5.4: Given a saved change, when the next poll starts, then it uses the new values without a restart.
   - A lower `concurrency` doesn't stop running runs; it only stops new claims until fewer are running.
   - A new `pollIntervalSeconds` applies from the next wait between polls.
-- F5.5: Given a repo removed in Settings while it has an issue labelled `building` or `inReview`, when saved, then the API answers `400` with `<repo> has running or in-review issues; remove it when they're done`, and the file is unchanged. Otherwise cleanup would stop watching those worktrees.
+- F5.5: Given a repo removed, or its `path` changed, in Settings while it has an issue labelled `building` or `inReview`, when saved, then the API answers `400` with `<repo> has running or in-review issues; change it when they're done`, and the file is unchanged. Otherwise cleanup would run git against a clone that doesn't own those worktrees.
 - F5.6: Given a hand edit to `shipit.yml` while the factory runs, when the next poll starts, then:
   - If the file is valid, it applies the changed settings and logs once, for each other changed field, `<field> changed: restart to apply`.
   - If the file is invalid, it keeps the current config and logs each error once.
@@ -112,7 +120,11 @@ Only these fields reload while the factory runs. Changing anything else in the f
 - F6.1: Given a running factory, when `GET /api/state` is called, then it answers from the state built at the last poll, held in memory, and runs no `gh` command.
 - F6.2: Given an unchanged state, when the page calls `GET /api/state` with the `ETag` it last got, then the API answers `304` with no body.
 - F6.3: Given the page open, when 5 seconds pass, then it calls `GET /api/state` again. While the tab is hidden it makes no calls, and it calls once as soon as the tab is shown again.
-- F6.4: Given a poll, when the state is built, then building it costs at most one `gh` call per open slice, beyond what the status step already makes. That call reads the slice's linked PR. The issue row's PR is read the same way.
+- F6.4: Given a poll, when the state is built, then it costs at most these `gh` calls beyond what the status step already makes:
+  - one sub-issue list per request row whose `waitOf` returned before reading its questions;
+  - one linked-PR read (`linkedPr`) per open slice and per issue row in `inReview`.
+
+  Everything else comes from what the poll already read.
 - F6.5: Given `npm run build:ui`, when it finishes, then the JavaScript it outputs totals at most 300 KB gzipped, and a test fails the build if it's larger.
 - F6.6: Given the Graph tab with 100 rows, when the state changes in only one row, then only that row re-renders. Rows are memoised by row id and the row's own fingerprint, and a unit test counts renders to check this.
 
@@ -121,14 +133,14 @@ Only these fields reload while the factory runs. Changing anything else in the f
 `shipit-factory start` also serves the UI. It's a small HTTP server on Node's `http` module, inside the factory process, on `127.0.0.1`. It serves `factory/ui/dist` (built by Vite from React, shadcn/ui and Tailwind) and a JSON API.
 
 **Reads.** The status step (`status.ts`) already walks every request and works out its stage and wait text once per poll (P2-F12.1). It becomes the one read model:
-- `repoStatus` also collects what the graph needs: the sub-issues it already reads for tracking, the questions `questionsOf` already reads, and one linked-PR read per open slice.
+- `repoStatus` also collects what the graph needs: the sub-issues it already reads for tracking, the questions `questionsOf` already reads (or one sub-issue list where `waitOf` returned early), and one linked-PR read per open slice and in-review issue row (F6.4).
 - `graph.ts` turns that into `State`, with `waitOf` (exported) supplying each node's `wait`.
 - `status.json`, and so `shipit-factory status`, is written from the same pass.
 - The API answers from the last `State` in memory, with an `ETag` of its hash. So the page can refresh every 5 seconds at no cost to GitHub.
 - A row that closes stays in memory, marked `closed`, until the factory restarts. Closed rows cost no `gh` calls.
 
 **Writes.** These are the labels and comments the owner would add by hand:
-- `actions.ts` reads the issue's labels, checks the action still applies, posts any comment (with its marker), changes the label and calls `noteOwnLabel`.
+- `actions.ts` reads the issue's labels, checks the action still applies, posts any comment (with its marker), changes the label, calls `noteOwnLabel` for an added label, and marks the node `pending` in the in-memory `State` (F3.10).
 - `settings.ts` edits `shipit.yml` through `yaml`'s `Document` API, so comments survive. It checks the result with `config.ts`'s `validate` and `duplicateLabels` (exported) before writing.
 - At the start of each poll, `poll.ts` re-reads the file if its modification time changed, and applies only the settings fields (F5.6).
 
@@ -166,15 +178,16 @@ ui:
 ```ts
 // factory/src/graph.ts (NEW): built in the status step, once per poll; the UI's only read model
 type NodeKind = "request" | "question" | "spec" | "plan" | "slice" | "pr" | "merged" | "issue";
-type NodeState = "done" | "running" | "yourTurn" | "blocked" | "waiting" | "next";
 interface GraphNode {
   id: string; kind: NodeKind; label: string; state: NodeState; url: string | null;
   issue: number | null;                 // the issue an action on this node targets
-  since: string | null;                 // when it entered its state (Inbox order)
+  createdAt: string | null;             // the issue's, for Inbox order
   wait?: string;                        // waitOf's text, for `waiting`
-  reason?: string;                      // the factory's latest comment, for `blocked`
-  doc?: "spec" | "plan"; prUrl?: string; // for a spec or plan in `yourTurn`
+  doc?: "spec" | "plan";                // for a spec or plan in `yourTurn`
+  retry?: "removeBlocked" | "addReady"; // for `blocked` (F3.4)
+  pending?: string;                     // the action taken since the last poll (F3.10)
 }
+type NodeState = "done" | "running" | "yourTurn" | "blocked" | "waiting" | "next" | "pending";
 interface GraphRow { id: string; repo: string; issue: number; title: string; closed: boolean; closedAt: string | null; fingerprint: string; nodes: GraphNode[]; edges: [string, string][] }
 interface State { etag: string; lastPollAt: string | null; repos: { github: string; state: RepoState["kind"] }[]; rows: GraphRow[] }
 function buildState(collected: CollectedRepo[], previous: State | null, now: Date): State; // CollectedRepo: what repoStatus read for one repo
@@ -195,6 +208,16 @@ function startServer(f: Factory, opts: { port: number; token: string; uiDir: str
 interface Settings { concurrency: number; pollIntervalSeconds: number; runTimeoutMinutes: number; budgetUsd?: number; models: Models; repos: RepoConfig[] }
 function readSettings(path: string): Settings;
 function writeSettings(path: string, next: Settings, busyRepos: string[]): { ok: true } | { ok: false; errors: { path: string; message: string }[] };
+
+// factory/src/github.ts (CHANGED): what actions need
+interface GitHub {
+  // …parts 1 and 2…
+  issue(repo: string, n: number): Promise<Issue>;                      // F3.7: one issue's current labels
+  commentOnPr(prUrl: string, body: string): Promise<void>;             // F3.2: gh pr comment
+  prHasCommentWithMarker(prUrl: string, marker: string): Promise<boolean>; // F3.8
+}
+
+// factory/src/repoHealth.ts (CHANGED): keeps each repo's RepoState, not only its printed text, for State.repos
 
 // factory/src/config.ts (CHANGED): exports validate and duplicateLabels; FactoryConfig gains ui: { port: number }
 // factory/src/poll.ts (CHANGED): re-reads shipit.yml when its mtime changed and applies only Settings fields (F5.4, F5.6)
