@@ -1,6 +1,7 @@
 ---
 name: buildit
-description: Use when the user types /buildit, or asks to pick up one tracker item, issue, slice or well-defined task and take it to a ready-for-review PR — build it test-first, prove it, and loop on review — or to resume or re-review a PR already in progress. /shipit calls it once per slice. Checks size first: an item with more than one outcome that could ship on its own is several PRs, and goes to /shipit to be planned into slices.
+description: >
+  Use when the user types /buildit, or asks to pick up one tracker item, issue, slice or well-defined task and take it to a ready-for-review PR — build it test-first, prove it, and loop on review — or to resume or re-review a PR already in progress. /shipit calls it once per slice. Checks size first: an item with more than one outcome that could ship on its own is several PRs, and goes to /shipit to be planned into slices.
 ---
 
 # BuildIt
@@ -119,7 +120,7 @@ Every item, with evidence:
 - The PR is ready for review, every required check passes (from your own run, as the project's rules say), no unaddressed Blockers remain, and the PR closes the tracker item (`Closes #<id>` on GitHub). Contested items, and Majors or Nits a re-check reported, left for the human are fine.
 - A demo is saved, if the change touches UI.
 - The PR body has a `Deploy:` section: `merge only`, or each step the change needs at deploy time beyond merging (a migration, config, infra, a flag, an order against another deploy). Don't edit the feature's deployment item: release.md collects these.
-- When Cost recording is on (default when unset): the PR body's **Cost** section is filled, and (if finishing Clean) the Report line includes `cost $<total|unknown>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When Cost recording is off, omit the Cost section fill and omit `cost` from DONE.
+- When Cost recording is on (default when unset): the PR body's **Cost** section is filled, with one appended Run block for each run, grouped by phase (Build, Review, Demo, Total), and each phase row shows session time, tokens used, cached tokens, uncached tokens and estimated cost (`unknown` for anything the host does not report); and (if finishing Clean) the Report line includes `cost $<total|unknown>`. Prefer host-reported spend; else the session UI; else `unknown`. Never invent a number. When Cost recording is off, omit the Cost section fill and omit `cost` from DONE.
 
 ## Report
 

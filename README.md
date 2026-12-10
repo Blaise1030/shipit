@@ -8,6 +8,8 @@ A Claude Code plugin that takes a feature from idea to release with agents doing
 SPEC🧑 → PLAN🧑 → [BUILD → REVIEW ↺]🧑merge × slices (parallel) → RELEASE🧑 → RETRO🧑
 ```
 
+[![skills.sh](https://skills.sh/b/Blaise1030/shipit)](https://skills.sh/Blaise1030/shipit)
+
 The skills hold the process. **Your repo holds the rules**: tracker, branch names, PR format, how a PR requests review, required checks, where tests live, owners, the release checklist. The skills read those rules from one SDLC conventions doc in your repo, so the same plugin works across repos without edits. When a rule is missing, the agent asks you and stops instead of guessing a common convention.
 
 ## Install
@@ -26,6 +28,12 @@ To give a whole team the plugin, add it to the repo's `.claude/settings.json`:
   },
   "enabledPlugins": { "shipit@shipit": true }
 }
+```
+
+Or install just the skills (no plugin, hook or factory) for any agent the [skills CLI](https://www.skills.sh/docs/cli) supports. Install the whole set, because `shipit` and `buildit` need the habit skills beside them:
+
+```
+npx skills add Blaise1030/shipit --all
 ```
 
 Then run `/shipit init` once per repo. It audits the rules your repo already states, asks for the missing ones, and writes the SDLC conventions doc (by default `docs/conventions/ai-sdlc.md`, linked from `CLAUDE.md` or `AGENTS.md`). It also adds the routing line and the **How to work** principles block to that file.

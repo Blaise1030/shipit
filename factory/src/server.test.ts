@@ -1,9 +1,10 @@
+import { execFileSync } from "node:child_process";
 import { createServer, request as httpRequest } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import type { State } from "./graph.ts";
@@ -414,6 +415,37 @@ describe("the UI server", () => {
     expect(bad.status).toBe(400);
     expect(JSON.parse(bad.body)).toMatchObject({ field: "github" });
     expect(asked).toEqual(["listOwners", "listRepos"]);
+  });
+
+  it("F2.2, F4.1a: GET /api/clones needs the token and the Host and Origin checks, refuses a malformed repo with 400, and answers only the folders of that repo", async () => {
+    vi.stubEnv("HOME", dir);
+    try {
+      const clone = join(dir, "Developer", "gadget");
+      mkdirSync(join(dir, "Developer", "other"), { recursive: true });
+      mkdirSync(clone);
+      for (const [folder, url] of [[clone, "https://github.com/acme/gadget.git"], [join(dir, "Developer", "other"), "https://github.com/acme/other.git"]] as const) {
+        execFileSync("git", ["init", "-q", folder]);
+        execFileSync("git", ["-C", folder, "remote", "add", "origin", url]);
+      }
+      const f = factory(countingGitHub().github);
+      const file = join(dir, "shipit.yml");
+      mkdirSync(join(dir, "work", "widget"), { recursive: true });
+      writeFileSync(file, `repos:\n  - github: acme/widget\n    path: ${join(dir, "work", "widget")}\n`);
+      f.configPath = file;
+      const port = await serve(f);
+      const t = { "X-Shipit-Token": TOKEN };
+      const path = "/api/clones?github=acme/gadget";
+      expect((await get(port, path, {})).status).toBe(401);
+      expect((await get(port, path, { ...t, Origin: "http://evil.test" })).status).toBe(403);
+      expect((await get(port, path, { ...t, Host: "evil.test" })).status).toBe(403);
+      expect((await get(port, "/api/clones?github=--help", t)).status).toBe(400);
+      expect((await get(port, "/api/clones", t)).status).toBe(400);
+      const ok = await get(port, path, t);
+      expect(ok.status).toBe(200);
+      expect(JSON.parse(ok.body)).toEqual({ folders: [clone] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("F2.6, F4.3: POST /api/repos/labels needs the token and passes the Host and Origin checks, takes only POST, and a bad body is a 400 that runs no gh", async () => {

@@ -70,6 +70,48 @@ test("retro Numbers has a Cost column", () => {
   assert.match(t, /\|.*Cost.*\|/);
 });
 
+test("PR body Cost appends one run grouped by phase with time, tokens and cost", () => {
+  const t = read("skills/buildit/templates/pr-body.md");
+  assert.match(t, /^### Run <n>/m);
+  assert.match(t, /\| Phase \| Session time \| Tokens used \| Cached \| Uncached \| Est\. cost \|/);
+  assert.match(t, /\| Build \|/);
+  assert.match(t, /\| Review \|/);
+  assert.match(t, /\| Demo \|/);
+  assert.match(t, /\| Total \|/);
+  assert.match(t, /append/i);
+  assert.match(t, /never (edit|overwrite|delete).*earlier run/is);
+});
+
+test("build phase snapshots session time and token usage for the PR", () => {
+  const t = read("skills/buildit/build.md");
+  assert.match(t, /usage/i);
+  assert.match(t, /session time|start.*end/i);
+  assert.match(t, /cached/i);
+  assert.match(t, /uncached/i);
+  assert.match(t, /unknown/);
+});
+
+test("review Finish appends this run by phase and never invents usage", () => {
+  const t = read("skills/buildit/review.md");
+  assert.match(t, /## Finish[\s\S]*append one .*Run/is);
+  assert.match(t, /Session time/);
+  assert.match(t, /Tokens used/);
+  assert.match(t, /Cached/);
+  assert.match(t, /Uncached/);
+  assert.match(t, /Est\. cost/);
+  assert.match(t, /not run/);
+  assert.match(t, /never invent|never allocate/i);
+});
+
+test("buildit Done requires the appended per-run phase usage", () => {
+  const t = read("skills/buildit/SKILL.md");
+  assert.match(t, /per-run|each run/i);
+  assert.match(t, /grouped by phase/i);
+  assert.match(t, /[Ss]ession time/);
+  assert.match(t, /[Cc]ached/);
+  assert.match(t, /[Uu]ncached/);
+});
+
 test("showit writes a cost sidecar", () => {
   const t = read("skills/showit/SKILL.md");
   assert.match(t, /\.cost\.json/);
