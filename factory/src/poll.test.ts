@@ -317,13 +317,15 @@ describe("start", () => {
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
     // request, and spec, plan and tracking to find conflicting labels (rule 4).
-    for (const label of [LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking]) expect(gh.listCalls.filter((c) => c.endsWith(label))).toHaveLength(3);
+    for (const label of [LABELS.request, LABELS.spec, LABELS.plan]) expect(gh.listCalls.filter((c) => c.endsWith(label))).toHaveLength(3);
+    // tracking twice a poll: there, and for its waiting slices (F8).
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.tracking))).toHaveLength(6);
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
     // answered, for the questions to close (F4.1).
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.answered))).toHaveLength(3);
     // Plus the one start-up scan for leftover building issues, and nothing else.
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
-    expect(gh.listCalls).toHaveLength(22);
+    expect(gh.listCalls).toHaveLength(25);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

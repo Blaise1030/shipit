@@ -227,7 +227,7 @@ if (args[0] === "issue" && args[1] === "list") {
       process.stdout.write(JSON.stringify({ id: 100000 + parent.number, number: parent.number }) + "\\n");
     } else {
       const subs = state.issues.filter((i) => i.repo === m[1] && i.parent === parent.number).map((i) => ({
-        id: 100000 + i.number, number: i.number, title: i.title, body: i.body ?? "",
+        id: 100000 + i.number, number: i.number, title: i.title, body: i.body ?? "", user: { login: i.author ?? "owner" }, repository_url: "https://api.github.com/repos/" + i.repo,
         state: (i.state ?? "OPEN").toLowerCase(), labels: i.labels.map((name) => ({ name })),
       }));
       const per = Math.min(Number(q.get("per_page") ?? 30), 100);

@@ -42,7 +42,7 @@ export async function trusted(gh: GitHub, repo: string, issue: number, label: st
 }
 
 /** Whether `actor` is the factory's own gh user or has write access or more on `repo`. */
-async function trustedActor(gh: GitHub, repo: string, actor: string): Promise<boolean> {
+export async function trustedActor(gh: GitHub, repo: string, actor: string): Promise<boolean> {
   // GitHub logins ignore case.
   if (actor.toLowerCase() === (await cachedViewer(gh)).toLowerCase()) return true;
   return STEERS.includes(await cachedPermission(gh, repo, actor));
