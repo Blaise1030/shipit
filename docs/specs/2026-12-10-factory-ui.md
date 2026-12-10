@@ -1,8 +1,8 @@
 # Factory UI and graph
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Tracker: none yet (the plan creates the parent issue)
-- Areas: `factory/src/` (`cli.ts`, `config.ts`, `poll.ts`, `status.ts`, `github.ts`, `repoHealth.ts`, NEW `server.ts`, `api.ts`, `graph.ts`, `actions.ts`, `settings.ts`), NEW `factory/ui/` (its own npm project: Vite, React, shadcn/ui, Tailwind), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `docs/conventions/verification.md`, `README.md`
+- Areas: `factory/src/` (`cli.ts`, `config.ts`, `poll.ts`, `status.ts`, `github.ts`, NEW `server.ts`, `api.ts`, `graph.ts`, `actions.ts`, `settings.ts`), NEW `factory/ui/` (its own npm project: Vite, React, shadcn/ui, Tailwind), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `docs/conventions/verification.md`, `README.md`
 - Part 3 of 3. Part 1 ([factory-loop](2026-12-10-factory-loop.md)) builds `ready` issues; part 2 ([factory-intake](2026-12-10-factory-intake.md)) takes requests through questions, spec, plan and sub-issues. Ids written **P1-F…** and **P2-F…** refer to their flows. Label names are the role names from `shipit.yml` § `labels`. "Gate", "stage" and "open question" are as in [P2 § The stages](2026-12-10-factory-intake.md#the-stages).
 
 ## Problem
@@ -26,7 +26,8 @@ Driving the factory today means GitHub and a terminal:
 - F1.5: Given `ui.port` is in use, when `start` runs, then it exits with code 1 and says `UI port <port> is in use; set ui.port in shipit.yml`, before claiming any issue.
 - F1.6: Given the page opened from the printed URL, when it loads, then it moves the token from the URL fragment to `sessionStorage`, removes it from the address bar, and sends it on every API call. Opened without a token, the page shows `Open the URL that shipit-factory start printed`.
 - F1.7: Given an open page whose token gets `401` (the factory restarted), when the page next calls the API, then it clears the token and shows `The factory restarted: open the URL it printed`.
-- F1.8: Given `factory/ui/dist` is missing, when `start` runs, then it prints `UI not built: run npm install in factory/` instead of the `UI:` line, serves no UI, and keeps polling.
+- F1.8: Given `factory/ui/dist` is missing, when `start` runs, then it prints `UI not built: run npm install in factory/` instead of the `UI:` line, serves the API but no page, and keeps polling.
+- F1.9 (added at planning): Given `ui.port: 0`, when `start` runs, then it listens on a free port and prints that port in the `UI:` line. `ui.port` must be a whole number from 0 to 65535, or config validation rejects it. Tests use `0`, so parallel tests and a running factory never collide.
 
 ### F2: See where each request is
 `owner opens the Graph tab → sees one row per request, across repos, each node coloured by state`
@@ -54,14 +55,15 @@ Driving the factory today means GitHub and a terminal:
 - F2.1: Given a request row at any stage, when `GET /api/state` answers, then its feature lane has: request, then each question, then spec and plan, as far as they exist, plus one `next` node. Every question of the request sits in the questions column, whichever stage raised it.
 - F2.1a: Given a tracking row with three slices (one merged, one in review, one blocked), when the state is built, then the row has three slice lanes under the plan node: slice `done` → PR `done` → merged `done`; slice `done` → PR `yourTurn` → merged `next`; slice `blocked` → PR `next`.
 - F2.2: Given an issue row, when the state is built, then its nodes are issue → PR → merged.
-- F2.3: Given rows in the state, when the Graph tab renders, then each row is drawn left to right in fixed columns: request, questions, spec, plan, slices, PRs, merged. A `yourTurn` node shows `Your turn`, and clicking any node opens its GitHub URL in a new tab.
+- F2.3: Given rows in the state, when the Graph tab renders, then each row shows its nodes left to right with their state. A `yourTurn` node shows `Your turn`, and clicking any node opens its GitHub URL in a new tab.
+- F2.6 (added at planning): Given a tracking row, when the Graph tab renders, then nodes sit in fixed columns (request, questions, spec, plan, slices, PRs, merged), slice lanes stack under the plan node, and SVG lines connect each edge.
 - F2.4: Given rows from several repos, when the owner picks a repo in the filter, then only that repo's rows show. By default the graph shows open rows. `Show finished` also shows rows that closed while the factory was running.
 - F2.5: Given a `waiting` node, when the owner hovers it, then it shows its `wait` text exactly as `shipit-factory status` prints it.
 
 ### F3: Act on what waits for you
 `owner opens the Inbox tab → sees each yourTurn and blocked node → clicks an action → the factory applies the label → the item shows it's done`
 
-The Inbox is the graph's `yourTurn` and `blocked` nodes as a list, across repos, oldest issue first (by the issue's `createdAt`, which the poll already reads). It holds no data of its own. Each item links to its issue, where the factory's comments say why it waits.
+- F3.0 (added at planning): Given the state, when the Inbox tab renders, then it lists every `yourTurn` and `blocked` node across repos, oldest issue first by its `createdAt`, each linking to its issue, and no other nodes. It holds no data of its own: the factory's comments on the issue say why it waits.
 
 The UI acts through the factory's `gh` login. On GitHub, its comments and labels appear under that account, which is normally yours. That login needs write access to each repo, as P2-F9 already requires for the factory's own labels.
 
@@ -119,7 +121,8 @@ Only these fields reload while the factory runs. Changing anything else in the f
 
 - F6.1: Given a running factory, when `GET /api/state` is called, then it answers from the state built at the last poll, held in memory, and runs no `gh` command.
 - F6.2: Given an unchanged state, when the page calls `GET /api/state` with the `ETag` it last got, then the API answers `304` with no body.
-- F6.3: Given the page open, when 5 seconds pass, then it calls `GET /api/state` again. While the tab is hidden it makes no calls, and it calls once as soon as the tab is shown again.
+- F6.3: Given the page open, when 5 seconds pass, then it calls `GET /api/state` again and shows the new state.
+- F6.7 (added at planning): Given the page open, when the tab is hidden, then it makes no `GET /api/state` calls, and it calls once as soon as the tab is shown again.
 - F6.4: Given a poll, when the state is built, then it costs at most these `gh` calls beyond what the status step already makes:
   - one sub-issue list per request row whose `waitOf` returned before reading its questions;
   - one linked-PR read (`linkedPr`) per open slice and per issue row in `inReview`.
@@ -172,7 +175,7 @@ Rejected:
 ```yaml
 # shipit.yml (CHANGED): new, optional; restart to change
 ui:
-  port: 4870
+  port: 4870   # 0: any free port (F1.9)
 ```
 
 ```ts
@@ -189,7 +192,7 @@ interface GraphNode {
 }
 type NodeState = "done" | "running" | "yourTurn" | "blocked" | "waiting" | "next" | "pending";
 interface GraphRow { id: string; repo: string; issue: number; title: string; closed: boolean; closedAt: string | null; fingerprint: string; nodes: GraphNode[]; edges: [string, string][] }
-interface State { etag: string; lastPollAt: string | null; repos: { github: string; state: RepoState["kind"] }[]; rows: GraphRow[] }
+interface State { etag: string; lastPollAt: string | null; repos: string[]; rows: GraphRow[] } // repos: names from config, for the filter
 function buildState(collected: CollectedRepo[], previous: State | null, now: Date): State; // CollectedRepo: what repoStatus read for one repo
 
 // factory/src/status.ts (CHANGED): repoStatus also returns CollectedRepo; waitOf is exported; writeStatus hands the result to buildState
@@ -217,8 +220,6 @@ interface GitHub {
   prHasCommentWithMarker(prUrl: string, marker: string): Promise<boolean>; // F3.8
 }
 
-// factory/src/repoHealth.ts (CHANGED): keeps each repo's RepoState, not only its printed text, for State.repos
-
 // factory/src/config.ts (CHANGED): exports validate and duplicateLabels; FactoryConfig gains ui: { port: number }
 // factory/src/poll.ts (CHANGED): re-reads shipit.yml when its mtime changed and applies only Settings fields (F5.4, F5.6)
 // factory/src/cli.ts (CHANGED): start picks a token, starts the server before the first poll (F1.1, F1.5, F1.8)
@@ -236,15 +237,14 @@ interface GitHub {
 
 ## Open questions
 
-1. **How to draw the graph.** Rows have fixed columns, so React Flow's pan, zoom and free layout go unused, yet it costs roughly 50 KB gzipped of the 300 KB budget. The other option is CSS grid with SVG connector lines, which is lighter and simpler to test. **Recommend: CSS grid with SVG lines; move to React Flow later if you want pan or zoom.**
-
-The owner decided on 2026-12-10:
+None. The owner decided on 2026-12-10:
 1. The factory serves the UI.
 2. One row per request, with stage columns.
 3. A request picks only its build model.
 4. Settings cover the queue, models and repos; label names stay in the file only.
 5. The UI listens on `127.0.0.1` and needs the start token.
 6. The page refreshes every 5 seconds, and performance matters.
+7. The graph is a CSS grid with SVG connector lines, not React Flow: rows have fixed columns, so pan, zoom and free layout would go unused, and it saves about 50 KB of the page budget.
 
 ## Release notes
 
