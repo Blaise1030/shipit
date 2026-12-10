@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { isMap } from "./config.ts";
 import { REPO_LIST_LIMIT, type RepoCatalog } from "./github.ts";
 import type { Factory } from "./poll.ts";
-import { checkRepo, describeState, keepState, keptState } from "./repoHealth.ts";
+import { checkRepo, createRepoLabels, describeState, keepState, keptState } from "./repoHealth.ts";
 import { busyRepos, readSettings, writeSettings } from "./settings.ts";
 
 const run = promisify(execFile);
@@ -161,6 +161,35 @@ export async function addRepo(f: Factory, body: unknown): Promise<Reply> {
   const state = await checkRepo({ github, path }, f.config.labels, f);
   keepState(f, github, state);
   return { status: 201, body: { github, path, state: describeState(state) } satisfies WatchedRepo };
+}
+
+/**
+ * F2.6: POST /api/repos/labels `{ github }`. For a watched repo whose fresh health check says labels are missing, creates
+ * those labels (this repo's only, through `createRepoLabels`), then checks it again and keeps the new state. 400 naming
+ * `github` when it isn't a watched `owner/name`, 409 when nothing is missing, 502 with gh's message when gh fails.
+ */
+export async function createLabelsFor(f: Factory, body: unknown): Promise<Reply> {
+  if (f.configPath === undefined) return { status: 404, body: { error: "no shipit.yml" } };
+  const github = isMap(body) ? body.github : undefined;
+  if (typeof github !== "string" || !REPO_NAME.test(github) || github.startsWith("-")) return bad("github", "must be owner/name");
+  const repo = readSettings(f.configPath).repos.find((r) => lower(r.github) === lower(github));
+  if (repo === undefined) return bad("github", `${github} isn't watched`);
+  const before = await checkRepo(repo, f.config.labels, f);
+  keepState(f, repo.github, before);
+  if (before.kind !== "missingLabels") return { status: 409, body: { error: `${repo.github} has no missing labels (${describeState(before)})`, state: describeState(before) } };
+  const created: string[] = [];
+  let failure: string | null = null;
+  try {
+    await createRepoLabels(repo.github, f.config.labels, f.github, (name) => created.push(name));
+  } catch (err) {
+    failure = (err as Error).message.split("\n")[0]!;
+  }
+  if (created.length) f.log(`Repos: created ${created.join(", ")} in ${repo.github}`);
+  // Check again even after a failure: the labels made before it are on GitHub, so the row must drop them.
+  const after = await checkRepo(repo, f.config.labels, f);
+  keepState(f, repo.github, after);
+  if (failure !== null) return { status: 502, body: { error: failure, created, state: describeState(after) } };
+  return { status: 200, body: { github: repo.github, created, state: describeState(after) } };
 }
 
 /**

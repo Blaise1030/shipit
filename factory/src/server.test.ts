@@ -416,6 +416,27 @@ describe("the UI server", () => {
     expect(asked).toEqual(["listOwners", "listRepos"]);
   });
 
+  it("F2.6, F4.3: POST /api/repos/labels needs the token and passes the Host and Origin checks, takes only POST, and a bad body is a 400 that runs no gh", async () => {
+    const { github, calls } = countingGitHub();
+    const f = factory(github);
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: acme/widget\n    path: ${dir}\n`);
+    f.configPath = file;
+    const port = await serve(f);
+    const j = { "X-Shipit-Token": TOKEN, "Content-Type": "application/json" };
+    const send = JSON.stringify({ github: "acme/widget" });
+    const path = "/api/repos/labels";
+    expect((await get(port, path, { "Content-Type": "application/json" }, "POST", send)).status).toBe(401);
+    expect((await get(port, path, { ...j, "X-Shipit-Token": "00".repeat(32) }, "POST", send)).status).toBe(401);
+    expect((await get(port, path, { ...j, Origin: "http://evil.test" }, "POST", send)).status).toBe(403);
+    expect((await get(port, path, { ...j, Host: "evil.test" }, "POST", send)).status).toBe(403);
+    expect((await get(port, path, j, "GET")).status).toBe(405);
+    const bad = await get(port, path, j, "POST", JSON.stringify({ github: "--help" }));
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toMatchObject({ field: "github" });
+    expect(calls()).toBe(0);
+  });
+
   it("F4.1b: DELETE /api/repos/<owner>/<name> needs the token and passes the Host and Origin checks, then removes the repo; malformed answers 400, work in flight 409", async () => {
     const { github, calls } = countingGitHub();
     const f = factory(github);

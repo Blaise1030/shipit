@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { deleteRepo, fetchGithubRepos, fetchRepos, postRepo, TokenRejected } from "./lib/api.ts";
+import { deleteRepo, fetchGithubRepos, fetchRepos, postCreateLabels, postRepo, TokenRejected } from "./lib/api.ts";
 
 /** How often the tab reads the watched repos again, so a poll's new state shows (no gh behind it). */
 const REFRESH_MS = 5_000;
@@ -76,6 +76,9 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
   const [others, setOthers] = useState<Others>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
+  // F2.6: per repo, what Create labels last did: the names it created, or why it didn't.
+  const [labelNotes, setLabelNotes] = useState<Record<string, { text: string; error: boolean }>>({});
+  const [creating, setCreating] = useState<ReadonlySet<string>>(new Set());
   const [stopping, setStopping] = useState<string | null>(null);
   const [stopError, setStopError] = useState<{ repo: string; message: string } | null>(null);
   const watchingId = useId();
@@ -118,6 +121,24 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
     setAdding(null);
   };
 
+  const createLabels = async (repo: string) => {
+    setCreating((c) => new Set(c).add(repo));
+    const note = (text: string, error: boolean) => setLabelNotes((n) => ({ ...n, [repo]: { text, error } }));
+    const keep = (state: string | null) => state !== null && setWatched((list) => (list ?? []).map((r) => (r.github === repo ? { ...r, state } : r)));
+    try {
+      const out = await postCreateLabels(token, repo);
+      const made = out.created.length ? `created ${out.created.join(", ")}` : "no labels needed creating";
+      if ("error" in out) note(out.created.length ? `${made}; ${out.error}` : out.error, true);
+      else note(made, false);
+      keep(out.state);
+    } catch (err) {
+      if (err instanceof TokenRejected) return onRejected();
+      note(`Can't reach the factory: ${(err as Error).message}`, true);
+    } finally {
+      setCreating((c) => { const next = new Set(c); next.delete(repo); return next; });
+    }
+  };
+
   // F3.1, F3.2: Stop watching; a refusal (409) shows its reason in the row and keeps it.
   const stop = async (repo: string) => {
     setStopping(repo);
@@ -156,9 +177,15 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
                         <span className="ml-auto flex items-center gap-2">
                           {r.state !== null && <Badge variant="outline">{r.state}</Badge>}
                           {(r.state === null || !live.has(r.github.toLowerCase())) && <Badge variant="secondary">{WAITING}</Badge>}
+                          {r.state?.startsWith("missing labels") && (
+                            <Button type="button" variant="outline" disabled={creating.has(r.github)} onClick={() => void createLabels(r.github)}>Create labels</Button>
+                          )}
                           <Button type="button" variant="outline" disabled={stopping === r.github} onClick={() => void stop(r.github)}>Stop watching</Button>
                         </span>
                       </div>
+                      {labelNotes[r.github] !== undefined && (
+                        <p role={labelNotes[r.github]!.error ? "alert" : "status"} className={`mt-2 text-sm ${labelNotes[r.github]!.error ? "text-destructive" : "text-muted-foreground"}`}>{labelNotes[r.github]!.text}</p>
+                      )}
                       {stopError?.repo === r.github && <p role="alert" className="mt-2 text-sm text-destructive">{stopError.message}</p>}
                     </li>
                   ))}

@@ -1,12 +1,12 @@
 // The UI's JSON API (part 3, docs/specs/2026-12-10-factory-ui.md § Approach). server.ts has already
 // checked the Host, Origin and token. Reads answer from memory: no read runs gh (F6.1). The routes that
-// do run gh are the writes, GET /api/github/repos and POST /api/repos (the Repos tab: repos spec F4.3). DELETE /api/repos/<owner>/<name> runs none.
+// do run gh are the writes, GET /api/github/repos, POST /api/repos and POST /api/repos/labels (the Repos tab: repos spec F4.3). DELETE /api/repos/<owner>/<name> runs none.
 // Writes go through actions.ts, settings through settings.ts and the repo list through repos.ts.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
-import { addRepo, catalogOf, listGithubRepos, removeRepo, watchedRepos } from "./repos.ts";
+import { addRepo, catalogOf, createLabelsFor, listGithubRepos, removeRepo, watchedRepos } from "./repos.ts";
 import { createRequest } from "./requests.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
@@ -155,6 +155,14 @@ async function postRepo(f: Factory, req: IncomingMessage, res: ServerResponse): 
   json(res, reply.status, reply.body);
 }
 
+/** POST /api/repos/labels (repos F2.6): 200 with the labels created and the new state, 400 naming the field, 409 or 502. */
+async function postRepoLabels(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const got = await bodyOf(req, res);
+  if (got === null) return;
+  const reply = await createLabelsFor(f, got.body);
+  json(res, reply.status, reply.body);
+}
+
 /** DELETE /api/repos/<owner>/<name> (repos F3.1, F3.2): 200 once removed, 400 for a malformed name, 404, or 409 with the reason. */
 function deleteRepo(f: Factory, path: string, res: ServerResponse): void {
   let github: string;
@@ -187,6 +195,7 @@ const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
   "/api/requests": { POST: postRequest },
   "/api/actions": { POST: postAction },
   "/api/repos": { GET: (f, _req, res) => getRepos(f, res), POST: postRepo },
+  "/api/repos/labels": { POST: postRepoLabels },
   "/api/github/repos": { GET: (f, _req, res) => getGithubRepos(f, res) },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };
@@ -195,7 +204,7 @@ const REPO_PREFIX = "/api/repos/";
 
 export async function handleApi(f: Factory, req: IncomingMessage, res: ServerResponse, terminals: Terminals): Promise<void> {
   const path = (req.url ?? "/").split("?")[0]!;
-  if (path.startsWith(REPO_PREFIX)) {
+  if (path.startsWith(REPO_PREFIX) && !Object.hasOwn(ROUTES, path)) {
     if (req.method !== "DELETE") return json(res, 405, { error: "method not allowed" }, { Allow: "DELETE" });
     return deleteRepo(f, path, res);
   }
