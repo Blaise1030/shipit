@@ -351,9 +351,9 @@ describe("settings reload (part 3, F5.4, F5.6)", () => {
    * Writes shipit.yml as config() reads, with `fields` first and `labels` over LABELS; its mtime moves
    * on a second each time, so the next poll sees a change however fast the test writes.
    */
-  const write = (fields: string, labels: Partial<typeof LABELS> = {}) => {
+  const write = (fields: string, labels: Partial<typeof LABELS> = {}, logDir = "/logs") => {
     const names = Object.entries({ ...LABELS, ...labels }).map(([role, name]) => `  ${role}: "${name}"`).join("\n");
-    writeFileSync(file, `${fields}worktreeRoot: /wt\nlogDir: /logs\nallowedTools: [Read]\nui:\n  port: 0\nlabels:\n${names}\nrepos:\n  - github: acme/widget\n    path: /src/widget\n`);
+    writeFileSync(file, `${fields}worktreeRoot: /wt\nlogDir: ${logDir}\nallowedTools: [Read]\nui:\n  port: 0\nlabels:\n${names}\nrepos:\n  - github: acme/widget\n    path: /src/widget\n`);
     const at = new Date(Date.now() + ++tick * 1000);
     utimesSync(file, at, at);
   };
@@ -374,8 +374,17 @@ describe("settings reload (part 3, F5.4, F5.6)", () => {
     const gh = memoryGitHub([issue(1, [LABELS.ready]), issue(2, [LABELS.ready]), issue(3, [LABELS.ready])]);
     const { f, requests } = started(gh.github);
     const stops: number[] = [];
-    const startRun = f.startRun;
-    f.startRun = (req, cfg) => ({ ...startRun(req, cfg), stop: () => void stops.push(req.issue) });
+    const ends = new Map<number, (r: RunResult) => void>();
+    f.startRun = (req) => {
+      requests.push(req);
+      const result = new Promise<RunResult>((resolve) => ends.set(req.issue, resolve));
+      return { result, logFile: "/logs/x.jsonl", stop: () => void stops.push(req.issue) };
+    };
+    const end = async (n: number) => {
+      ends.get(n)!({ kind: "done", prUrl: `https://github.com/acme/widget/pull/${n}` });
+      await poll(f);
+    };
+    const labelsOf = (n: number) => gh.issues.find((i) => i.number === n)!.labels;
     await poll(f);
     expect(requests.map((r) => r.issue)).toEqual([1]);
 
@@ -389,6 +398,14 @@ describe("settings reload (part 3, F5.4, F5.6)", () => {
     expect(requests.map((r) => r.issue)).toEqual([1, 2]);
     expect(f.active.map((a) => a.issue)).toEqual([1, 2]);
     expect(stops).toEqual([]);
+    expect([labelsOf(1), labelsOf(2), labelsOf(3)]).toEqual([[LABELS.building], [LABELS.building], [LABELS.ready]]);
+
+    // One ends: one still runs, which fills concurrency 1, so #3 waits. Once both have ended, it runs.
+    await end(1);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2]);
+    expect(labelsOf(3)).toEqual([LABELS.ready]);
+    await end(2);
+    expect(requests.map((r) => r.issue)).toEqual([1, 2, 3]);
   });
 
   it("F5.4: a saved pollIntervalSeconds applies from the next wait between polls", async () => {
@@ -409,14 +426,13 @@ describe("settings reload (part 3, F5.4, F5.6)", () => {
     await poll(f);
     expect(lines.filter((l) => l.includes("changed"))).toEqual([]);
 
-    write(`${QUEUE.replace("concurrency: 1", "concurrency: 2")}runTimeoutMinutes: 30\nbudgetUsd: 4\nmodels:\n  build: opus\n`, { ready: "q:go" });
-    writeFileSync(file, readFileSync(file, "utf8").replace("logDir: /logs", "logDir: /elsewhere"));
+    write(`${QUEUE.replace("concurrency: 1", "concurrency: 2")}runTimeoutMinutes: 30\nbudgetUsd: 4\nmodels:\n  build: opus\n`, { ready: "q:go" }, "/elsewhere");
     await poll(f);
     expect(f.config).toEqual(config({ concurrency: 2, runTimeoutMinutes: 30, budgetUsd: 4, models: { build: "opus" } }));
     expect(lines.filter((l) => l.includes("changed"))).toEqual(["logDir changed: restart to apply", "labels changed: restart to apply"]);
 
     // Another edit with the same fields still changed, and a poll after it: no new line for them.
-    write(`${QUEUE.replace("concurrency: 1", "concurrency: 3")}`, { ready: "q:go" });
+    write(`${QUEUE.replace("concurrency: 1", "concurrency: 3")}`, { ready: "q:go" }, "/elsewhere");
     await poll(f);
     await poll(f);
     expect(f.config.concurrency).toBe(3);

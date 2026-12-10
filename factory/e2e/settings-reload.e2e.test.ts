@@ -48,7 +48,8 @@ describe("saved settings apply without a restart", () => {
   /** The issue numbers of each fake claude run so far, in start order. */
   const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)![1]);
   const releaseAll = (ns: number[]) => ns.forEach((n) => writeFileSync(join(release, String(n)), ""));
-  const lists = () => h.calls("gh").filter((c) => c.argv[1] === "list").length;
+  /** `gh issue list` calls so far: each poll makes several. */
+  const lists = () => h.calls("gh").filter((c) => c.argv[0] === "issue" && c.argv[1] === "list").length;
   const labels = (n: number) => h.issues().find((i) => i.number === n)!.labels;
 
   it("F5.4: a saved higher concurrency claims one more on the next poll and leaves the running run alone", async () => {
@@ -114,11 +115,13 @@ describe("saved settings apply without a restart", () => {
       // Once: more polls of the same file log nothing more.
       const before = lists();
       await until("three more polls", () => lists() >= before + 9);
-    } finally {
       releaseAll([1, 2]);
       const out = await factory.stop();
       expect(out.stdout.match(/^labels changed: restart to apply$/gm)).toHaveLength(1);
       expect(out.stdout).not.toMatch(/concurrency changed/);
+    } finally {
+      releaseAll([1, 2]);
+      await factory.stop();
     }
   }, 60_000);
 
