@@ -96,6 +96,12 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
     await expect(others.getByRole("alert")).toContainText("path");
     expect(readFileSync(file, "utf8")).toBe(before);
 
+    // F2.4: a folder inside the clone (docs/ is tracked in it), though its origin is right, is refused 400 naming path.
+    const inside = await request.post(`${new URL(url).origin}/api/repos`, { headers: { "X-Shipit-Token": token }, data: { github: "acme-org/gadget", path: join(gadget, "docs") } });
+    expect(inside.status()).toBe(400);
+    expect(await inside.json()).toMatchObject({ field: "path", error: expect.stringContaining("top level") });
+    expect(readFileSync(file, "utf8")).toBe(before);
+
     // F2.5: the right folder adds it: the file keeps its comments and has the repo, and the row shows its state.
     await folder.fill(gadget);
     await others.getByRole("button", { name: "Confirm" }).click();

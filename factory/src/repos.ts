@@ -4,7 +4,7 @@
 // between a read and its write and no lock is needed. gh runs only through github.ts; `git` runs here, in
 // `cloneOrigin`, with a fixed argv and no shell.
 import { execFile } from "node:child_process";
-import { accessSync, constants, statSync } from "node:fs";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
 import { isMap } from "./config.ts";
@@ -60,6 +60,20 @@ export async function cloneOrigin(path: string): Promise<string | null> {
     return parseOrigin(stdout);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Whether `path` is its git clone's own top level (`git -C <path> rev-parse --show-toplevel`, fixed argv, 2-second
+ * timeout), comparing real paths so a symlinked folder (macOS's /tmp) still matches. `git config` finds the origin of
+ * the repo enclosing a subfolder, so without this a folder inside a clone would pass `cloneOrigin`.
+ */
+export async function isCloneRoot(path: string): Promise<boolean> {
+  try {
+    const { stdout } = await run("git", ["-C", path, "rev-parse", "--show-toplevel"], { timeout: 2000, maxBuffer: 64 * 1024 });
+    return realpathSync(stdout.trim()) === realpathSync(path);
+  } catch {
+    return false;
   }
 }
 
@@ -133,6 +147,7 @@ export async function addRepo(f: Factory, body: unknown): Promise<Reply> {
   const path = resolve(given as string);
   const origin = await cloneOrigin(path);
   if (origin !== lower(github)) return bad("path", `the folder's origin is ${origin ?? "not a GitHub repo"}, not ${github}`);
+  if (!(await isCloneRoot(path))) return bad("path", "the folder must be the clone's own top level, not a folder inside it");
 
   // Read, check and write with no await between them: a request that added the same repo meanwhile is seen here.
   if (watched()) return bad("github", `${github} is already watched`);

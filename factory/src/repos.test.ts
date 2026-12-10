@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -197,6 +197,32 @@ describe("F2.4: what POST /api/repos checks", () => {
     expect(reply).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("existing folder") } });
     const other = await addRepo(f, { github: "acme/gadget", path: clone("other", "https://github.com/acme/other.git") });
     expect(other).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("origin is acme/other") } });
+  });
+
+  it("refuses a subfolder of a clone, even with the right origin, naming path; the clone's own folder, also through a symlink, is accepted", async () => {
+    const { f, file } = setup();
+    const root = clone("gadget", "https://github.com/acme/gadget.git");
+    const sub = join(root, "docs");
+    mkdirSync(sub);
+    const before = readFileSync(file, "utf8");
+    expect(await addRepo(f, { github: "acme/gadget", path: sub })).toMatchObject({ status: 400, body: { field: "path", error: expect.stringContaining("top level") } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+    const link = join(dir, "link-to-gadget");
+    symlinkSync(root, link);
+    expect(await addRepo(f, { github: "acme/gadget", path: link })).toMatchObject({ status: 201 });
+  });
+
+  it("two adds of the same repo that overlap: one is added, the other is refused as already watched", async () => {
+    const { f, file } = setup();
+    const slow = f.catalog!.repoExists;
+    f.catalog!.repoExists = async (repo) => { await new Promise((r) => setTimeout(r, 10)); return slow(repo); };
+    const replies = await Promise.all([
+      addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") }),
+      addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") }),
+    ]);
+    expect(replies.map((r) => r.status).sort()).toEqual([201, 400]);
+    expect(replies.find((r) => r.status === 400)).toMatchObject({ body: { field: "github" } });
+    expect(readFileSync(file, "utf8").match(/github: acme\/gadget/g)).toHaveLength(1);
   });
 
   it("refuses a folder whose origin is another repo, or none, naming path", async () => {
