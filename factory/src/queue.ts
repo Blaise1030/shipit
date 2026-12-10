@@ -19,8 +19,10 @@ export async function oldestFirst(f: Factory, ...labels: string[]): Promise<Wait
   const waiting: Waiting[] = [];
   for (const repo of f.config.repos) {
     const seen = new Set<number>();
-    for (const label of labels) {
-      for (const i of await f.github.issuesWithLabel(repo.github, label)) {
+    // One list per label, read at once; kept in label order.
+    const lists = await Promise.all(labels.map((label) => f.github.issuesWithLabel(repo.github, label)));
+    for (const list of lists) {
+      for (const i of list) {
         if (seen.has(i.number)) continue;
         seen.add(i.number);
         // An unreadable time sorts last rather than jumping the queue.
