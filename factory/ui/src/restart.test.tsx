@@ -6,6 +6,13 @@ import { TOKEN_KEY } from "./lib/api.ts";
 
 const empty = { etag: "e", lastPollAt: null, repos: [], rows: [] };
 
+/** Hides or shows the page, as the browser does when the owner switches tabs. */
+function setVisible(visible: boolean): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (visible ? "visible" : "hidden") });
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => !visible });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/");
@@ -37,6 +44,44 @@ describe("F1.7: the factory restarted", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("after a 401, hiding and showing the tab calls the API no more (F6.7's listener stops too)", async () => {
+    const replies = [new Response(JSON.stringify(empty), { status: 200 }), new Response("Unauthorized\n", { status: 401 })];
+    const fetch = vi.fn(async () => replies.shift() ?? new Response(JSON.stringify(empty), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert").textContent).toBe("The factory restarted: open the URL it printed");
+
+    await act(async () => { setVisible(false); });
+    await act(async () => { setVisible(true); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("the new token's first read sends no If-None-Match from the old one, and shows the state", async () => {
+    const replies = [
+      new Response(JSON.stringify(empty), { status: 200, headers: { ETag: '"e1"' } }),
+      new Response("Unauthorized\n", { status: 401 }),
+    ];
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) =>
+      replies.shift() ?? new Response(JSON.stringify(empty), { status: 200, headers: { ETag: '"e1"' } }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByRole("alert").textContent).toBe("The factory restarted: open the URL it printed");
+
+    await act(async () => {
+      window.location.hash = "#token=beef";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(fetch.mock.calls[2]).toEqual(["/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } })]);
+    expect(screen.getByText("No requests yet.")).toBeTruthy();
   });
 
   it("opening the new URL in the same tab (only the fragment changes, no reload) takes its token and shows the state", async () => {

@@ -12,10 +12,24 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers }).end(JSON.stringify(body));
 }
 
-/** GET /api/state: the state the last poll built (F6.1), with its etag as the ETag header. */
-function getState(f: Factory, res: ServerResponse): void {
+/** Whether an If-None-Match header names `etag` (a quoted tag, weak or not, in a list) or is `*`. */
+function matches(ifNoneMatch: string | undefined, etag: string): boolean {
+  if (ifNoneMatch === undefined) return false;
+  return ifNoneMatch.split(",").some((tag) => {
+    const t = tag.trim();
+    return t === "*" || t.replace(/^W\//, "") === etag;
+  });
+}
+
+/**
+ * GET /api/state: the state the last poll built (F6.1), with its etag as the ETag header. When the page
+ * sends the etag it last got and the state hasn't changed since, 304 with no body (F6.2).
+ */
+function getState(f: Factory, req: IncomingMessage, res: ServerResponse): void {
   const state = currentState(f) ?? emptyState(f.config.repos.map((r) => r.github));
-  json(res, 200, state, { ETag: `"${state.etag}"` });
+  const etag = `"${state.etag}"`;
+  if (matches(req.headers["if-none-match"], etag)) return void res.writeHead(304, { ETag: etag, "Cache-Control": "no-store" }).end();
+  json(res, 200, state, { ETag: etag });
 }
 
 /** The largest body a write takes: an action's text is at most 60,000 characters. */
@@ -104,7 +118,7 @@ async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse)
 }
 
 const ROUTES: Record<string, Partial<Record<string, (f: Factory, req: IncomingMessage, res: ServerResponse) => void | Promise<void>>>> = {
-  "/api/state": { GET: (f, _req, res) => getState(f, res) },
+  "/api/state": { GET: getState },
   "/api/actions": { POST: postAction },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };

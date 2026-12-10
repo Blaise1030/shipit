@@ -79,3 +79,72 @@ describe("F3.10: after an action", () => {
     expect(within(inbox).queryAllByRole("button")).toEqual([]);
   });
 });
+
+describe("F6.2: the page's refresh sends the ETag it last got", () => {
+  it("sends If-None-Match with the last ETag; on 304 it keeps showing the state it has", async () => {
+    const replies = [
+      () => new Response(JSON.stringify(state("First title")), { status: 200, headers: { ETag: '"e1"' } }),
+      () => new Response(JSON.stringify(state("Second title")), { status: 200, headers: { ETag: '"e2"' } }),
+    ];
+    const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
+      (replies.shift() ?? (() => new Response(null, { status: 304, headers: { ETag: '"e2"' } })))());
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[0]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t" } }));
+    expect(fetch.mock.calls[1]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e1"' } }));
+    // The newest ETag, not the first one.
+    expect(fetch.mock.calls[2]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e2"' } }));
+    expect(screen.getByText("#8 Second title")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+/** Hides or shows the page, as the browser does when the owner switches tabs. */
+function setVisible(visible: boolean): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (visible ? "visible" : "hidden") });
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => !visible });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+describe("F6.7: no refresh while the tab is hidden", () => {
+  afterEach(() => setVisible(true));
+
+  it("makes no GET /api/state calls while hidden, one as soon as it's shown, then every 5 seconds again", async () => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(state("First title")), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => { setVisible(false); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => { setVisible(true); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("opened in a hidden tab, it reads nothing until shown", async () => {
+    setVisible(false);
+    const fetch = vi.fn(async () => new Response(JSON.stringify(state("First title")), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetch).not.toHaveBeenCalled();
+    await act(async () => { setVisible(true); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("#8 First title")).toBeTruthy();
+  });
+});

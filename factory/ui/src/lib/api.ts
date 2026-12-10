@@ -36,12 +36,22 @@ function checkToken(res: Response, token: string): void {
   throw new TokenRejected();
 }
 
-/** GET /api/state with the token; throws TokenRejected on 401 and an Error on any other answer but 200. */
-export async function fetchState(token: string): Promise<State> {
-  const res = await fetch("/api/state", { headers: { "X-Shipit-Token": token } });
+/** A read of the state: the state and the ETag it came with, or `unchanged` when the server answered 304 (F6.2). */
+export type StateRead = { state: State; etag: string | null } | "unchanged";
+
+/**
+ * GET /api/state with the token, and with the ETag the page last got as If-None-Match, so an unchanged
+ * state costs a 304 with no body (F6.2). Throws TokenRejected on 401 and an Error on any other answer
+ * but 200 or 304.
+ */
+export async function fetchState(token: string, etag: string | null = null): Promise<StateRead> {
+  const headers: Record<string, string> = { "X-Shipit-Token": token };
+  if (etag !== null) headers["If-None-Match"] = etag;
+  const res = await fetch("/api/state", { headers });
   checkToken(res, token);
+  if (res.status === 304 && etag !== null) return "unchanged";
   if (!res.ok) throw new Error(`GET /api/state: ${res.status}`);
-  return (await res.json()) as State;
+  return { state: (await res.json()) as State, etag: res.headers.get("ETag") };
 }
 
 export interface ActionBody { repo: string; issue: number; action: "approve" | "requestChanges" | "answer" | "retry"; text?: string }

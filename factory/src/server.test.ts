@@ -233,6 +233,40 @@ describe("the UI server", () => {
     expect((await get(port, "/api/state", t, "DELETE")).status).toBe(405);
   });
 
+  it("F6.2: GET /api/state with the ETag it last got answers 304 with no body while the state is unchanged, and 200 once it changes", async () => {
+    const { github } = countingGitHub();
+    const f = factory(github);
+    const port = await serve(f);
+    const t = { "X-Shipit-Token": TOKEN };
+    const claim = claimStatus(join(dir, "status.json"), { pid: 1, alive: () => false });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await writeStatus(f);
+
+    const first = await get(port, "/api/state", t);
+    const etag = first.headers.etag as string;
+    expect(etag).toMatch(/^"[0-9a-f]+"$/);
+
+    const same = await get(port, "/api/state", { ...t, "If-None-Match": etag });
+    expect(same.status).toBe(304);
+    expect(same.body).toBe("");
+    expect(same.headers.etag).toBe(etag);
+    // Another etag, or none, gets the full state.
+    const other = await get(port, "/api/state", { ...t, "If-None-Match": '"0000"' });
+    expect(other.status).toBe(200);
+    expect(JSON.parse(other.body)).toEqual(JSON.parse(first.body));
+    // The token is still checked first.
+    expect((await get(port, "/api/state", { "If-None-Match": etag })).status).toBe(401);
+
+    // The next poll builds a new state (a new lastPollAt): the old etag now gets 200 and the new one.
+    await new Promise((r) => setTimeout(r, 5));
+    await writeStatus(f);
+    const changed = await get(port, "/api/state", { ...t, "If-None-Match": etag });
+    expect(changed.status).toBe(200);
+    expect(changed.headers.etag).not.toBe(etag);
+    expect(JSON.parse(changed.body)).toMatchObject({ rows: [{ issue: 7 }] });
+  });
+
   it("POST /api/actions: behind the token, Host and Origin checks; JSON only; answers what the action did, and the next state shows it pending", async () => {
     const { github, calls } = countingGitHub();
     const f = factory(github);
