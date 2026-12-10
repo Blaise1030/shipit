@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildState, type GraphRow } from "./graph.ts";
+import { buildState, withPending, type GraphRow } from "./graph.ts";
 import type { CollectedRepo, CollectedWork } from "./status.ts";
 
 const NOW = new Date("2026-12-10T12:00:00Z");
@@ -164,5 +164,31 @@ describe("buildState", () => {
     const first = buildState([{ github: w, requests: [tracking([])], issues: [work(12, "waiting", { wait: "waits for a free slot" })] }], null, NOW);
     const second = buildState([{ github: w, requests: [tracking([work(12, "waiting", { wait: "waits for a free slot" })])], issues: [] }], first, NOW);
     expect(second.rows.map((r) => [r.id, r.closed])).toEqual([[`${w}#10`, false]]);
+  });
+
+  it("F3.4: each blocked node's retry follows retryHow: a stage removes blocked; a ready issue or slice adds ready; no other node has one", () => {
+    const state = buildState([{
+      github: w,
+      requests: [
+        { number: 4, title: "Sync", createdAt: "2026-12-04T00:00:00Z", stage: "spec", wait: "blocked", questions: [], slices: [] },
+        { number: 5, title: "Search", createdAt: "2026-12-05T00:00:00Z", stage: "request", wait: "blocked", questions: [], slices: [] },
+        tracking([work(13, "blocked")]),
+      ],
+      issues: [work(31, "blocked"), work(32, "running")],
+    }], null, NOW);
+    const retries = state.rows.flatMap((r) => r.nodes.filter((n) => n.retry !== undefined || n.state === "blocked").map((n) => `${n.label}:${n.retry}`));
+    expect(retries).toEqual(["Slice #13:addReady", "Spec:removeBlocked", "Request:removeBlocked", "Issue #31:addReady"]);
+  });
+});
+
+describe("withPending", () => {
+  it("F3.10: marks only the acted-on issue's nodes, matching a slice by its own repo, not its row's", () => {
+    const g = "acme/gadget";
+    // #10 in widget tracks slice gadget#4, blocked; widget#4 is an issue row, blocked too.
+    const state = buildState([{ github: w, requests: [tracking([work(4, "blocked", { repo: g })])], issues: [work(4, "blocked")] }], null, NOW);
+    const pendingIn = (s: typeof state) => s.rows.flatMap((r) => r.nodes.filter((n) => n.state === "pending").map((n) => `${r.id} ${n.label}`));
+
+    expect(pendingIn(withPending(state, g, 4, "retry"))).toEqual([`${w}#10 Slice #4`]);
+    expect(pendingIn(withPending(state, w, 4, "retry"))).toEqual([`${w}#4 Issue #4`]);
   });
 });
