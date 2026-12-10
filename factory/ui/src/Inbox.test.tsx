@@ -45,9 +45,9 @@ const STATE: State = {
       node(g, "5/next", "plan", "Plan", "next", null, null),
     ]),
     row(w, 9, "Search", [
-      node(w, "9/request", "request", "Request", "done", 9, "2026-12-05T00:00:00Z"),
-      node(w, "9/spec", "spec", "Spec", "done", 9, "2026-12-05T00:00:00Z"),
-      node(w, "9/plan", "plan", "Plan", "yourTurn", 9, "2026-12-05T00:00:00Z", { doc: "plan" }),
+      node(w, "9/request", "request", "Request", "done", 9, "2026-11-30T00:00:00Z"),
+      node(w, "9/spec", "spec", "Spec", "done", 9, "2026-11-30T00:00:00Z"),
+      node(w, "9/plan", "plan", "Plan", "yourTurn", 9, "2026-11-30T00:00:00Z", { doc: "plan" }),
       node(w, "9/next", "slice", "Slices", "next", null, null),
     ]),
   ],
@@ -70,10 +70,10 @@ describe("F3.0: the Inbox tab", () => {
   it("lists every yourTurn and blocked node across repos, oldest issue first, each linking to its issue, and no other nodes", () => {
     render(<Inbox state={STATE} token="t" onActed={() => {}} />);
     expect(items().map((i) => within(i).getByRole("heading").textContent)).toEqual([
-      "#4 Sync: Question #11", "#4 Sync: Spec", "#7 Dark mode: Spec", "#9 Search: Plan",
+      "#9 Search: Plan", "#4 Sync: Question #11", "#4 Sync: Spec", "#7 Dark mode: Spec",
     ]);
-    expect(items().map((i) => within(i).getByRole("link").getAttribute("href"))).toEqual([url(g, 11), url(g, 4), url(w, 7), url(w, 9)]);
-    expect(items().map((i) => within(i).getByText(/^acme\//).textContent)).toEqual([g, g, w, w]);
+    expect(items().map((i) => within(i).getByRole("link").getAttribute("href"))).toEqual([url(w, 9), url(g, 11), url(g, 4), url(w, 7)]);
+    expect(items().map((i) => within(i).getByText(/^acme\//).textContent)).toEqual([w, g, g, w]);
     for (const link of screen.getAllByRole("link")) expect(link.getAttribute("target")).toBe("_blank");
   });
 
@@ -118,7 +118,8 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
 
   it("F3.7, F3.8: shows why an action failed, word for word, and keeps the text to send again", async () => {
     stubFetch(502, { error: "Comment posted; label not added: HTTP 502: Server Error" });
-    render(<Inbox state={STATE} token="t" onActed={() => {}} />);
+    const onActed = vi.fn();
+    render(<Inbox state={STATE} token="t" onActed={onActed} />);
     const item = itemFor("#9 Search");
     fireEvent.change(within(item).getByRole("textbox", { name: "Changes to request" }), { target: { value: "Tie order?" } });
     await act(async () => { fireEvent.click(within(item).getByRole("button", { name: "Request changes" })); });
@@ -128,6 +129,8 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
     stubFetch(409, { stage: "plan", wait: "running" });
     await act(async () => { fireEvent.click(within(item).getByRole("button", { name: "Request changes" })); });
     expect(within(item).getByRole("alert").textContent).toBe("It has moved on: plan, running");
+    // A failed action leaves the state as it was: no refresh asked for.
+    expect(onActed).not.toHaveBeenCalled();
   });
 });
 

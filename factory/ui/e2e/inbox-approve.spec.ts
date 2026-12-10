@@ -36,7 +36,7 @@ test("the Inbox approves a spec, requests changes on a plan, refuses a stale act
     doc(7, "Dark mode", SPEC, 9, "2026-12-01T00:00:00Z"),
     doc(8, "Export to CSV", PLAN, 9, "2026-12-02T00:00:00Z"),
     // #10's first label change fails, after its comment has posted.
-    doc(10, "Search", PLAN, 11, "2026-12-03T00:00:00Z", { failEdits: 1 }),
+    doc(10, "Search", PLAN, 11, "2026-11-30T00:00:00Z", { failEdits: 1 }),
     // #12 lost awaiting approval and is being built: approving it is stale.
     { repo: w, number: 12, title: "Sync", createdAt: "2026-12-04T00:00:00Z", labels: [SPEC] },
     pr(9),
@@ -57,10 +57,12 @@ test("the Inbox approves a spec, requests changes on a plan, refuses a stale act
     const inbox = page.getByRole("tabpanel", { name: "Inbox" });
     const item = (text: string) => inbox.getByRole("listitem").filter({ hasText: text });
 
-    // F3.0: each document awaiting approval, oldest first, linking to its issue; #12 waits for nothing from you.
+    // F3.0: each document awaiting approval, oldest issue first (#10 is the oldest), linking to its issue; #12 waits for nothing from you.
     await expect(inbox.getByRole("listitem")).toHaveCount(3, { timeout: 15_000 });
-    await expect(inbox.getByRole("listitem").first()).toContainText("#7 Dark mode");
-    await expect(item("#7 Dark mode").getByRole("link", { name: /#7/ })).toHaveAttribute("href", `https://github.com/${w}/issues/7`);
+    await expect(inbox.getByRole("heading")).toHaveText(["#10 Search: Plan", "#7 Dark mode: Spec", "#8 Export to CSV: Plan"]);
+    for (const n of [7, 8, 10]) {
+      await expect(inbox.getByRole("link", { name: `#${n} on GitHub` })).toHaveAttribute("href", `https://github.com/${w}/issues/${n}`);
+    }
 
     // F3.1: Approve adds approved; the item shows Approved, with no actions left.
     await item("#7 Dark mode").getByRole("button", { name: "Approve" }).click();

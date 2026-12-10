@@ -8,6 +8,7 @@ import type { GitHub, Issue } from "./github.ts";
 import { createFactory, type Factory } from "./poll.ts";
 import { attachStatus, claimStatus, currentState, writeStatus } from "./status.ts";
 import { mayActOn } from "./trust.ts";
+import { settleGates } from "./gates.ts";
 
 const w = "acme/widget";
 const { spec, plan, awaitingApproval: AWAIT, approved: APPROVED, changesRequested: CHANGES, building } = DEFAULT_LABELS;
@@ -201,15 +202,28 @@ describe("POST /api/actions: approve and request changes", () => {
   });
 
   it("F3.9: a label the action added is trusted by the next claim while the events feed doesn't show it yet", async () => {
-    const issues = [awaiting(7, spec), pr20()];
+    const issues = [awaiting(7, spec), awaiting(8, spec), awaiting(9, spec), awaiting(5, plan), pr20()];
     const gh = memoryGitHub(issues);
     const f = factory(gh.github);
 
     expect(await act(f, { repo: w, issue: 7, action: "approve" })).toEqual({ status: 204 });
+    // The control: the same label added by hand, with the same empty feed, isn't trusted.
+    await gh.github.setLabels(w, 8, [APPROVED], []);
 
     // The feed shows no actor for approved yet; without the record, mayActOn would call it untrusted and comment.
     expect(await mayActOn(f, w, 7, APPROVED)).toBe("yes");
     expect(commentsOf(issues, 7)).toHaveLength(1);
+    expect(await mayActOn(f, w, 8, APPROVED)).toBe("no");
+
+    // settleGates trusts it too: #9's approval from the UI moves the spec to plan.
+    expect(await act(f, { repo: w, issue: 9, action: "approve" })).toEqual({ status: 204 });
+    await settleGates(f);
+    expect(labelsOf(issues, 9)).toEqual([plan]);
+
+    // A label that failed to go on records nothing.
+    gh.failNextLabels(1);
+    expect(await act(f, { repo: w, issue: 5, action: "requestChanges", text: "Tie order?" })).toMatchObject({ status: 502 });
+    expect(await mayActOn(f, w, 5, CHANGES)).toBe("no");
   });
 });
 
@@ -244,6 +258,7 @@ describe("F3.10: a successful action shows pending until the next poll", () => {
 
     // The next poll's state replaces it: #7 now has a trusted approval, so it waits for a slot.
     await writeStatus(f);
-    expect(node(currentState(f)!, 7).state).not.toBe("pending");
+    expect(node(currentState(f)!, 7)).toMatchObject({ state: "waiting", wait: "waits for a free slot" });
+    expect(node(currentState(f)!, 7).pending).toBeUndefined();
   });
 });
