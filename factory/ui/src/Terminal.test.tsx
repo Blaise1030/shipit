@@ -1,7 +1,7 @@
 // The Terminal tab (docs/specs/2026-12-10-factory-terminal.md, slice 1). jsdom can't run xterm.js or open
 // a websocket, so those two are fakes here; the tab, its fetches and its messages are the real ones.
 // ui/e2e/terminal.spec.ts drives the real xterm in a real browser.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
 import { selectTab } from "./selectTab.ts";
@@ -66,7 +66,22 @@ function stubFetch(info: object, onPost: () => Response = () => new Response(JSO
   vi.stubGlobal("fetch", fetchMock);
 }
 
-const AVAILABLE = { available: true, folders: ["/src/widget", "/src/gadget"], command: "claude", models: ["Default"] };
+const MODELS = ["Default", "opus", "sonnet", "haiku", "Other…"];
+const AVAILABLE = { available: true, folders: ["/src/widget", "/src/gadget", "/wt/acme-widget/issue-7"], command: "claude", models: MODELS };
+const HIDDEN = { hidden: true };
+
+/** Opens a Select's list by its label and returns the option names. */
+async function options(label: string): Promise<string[]> {
+  const box = await screen.findByRole("combobox", { name: label });
+  await act(async () => { fireEvent.click(box); });
+  return screen.getAllByRole("option", HIDDEN).map((o) => o.textContent!.trim());
+}
+async function choose(label: string, option: string) {
+  const box = await screen.findByRole("combobox", { name: label });
+  await act(async () => { fireEvent.click(box); });
+  await act(async () => { fireEvent.click(screen.getByRole("option", { name: option, ...HIDDEN })); });
+}
+const command = () => screen.getByText(/^claude/, { selector: "code" }).textContent;
 
 beforeEach(() => {
   FakeSocket.all = [];
@@ -92,14 +107,92 @@ async function started() {
 
 describe("F2.1a: the tab", () => {
   it("lists the watched repos' paths, shows Model Default and the command, and has Start", async () => {
-    stubFetch(AVAILABLE);
+    stubFetch({ ...AVAILABLE, folders: ["/src/widget", "/src/gadget"], models: ["Default"] });
     render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
-    const folder = await screen.findByLabelText("Folder");
-    expect(Array.from((folder as HTMLSelectElement).options).map((o) => o.text)).toEqual(["/src/widget", "/src/gadget"]);
-    expect((screen.getByLabelText("Model") as HTMLSelectElement).value).toBe("Default");
-    expect(screen.getByText("claude", { selector: "code" })).toBeTruthy();
+    expect(await options("Folder")).toEqual(["/src/widget", "/src/gadget"]);
+    expect((await screen.findByRole("combobox", { name: "Model" })).textContent).toBe("Default");
+    expect(command()).toBe("claude");
     expect(enabled(await screen.findByRole("button", { name: "Start" }))).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith("/api/terminal", expect.objectContaining({ headers: { "X-Shipit-Token": TOKEN } }));
+  });
+});
+
+describe("F2.1b: worktree folders and the model", () => {
+  const posted = () => JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === "POST")![1].body) as Record<string, unknown>;
+  async function start() {
+    fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+  }
+
+  it("lists the factory's worktrees after the repos in Folder", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    expect(await options("Folder")).toEqual(["/src/widget", "/src/gadget", "/wt/acme-widget/issue-7"]);
+  });
+
+  it("offers Default, opus, sonnet, haiku and Other… in Model", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    expect(await options("Model")).toEqual(MODELS);
+  });
+
+  it("updates the command shown as the model changes: claude, claude --model opus", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    await screen.findByRole("button", { name: "Start" });
+    expect(command()).toBe("claude");
+    await choose("Model", "opus");
+    expect(command()).toBe("claude --model opus");
+    await choose("Model", "haiku");
+    expect(command()).toBe("claude --model haiku");
+    await choose("Model", "Default");
+    expect(command()).toBe("claude");
+  });
+
+  it("posts the chosen worktree and alias, and omits the model for Default", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    await choose("Folder", "/wt/acme-widget/issue-7");
+    await choose("Model", "sonnet");
+    await start();
+    expect(posted()).toEqual({ folder: "/wt/acme-widget/issue-7", model: "sonnet" });
+  });
+
+  it("Other… shows a Model ID field, the command follows what is typed, and that ID is posted as typed", async () => {
+    stubFetch(AVAILABLE);
+    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    await screen.findByRole("button", { name: "Start" });
+    expect(screen.queryByLabelText("Model ID")).toBeNull();
+    await choose("Model", "Other…");
+    expect(enabled(screen.getByRole("button", { name: "Start" }))).toBe(false); // nothing typed yet
+    fireEvent.change(screen.getByLabelText("Model ID"), { target: { value: "claude-opus-5-5" } });
+    expect(command()).toBe("claude --model claude-opus-5-5");
+    await start();
+    expect(posted()).toEqual({ folder: "/src/widget", model: "claude-opus-5-5" });
+  });
+
+  it("shows the server's refusal of a model or of a worktree with a build running, and opens no websocket", async () => {
+    for (const error of ["model: Default, opus, sonnet, haiku, or a model ID", "a build is running in this worktree"]) {
+      stubFetch(AVAILABLE, () => new Response(JSON.stringify({ error }), { status: error.startsWith("a build") ? 422 : 400 }));
+      render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Start" }));
+      expect((await screen.findByRole("status")).textContent).toBe(error);
+      cleanup();
+    }
+    expect(FakeSocket.all).toHaveLength(0);
+  });
+});
+
+describe("F2.6b: the idle kill", () => {
+  it("says the session was closed for being idle when the server reports it", async () => {
+    stubFetch(AVAILABLE);
+    const ws = await started();
+    ws.open();
+    ws.say({ type: "ready" });
+    ws.say({ type: "idle" });
+    ws.drop(1000);
+    expect((await screen.findByRole("status")).textContent).toBe("Session ended: no input or output for 30 minutes");
+    expect(enabled(screen.getByRole("button", { name: "Start" }))).toBe(true);
   });
 });
 
@@ -107,7 +200,7 @@ describe("F2.2: Start", () => {
   it("posts the chosen folder with the token, then opens the websocket and sends the token first with the terminal's size", async () => {
     stubFetch(AVAILABLE);
     render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
-    fireEvent.change(await screen.findByLabelText("Folder"), { target: { value: "/src/gadget" } });
+    await choose("Folder", "/src/gadget");
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;

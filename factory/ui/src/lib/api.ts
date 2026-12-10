@@ -127,14 +127,14 @@ export async function fetchTerminal(token: string): Promise<TerminalInfo> {
 }
 
 /**
- * POST /api/terminal with the token (F2.2): the new session's id, or the API's own reason word for word
+ * POST /api/terminal with the token (F2.2): `model` is an alias or full ID, none for the default; the new session's id, or the API's own reason word for word
  * (a 429 when three are open, F2.6a). Throws TokenRejected on 401.
  */
-export async function postTerminal(token: string, folder: string): Promise<{ id: string } | { error: string }> {
+export async function postTerminal(token: string, folder: string, model: string | null = null): Promise<{ id: string } | { error: string }> {
   const res = await fetch("/api/terminal", {
     method: "POST",
     headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
-    body: JSON.stringify({ folder }),
+    body: JSON.stringify(model === null ? { folder } : { folder, model }),
   });
   checkToken(res, token);
   const reply = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
