@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
@@ -394,6 +394,31 @@ describe("when GitHub fails or lags", () => {
     await poll(factory);
     expect(requests).toHaveLength(1);
     expect(gh.find(7).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
+  });
+
+  it("F9: the factory's own spec label stands in for a missing actor only for a short while, not after slots were busy for long", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const gh = memoryGitHub([issue(7, [LABELS.request]), issue(8, [LABELS.ready], { createdAt: "2026-11-01T00:00:00Z" })]);
+      const { d, requests, end } = deps(gh.github);
+      const factory = createFactory(config(2), d);
+      await poll(factory); // #8 and #7 run
+      // The owner later removes spec and mallory adds it back; the feed shows no actor for it yet.
+      gh.find(7).actors[LABELS.spec] = null;
+      end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+      d.startRun = (req) => { requests.push(req); return { result: new Promise<RunResult>(() => {}), logFile: "/logs/x.jsonl", stop() {} }; };
+      // #7 moves to spec; the slot it freed is taken by a ready issue that arrives first, so #7 waits.
+      gh.issues.push(issue(9, [LABELS.ready], { createdAt: "2026-11-02T00:00:00Z" }));
+      await poll(factory);
+      expect(requests.map((r) => r.issue)).toEqual([8, 7, 9]);
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      end(8, { kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+      await poll(factory);
+      expect(requests.map((r) => r.issue)).toEqual([8, 7, 9]);
+      expect(gh.find(7).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("F9: a spec label nobody visible added (not the factory this run) still gets the untrusted comment", async () => {

@@ -11,7 +11,7 @@ import { askCriteria, closeAnswered, notQuestionsOf, questionsOf } from "./quest
 import { noteOwnLabel } from "./trust.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
-import { onReport, promptFor, type Stage } from "./stages.ts";
+import { onReport, promptFor, stageOf, type Stage } from "./stages.ts";
 import { writeStatus } from "./status.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
@@ -100,7 +100,9 @@ async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void
     // Rule 7: the question comes before the relabel, so a retry after a crash finds it.
     if (relabel.createQuestion !== undefined) await askCriteria(f, a.repo, a.issue, relabel.createQuestion);
     await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
-    for (const label of relabel.add) noteOwnLabel(f, a.repo, a.issue, label);
+    // A stage label the factory added is one it acts on next (a request moved to spec).
+    const stage = stageOf(relabel.add, f.config);
+    if (stage !== null) noteOwnLabel(f, a.repo, a.issue, f.config.labels[stage]);
     f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
   } else if (result.kind === "done" || result.kind === "questions") {
     await settleUnexpected(f, a, reportLine(result), "this stage doesn't expect that report");
