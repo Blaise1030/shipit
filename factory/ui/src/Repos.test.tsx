@@ -24,7 +24,7 @@ const OTHERS: ListedRepo[] = [
   { github: "me/Notes", pushedAt: daysAgo(30) },
 ];
 
-interface Api { watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown }; labels?: { status: number; body: unknown }; del?: { status: number; body: unknown } }
+interface Api { clones?: string[]; watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown }; labels?: { status: number; body: unknown }; del?: { status: number; body: unknown } }
 
 /** GET /api/repos, GET /api/github/repos and POST /api/repos answer from `api`; every call is recorded. */
 function stub(api: Api = {}) {
@@ -37,6 +37,7 @@ function stub(api: Api = {}) {
       const reply = api.post ?? { status: 201, body: { ...JSON.parse(init.body as string), state: "watching" } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
+    if (path.startsWith("/api/clones?")) return new Response(JSON.stringify({ folders: api.clones ?? [] }), { status: 200 });
     if (path.startsWith("/api/repos/") && init?.method === "DELETE") {
       const reply = api.del ?? { status: 200, body: { github: path.slice("/api/repos/".length) } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
@@ -53,6 +54,8 @@ function stub(api: Api = {}) {
 }
 
 const calls = (fetch: ReturnType<typeof stub>) => (fetch.mock.calls as unknown as [string, RequestInit | undefined][]).map(([path, init]) => `${init?.method ?? "GET"} ${path}`);
+/** What the page sent, leaving out the read of the clones a row asks for when it opens. */
+const sent = (fetch: ReturnType<typeof stub>) => calls(fetch).filter((c) => !c.startsWith("GET /api/clones"));
 
 async function open(api: Api = {}, live: string[] = ["acme/first", "acme/second"]) {
   const fetch = stub(api);
@@ -142,12 +145,12 @@ describe("Add (F2.1)", () => {
 
   it("Cancel closes the form and sends nothing", async () => {
     const fetch = await open();
-    const before = calls(fetch).length;
+    const before = sent(fetch).length;
     fireEvent.click(addButton("acme/newer"));
     fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/src/newer" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByLabelText("Local folder")).toBeNull();
-    expect(calls(fetch)).toHaveLength(before);
+    expect(sent(fetch)).toHaveLength(before);
     // Opening it again starts empty.
     fireEvent.click(addButton("acme/newer"));
     expect((screen.getByLabelText("Local folder") as HTMLInputElement).value).toBe("");
@@ -180,11 +183,107 @@ describe("Add (F2.1)", () => {
 
   it("an empty folder is not sent", async () => {
     const fetch = await open();
-    const before = calls(fetch).length;
+    const before = sent(fetch).length;
     fireEvent.click(addButton("acme/newer"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
-    expect(calls(fetch)).toHaveLength(before);
+    expect(sent(fetch)).toHaveLength(before);
     expect(within(others()).getByRole("alert").textContent).toContain("folder");
+  });
+});
+
+describe("Add finds the clone (F2.2)", () => {
+  const addButton = (name: string) => within(within(others()).getByText(name).closest("li")!).getByRole("button", { name: "Add" });
+  const folder = () => (screen.getByLabelText("Local folder") as HTMLInputElement).value;
+  const clickAdd = async (name: string) => { await act(async () => { fireEvent.click(addButton(name)); }); };
+
+  it("asks the server for that repo's clones when Add opens, with the token, and prefills the folder when there is exactly one", async () => {
+    const fetch = await open({ clones: ["/dev/newer"] });
+    await clickAdd("acme/newer");
+    const ask = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([path]) => path.startsWith("/api/clones"));
+    expect(ask, "the page asked for the clones").toBeDefined();
+    expect(ask![0]).toBe("/api/clones?github=acme%2Fnewer");
+    expect(ask![1].headers).toMatchObject({ "X-Shipit-Token": "t" });
+    expect(folder()).toBe("/dev/newer");
+  });
+
+  it("leaves the folder empty with two clones or none", async () => {
+    await open({ clones: ["/dev/a", "/dev/b"] });
+    await clickAdd("acme/newer");
+    expect(folder()).toBe("");
+    cleanup();
+    await open({ clones: [] });
+    await clickAdd("acme/newer");
+    expect(folder()).toBe("");
+  });
+
+  it("does not overwrite a folder the owner has already typed", async () => {
+    await open({ clones: ["/dev/newer"] });
+    fireEvent.click(addButton("acme/newer"));
+    fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/mine" } });
+    await act(async () => {});
+    expect(folder()).toBe("/mine");
+  });
+});
+
+describe("Add finds the clone: failures and stale answers (F2.2)", () => {
+  it("a failed clones lookup leaves the form open and empty, and Confirm still adds", async () => {
+    const fetch = await open();
+    const original = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (path: string, init?: RequestInit) => (path.startsWith("/api/clones") ? new Response("boom", { status: 500 }) : original(path, init)));
+    const row = within(others()).getByText("acme/newer").closest("li")!;
+    await act(async () => { fireEvent.click(within(row).getByRole("button", { name: "Add" })); });
+    expect((screen.getByLabelText("Local folder") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/src/newer" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    expect(within(watching()).getByText("acme/newer")).toBeTruthy();
+  });
+
+  it("a slow answer for a repo whose form was closed does not fill the form of another repo", async () => {
+    const fetch = await open();
+    const original = fetch.getMockImplementation()!;
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => { release = r; });
+    fetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/clones?github=acme%2Fnewer") { await slow; return new Response(JSON.stringify({ folders: ["/dev/newer"] }), { status: 200 }); }
+      return original(path, init);
+    });
+    const rowOf = (name: string) => within(others()).getByText(name).closest("li")!;
+    fireEvent.click(within(rowOf("acme/newer")).getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(rowOf("me/Notes")).getByRole("button", { name: "Add" }));
+    await act(async () => { release(); });
+    expect((screen.getByLabelText("Local folder") as HTMLInputElement).value).toBe("");
+  });
+});
+
+describe("Add a repo that is not in the list (F1.3b)", () => {
+  const search = (text: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Search your repositories" }), { target: { value: text } });
+
+  it("offers Add <owner/name> for an exact owner/name that is not listed, and opens the form for it", async () => {
+    await open();
+    search("someone/else");
+    fireEvent.click(within(others()).getByRole("button", { name: "Add someone/else" }));
+    expect(screen.getByLabelText("Local folder")).toBeTruthy();
+  });
+
+  it("Confirm sends that repo to POST /api/repos, which checks it with gh repo view, and lists it under Watching", async () => {
+    const fetch = await open();
+    search("someone/else");
+    fireEvent.click(within(others()).getByRole("button", { name: "Add someone/else" }));
+    fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/src/else" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    const post = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(post[1].body as string)).toEqual({ github: "someone/else", path: "/src/else" });
+    expect(within(watching()).getByText("someone/else")).toBeTruthy();
+  });
+
+  it("offers nothing for text that is not an owner/name, one already listed (any case) or one already watched", async () => {
+    await open();
+    for (const text of ["someone", "someone/", "/else", "a b/c", "a/b/c", "--help/x", "ME/notes", "acme/newer", "ACME/First"]) {
+      search(text);
+      // The row buttons are named just "Add"; any other button starting with Add is an offer.
+      expect(within(others()).queryByRole("button", { name: /^Add\s+\S/ }), text).toBeNull();
+    }
   });
 });
 

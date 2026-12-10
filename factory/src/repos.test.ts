@@ -7,7 +7,7 @@ import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, RepoCatalog } from "./github.ts";
 import { createFactory, type Factory } from "./poll.ts";
 import { checkRepo, keepState } from "./repoHealth.ts";
-import { addRepo, cloneOrigin, createLabelsFor, listGithubRepos, parseOrigin, removeRepo, watchedRepos } from "./repos.ts";
+import { addRepo, cloneOrigin, createLabelsFor, findClones, listGithubRepos, parseOrigin, removeRepo, watchedRepos } from "./repos.ts";
 import { noteLabelled } from "./settings.ts";
 
 let dir: string;
@@ -297,6 +297,112 @@ describe("F2.5, F2.5a, F2.5b: a passing add", () => {
     const { f } = setup();
     delete f.configPath;
     expect(await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") })).toMatchObject({ status: 404 });
+  });
+});
+
+describe("F2.2: finding the clone of a repo", () => {
+  /** A home folder with `Developer/<names>` and the watched repo's parent `<dir>/work` (zeta's path is `<dir>/work/zeta`). */
+  function layout(developer: string[], work: string[] = []) {
+    const home = join(dir, "home");
+    mkdirSync(home);
+    for (const n of developer) mkdirSync(join(home, "Developer", n), { recursive: true });
+    for (const n of work) mkdirSync(join(dir, "work", n), { recursive: true });
+    mkdirSync(join(dir, "work", "zeta"), { recursive: true });
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, YAML(join(dir, "work", "zeta")));
+    return { home, file };
+  }
+
+  it("looks only one level inside the watched repos' parent folders and ~/Developer", async () => {
+    const { home, file } = layout(["near"], ["sibling"]);
+    mkdirSync(join(home, "Developer", "near", "deeper"));
+    mkdirSync(join(home, "Elsewhere", "far"), { recursive: true });
+    mkdirSync(join(dir, "other", "far"), { recursive: true });
+    const seen: string[] = [];
+    await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return null; }, home);
+    expect(seen.sort()).toEqual([join(home, "Developer", "near"), join(dir, "work", "sibling"), join(dir, "work", "zeta")].sort());
+  });
+
+  it("looks at no more than 100 folders", async () => {
+    const { home, file } = layout(Array.from({ length: 80 }, (_, i) => `a${i}`), Array.from({ length: 80 }, (_, i) => `b${i}`));
+    let seen = 0;
+    await findClones({ configPath: file }, "acme/gadget", async () => { seen++; return null; }, home);
+    expect(seen).toBe(100);
+  });
+
+  it("runs at most 8 git calls at a time, and does use all 8", async () => {
+    const { home, file } = layout(Array.from({ length: 40 }, (_, i) => `a${i}`));
+    let live = 0;
+    let peak = 0;
+    await findClones({ configPath: file }, "acme/gadget", async () => {
+      peak = Math.max(peak, ++live);
+      await new Promise((r) => setTimeout(r, 5));
+      live--;
+      return null;
+    }, home);
+    expect(peak).toBe(8);
+  });
+
+  it("returns only the folders of that repo, at most 3, and no other folder", async () => {
+    const { home, file } = layout(["g1", "g2", "g3", "g4", "other"]);
+    const found = await findClones({ configPath: file }, "Acme/Gadget", async (folder) => (/g\d$/.test(folder) ? "acme/gadget" : "acme/other"), home);
+    expect(found).toHaveLength(3);
+    for (const folder of found) expect(folder).toMatch(/Developer\/g\d$/);
+  });
+
+  it("finds a real clone by its origin in a watched repo's parent, and skips a clone of another repo", async () => {
+    const { home, file } = layout([]);
+    const real = join(dir, "work", "gadget");
+    execFileSync("git", ["init", "-q", real]);
+    execFileSync("git", ["-C", real, "remote", "add", "origin", "https://github.com/acme/gadget.git"]);
+    const other = join(dir, "work", "other");
+    execFileSync("git", ["init", "-q", other]);
+    execFileSync("git", ["-C", other, "remote", "add", "origin", "https://github.com/acme/other.git"]);
+    expect(await findClones({ configPath: file }, "acme/gadget", undefined, home)).toEqual([real]);
+  });
+
+  it("looks at a folder once when search folders overlap: a watched repo inside ~/Developer, or two watched repos sharing a parent", async () => {
+    const home = join(dir, "home");
+    mkdirSync(join(home, "Developer", "a"), { recursive: true });
+    mkdirSync(join(home, "Developer", "b"));
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: zeta/last\n    path: ${join(home, "Developer", "a")}\n  - github: acme/first\n    path: ${join(home, "Developer", "b")}\n`);
+    const seen: string[] = [];
+    const found = await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return folder.endsWith("/b") ? "acme/gadget" : null; }, home);
+    expect(seen.sort()).toEqual([join(home, "Developer", "a"), join(home, "Developer", "b")]);
+    expect(found).toEqual([join(home, "Developer", "b")]);
+  });
+
+  it("shares the 100-folder budget between the search places, so a big ~/Developer does not hide a watched repo's parent", async () => {
+    const { home, file } = layout(Array.from({ length: 120 }, (_, i) => `d${String(i).padStart(3, "0")}`), ["zz-clone"]);
+    const seen: string[] = [];
+    const found = await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return folder.endsWith("zz-clone") ? "acme/gadget" : null; }, home);
+    expect(found).toEqual([join(dir, "work", "zz-clone")]);
+    expect(seen.length).toBeLessThanOrEqual(100);
+  });
+
+  it("does not search your home folder or the filesystem root because a watched repo sits directly in one", async () => {
+    const home = join(dir, "home");
+    mkdirSync(join(home, "Documents"), { recursive: true });
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: zeta/last\n    path: ${join(home, "last")}\n  - github: acme/first\n    path: /first\n`);
+    const seen: string[] = [];
+    await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return null; }, home);
+    expect(seen).toEqual([]);
+  });
+
+  it("looks inside a folder that is a symlink to a clone", async () => {
+    const { home, file } = layout([]);
+    const real = join(dir, "elsewhere", "gadget");
+    mkdirSync(real, { recursive: true });
+    execFileSync("git", ["init", "-q", real]);
+    execFileSync("git", ["-C", real, "remote", "add", "origin", "https://github.com/acme/gadget.git"]);
+    symlinkSync(real, join(dir, "work", "gadget-link"));
+    expect(await findClones({ configPath: file }, "acme/gadget", undefined, home)).toEqual([join(dir, "work", "gadget-link")]);
+  });
+
+  it("finds nothing when the factory has no shipit.yml and ~/Developer is missing", async () => {
+    expect(await findClones({}, "acme/gadget", undefined, join(dir, "nohome"))).toEqual([]);
   });
 });
 

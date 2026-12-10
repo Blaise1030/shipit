@@ -180,6 +180,18 @@ export async function postRepo(token: string, body: { github: string; path: stri
 }
 
 /**
+ * GET /api/clones with the token (repos F2.2): the folders on this machine that are clones of `repo`, at most 3. Any
+ * answer but 200 is no folders (the owner types it instead); throws TokenRejected on 401.
+ */
+export async function fetchClones(token: string, repo: string): Promise<string[]> {
+  const res = await fetch(`/api/clones?github=${encodeURIComponent(repo)}`, { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (!res.ok) return [];
+  const reply = (await res.json().catch(() => ({}))) as { folders?: unknown };
+  return Array.isArray(reply.folders) ? reply.folders.filter((x): x is string => typeof x === "string") : [];
+}
+
+/**
  * POST /api/repos/labels with the token (repos F2.6): the label names created and the repo's new state, or the API's own reason word
  * for word, with any labels made before it failed and the repo's state after. Throws TokenRejected on 401.
  */
