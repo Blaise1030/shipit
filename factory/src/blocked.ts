@@ -3,14 +3,15 @@
 // A failure or a timeout: buildkit couldn't, so the factory blocks it with one comment.
 import type { Run, RunResult } from "./runner.ts";
 import type { Factory } from "./poll.ts";
-import type { Stage } from "./stages.ts";
+import type { Gate, Stage } from "./stages.ts";
 
 /** A report line other than BLOCKED: one the run ended with on purpose. */
 type Finished = { kind: "done" } | { kind: "questions" } | { kind: "awaitingApproval" } | { kind: "tracked" };
 type Unfinished = Exclude<RunResult, Finished>;
 export type Report = Extract<RunResult, Finished | { kind: "blocked" }>;
 
-export interface EndedRun { repo: string; issue: number; stage: Stage | null; run: Run }
+/** `gate`: the gate the run answered (stages.ts), which decides what a blocked stage keeps. */
+export interface EndedRun { repo: string; issue: number; stage: Stage | null; gate?: Gate; run: Run }
 
 /** Whether the run ended with a report line, rather than failing or timing out. */
 export function isReport(result: RunResult): result is Report {
@@ -31,14 +32,25 @@ function retryHow(f: Factory, stage: Stage | null): string {
 }
 
 /**
+ * The labels a run's issue loses when it is blocked (rule 6, F7.1): building, and a stage's awaiting
+ * approval, so the retry drafts the document again. A revise run keeps awaiting approval (and its
+ * changes requested), so its retry revises the same draft (F6.2).
+ */
+function freed(f: Factory, a: EndedRun): string[] {
+  const { building, awaitingApproval } = f.config.labels;
+  return a.stage === null || a.gate === "revise" ? [building] : [building, awaitingApproval];
+}
+
+/**
  * A run that ended with a report line the factory won't act on, for the reason `why`: one its stage
- * doesn't expect (a ready issue or request ending QUESTIONS, a spec ending DONE or BLOCKED), or a
- * QUESTIONS line naming issues that aren't questions. Blocked with one comment quoting the line and
- * saying why, in the same order as below.
+ * doesn't expect (a ready issue or request ending QUESTIONS, a spec ending DONE, any stage's BLOCKED
+ * other than a request's too big or criteria unclear), or a QUESTIONS line naming issues that aren't
+ * questions. Blocked with one comment quoting the line, saying why and how to retry (F7.1), in the
+ * same order as below.
  */
 export async function settleUnexpected(f: Factory, a: EndedRun, line: string, why: string): Promise<void> {
-  const { blocked, building } = f.config.labels;
-  await f.github.setLabels(a.repo, a.issue, [blocked], [building]);
+  const { blocked } = f.config.labels;
+  await f.github.setLabels(a.repo, a.issue, [blocked], freed(f, a));
   try {
     await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with this report, and ${why}:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage)}.\n\nLog: \`${a.run.logFile}\``);
   } catch (err) {
@@ -68,9 +80,9 @@ export async function settleUnfinished(f: Factory, a: EndedRun, result: Unfinish
     f.log(`${a.repo}#${a.issue} blocked: ${result.line}`);
     return;
   }
-  await f.github.setLabels(a.repo, a.issue, [blocked], [building]);
+  await f.github.setLabels(a.repo, a.issue, [blocked], freed(f, a));
   try {
-    await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile));
+    await f.github.comment(a.repo, a.issue, blockComment(result, a.run.logFile, retryHow(f, a.stage)));
   } catch (err) {
     f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }
@@ -106,7 +118,8 @@ function reason(result: Exclude<Unfinished, { kind: "blocked" }>): string {
   return `ended without a DONE or BLOCKED report (${exit})`;
 }
 
-export function blockComment(result: Exclude<Unfinished, { kind: "blocked" }>, logFile: string): string {
+/** `retry`: how the owner retries it (retryHow). */
+export function blockComment(result: Exclude<Unfinished, { kind: "blocked" }>, logFile: string, retry: string): string {
   const parts = [`shipit-factory: the run ${reason(result)}.`];
   if (result.kind === "failed") {
     if (result.tail.length === 0) {
@@ -118,6 +131,6 @@ export function blockComment(result: Exclude<Unfinished, { kind: "blocked" }>, l
       parts.push(`Last ${result.tail.length} lines of its final result:\n\n${fenced(text)}`);
     }
   }
-  parts.push(`Log: \`${logFile}\``);
+  parts.push(`To retry, ${retry}.`, `Log: \`${logFile}\``);
   return parts.join("\n\n");
 }

@@ -88,8 +88,8 @@ const CRITERIA_UNCLEAR = /^BLOCKED: criteria unclear; proposed: (.*\S.*)$/;
  * The labels the factory writes when a run of `stage` for `gate` reports `result` (the stage table),
  * or null when blocked.ts applies: a failure, a timeout, or a report its row doesn't expect. Too big
  * and criteria unclear are a request's expected endings: it moves to spec, or waits on its question
- * (rule 2). Any other BLOCKED request gets blocked here (buildkit commented why): a request keeps
- * its label while it runs, so without blocked the next poll would claim it again. A spec or plan's
+ * (rule 2). Any other BLOCKED is rule 6's, as for every stage: blocked.ts blocks it with a comment
+ * saying how to retry (F7.1). A spec or plan's
  * report removes changes requested (F6.2) and, unless it awaits approval again, awaiting approval
  * (rule 6); awaiting approval removes any approved and changes requested (rule 5).
  */
@@ -102,7 +102,7 @@ export function onReport(stage: Stage | null, result: RunResult, cfg: FactoryCon
     if (TOO_BIG.test(result.line)) return { add: [spec], remove: [building, request, blocked] };
     const unclear = CRITERIA_UNCLEAR.exec(result.line);
     if (unclear) return { add: [], remove: [building], createQuestion: unclear[1]!.trim() };
-    return { add: [blocked], remove: [building] };
+    return null;
   }
   if (stage === "plan" && gate === "approved") {
     if (result.kind === "tracked") return { add: [tracking], remove: [building, plan, awaitingApproval, approved, changesRequested] };
