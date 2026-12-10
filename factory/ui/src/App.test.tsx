@@ -82,19 +82,23 @@ describe("F3.10: after an action", () => {
 
 describe("F6.2: the page's refresh sends the ETag it last got", () => {
   it("sends If-None-Match with the last ETag; on 304 it keeps showing the state it has", async () => {
+    const replies = [
+      () => new Response(JSON.stringify(state("First title")), { status: 200, headers: { ETag: '"e1"' } }),
+      () => new Response(JSON.stringify(state("Second title")), { status: 200, headers: { ETag: '"e2"' } }),
+    ];
     const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
-      fetch.mock.calls.length === 1
-        ? new Response(JSON.stringify(state("First title")), { status: 200, headers: { ETag: '"e1"' } })
-        : new Response(null, { status: 304, headers: { ETag: '"e1"' } }));
+      (replies.shift() ?? (() => new Response(null, { status: 304, headers: { ETag: '"e2"' } })))());
     vi.stubGlobal("fetch", fetch);
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(fetch).toHaveBeenCalledTimes(3);
     expect(fetch.mock.calls[0]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t" } }));
     expect(fetch.mock.calls[1]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e1"' } }));
-    expect(screen.getByText("#8 First title")).toBeTruthy();
+    // The newest ETag, not the first one.
+    expect(fetch.mock.calls[2]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e2"' } }));
+    expect(screen.getByText("#8 Second title")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
@@ -102,6 +106,7 @@ describe("F6.2: the page's refresh sends the ETag it last got", () => {
 /** Hides or shows the page, as the browser does when the owner switches tabs. */
 function setVisible(visible: boolean): void {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (visible ? "visible" : "hidden") });
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => !visible });
   document.dispatchEvent(new Event("visibilitychange"));
 }
 

@@ -1,6 +1,6 @@
 // Slice 9 (#83): the page stays fast when left open. An unchanged state's refresh gets 304 with no
 // body (F6.2); a hidden tab makes no /api/state calls, and calls once as soon as it's shown (F6.7).
-// F6.6 (only the changed row re-renders) is proved by Graph.test.tsx's render count, so no counter ships.
+// F6.6 (only the changed row re-renders) is proved by Graph.memo.test.tsx's render count, so no counter ships.
 import { expect, test, type Page } from "@playwright/test";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
@@ -30,7 +30,7 @@ test("left open: an unchanged state's refresh gets 304; a hidden tab makes no /a
     const calls: { status: number; body: string; etag: string | undefined; ifNoneMatch: string | undefined }[] = [];
     page.on("response", async (res) => {
       if (new URL(res.url()).pathname !== "/api/state") return;
-      calls.push({ status: res.status(), body: res.status() === 304 ? "" : await res.text(), etag: res.headers()["etag"], ifNoneMatch: res.request().headers()["if-none-match"] });
+      calls.push({ status: res.status(), body: (await res.body().catch(() => Buffer.alloc(0))).toString(), etag: res.headers()["etag"], ifNoneMatch: res.request().headers()["if-none-match"] });
     });
     // The page's clock runs freely while it loads and the first poll lands, then pauses for the test to move it.
     await page.clock.install();
