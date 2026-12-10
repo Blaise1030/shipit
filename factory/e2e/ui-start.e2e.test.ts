@@ -56,8 +56,8 @@ describe("start tells the owner when the UI can't start", () => {
     expect(h.issues().find((i) => i.number === 5)?.labels).toEqual(["factory:ready"]);
     expect(h.calls("gh")).toEqual([]);
     expect(h.calls("claude")).toEqual([]);
-    // The one-factory lock is released: a later start isn't refused as "already running".
-    expect(h.run(["status"]).stdout).not.toMatch(/pid/);
+    // The one-factory lock (the status file) is released, so a later start isn't refused as already running.
+    expect(existsSync(join(h.home, ".shipit", "status.json"))).toBe(false);
   });
 
   it("F1.8: without ui/dist, prints how to build it instead of the UI line, serves the API but no page, and keeps polling", async () => {
@@ -73,15 +73,15 @@ describe("start tells the owner when the UI can't start", () => {
       // The API listens and still checks the token; there is no page.
       expect(await status(`http://127.0.0.1:${port}/api/state`)).toBe(401);
       expect(await status(`http://127.0.0.1:${port}/`)).toBe(404);
-      // Polls go on: the ready issue is built, and later polls keep writing the status file.
+      // Polls go on: the ready issue is built, and polls after it keep writing the status file.
       await expect.poll(() => h.calls("claude").length, { timeout: 15_000 }).toBe(1);
       const statusFile = join(h.home, ".shipit", "status.json");
       const lastPoll = () => (existsSync(statusFile) ? (JSON.parse(readFileSync(statusFile, "utf8")) as { lastPollAt: string | null }).lastPollAt : null);
-      const seen = lastPoll();
-      await expect.poll(lastPoll, { timeout: 10_000 }).not.toBe(seen);
+      const polls = new Set<string>();
+      await expect.poll(() => { const at = lastPoll(); if (at !== null) polls.add(at); return polls.size; }, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
     } finally {
-      const out = await factory.stop();
-      expect(out.stdout).not.toMatch(/^UI: /m);
+      await factory.stop();
     }
+    expect((await factory).stdout).not.toMatch(/^UI: /m);
   });
 });

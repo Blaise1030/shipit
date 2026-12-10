@@ -7,6 +7,7 @@ const empty = { etag: "e", lastPollAt: null, repos: [], rows: [] };
 
 beforeEach(() => {
   vi.useFakeTimers();
+  window.history.replaceState(null, "", "/");
   sessionStorage.setItem(TOKEN_KEY, "old");
 });
 afterEach(() => {
@@ -35,6 +36,45 @@ describe("F1.7: the factory restarted", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("opening the new URL in the same tab (only the fragment changes, no reload) takes its token and shows the state", async () => {
+    const replies = [new Response("Unauthorized\n", { status: 401 })];
+    const fetch = vi.fn(async () => replies.shift() ?? new Response(JSON.stringify(empty), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toBe("The factory restarted: open the URL it printed");
+
+    await act(async () => {
+      window.location.hash = "#token=beef";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    expect(fetch).toHaveBeenLastCalledWith("/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } }));
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBe("beef");
+    expect(window.location.hash).toBe("");
+  });
+
+  it("a failed connection (factory stopped, not yet back) keeps the token and keeps refreshing", async () => {
+    let calls = 0;
+    const fetch = vi.fn(async () => {
+      if (calls++ === 0) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(empty), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBe("old");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("No requests yet.")).toBeTruthy();
   });
 
   it("another failure keeps the token and keeps refreshing", async () => {

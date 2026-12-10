@@ -44,6 +44,11 @@ test("restarting start with the page open: the page clears its token and says to
     // A reload without the new URL has no token: the page asks for the printed URL.
     await page.reload();
     await expect(page.getByRole("alert")).toHaveText("Open the URL that shipit-factory start printed");
+    // Opening the new URL in this tab changes only the fragment (no reload); the page takes the new token.
+    await page.goto(await second.ui);
+    await expect(page.getByText("No requests yet.")).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(await page.evaluate(() => sessionStorage.getItem("shipit-token"))).toBe(fresh);
   } finally {
     await first.stop();
     await second?.stop();
