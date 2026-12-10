@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
 
-const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 
 type FakeIssue = Issue & { repo: string; labels: string[] };
 

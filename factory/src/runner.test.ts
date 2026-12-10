@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import { startRun, toRunResult } from "./runner.ts";
 
 // A zone far from UTC, so a log name stamped in local time can't pass.
@@ -31,7 +31,7 @@ describe("startRun", () => {
     worktreeRoot: join(root, "worktrees"),
     logDir: join(root, "logs"),
     models: {},
-    labels: { ready: "r", blocked: "b", building: "g", inReview: "i" },
+    labels: { ...DEFAULT_LABELS, ready: "r", blocked: "b", building: "g", inReview: "i" },
     allowedTools: ["Read", "Bash(git:*)"],
     repos: [],
     ...over,

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { FactoryConfig } from "./config.ts";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, runLoop, startupReport, type PollDeps } from "./poll.ts";
 import type { RunRequest, RunResult } from "./runner.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
-const LABELS = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
 
 function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
   return {

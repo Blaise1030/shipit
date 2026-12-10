@@ -5,7 +5,12 @@ import { createFactory, poll, startupReport, type PollDeps } from "./poll.ts";
 import { checkRepo, checkRepos, createMissingLabels, describeState, type HealthDeps } from "./repoHealth.ts";
 import type { RunResult } from "./runner.ts";
 
-const LABELS: Labels = { ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
+// Every role renamed, so a test can tell a configured name from a factory:* default.
+const LABELS: Labels = {
+  ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review",
+  request: "q:request", spec: "q:spec", plan: "q:plan", tracking: "q:tracking", question: "q:question",
+  answered: "q:answered", awaitingApproval: "q:awaiting", approved: "q:approved", changesRequested: "q:changes",
+};
 const REPO: RepoConfig = { github: "acme/widget", path: "/src/widget" };
 const TIP = "abc123";
 
@@ -38,7 +43,11 @@ describe("checkRepo", () => {
     expect(await checkRepo(REPO, LABELS, deps)).toEqual({ kind: "watching" });
     // Everything is read at the commit the fetch returned, not the clone's checkout.
     expect(reads.every((r) => r.startsWith(`${TIP}:`))).toBe(true);
-    expect(labelChecks).toEqual([["q:ready", "q:blocked", "q:building", "q:review"]]);
+    // Every role, the intake ones too, so a repo without the request label isn't watching.
+    expect(labelChecks).toEqual([[
+      "q:ready", "q:blocked", "q:building", "q:review", "q:request", "q:spec", "q:plan", "q:tracking",
+      "q:question", "q:answered", "q:awaiting", "q:approved", "q:changes",
+    ]]);
   });
 
   it("needs /shipkit init when neither AGENTS.md nor CLAUDE.md exists on the fetched tip", async () => {
@@ -203,7 +212,8 @@ describe("poll with repo health", () => {
     await poll(t.factory);
     expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
-    expect(new Set(t.seen)).toEqual(new Set(Object.values(LABELS)));
+    for (const label of t.seen) expect(Object.values(LABELS)).toContain(label);
+    for (const label of [LABELS.ready, LABELS.building, LABELS.blocked, LABELS.inReview]) expect(t.seen).toContain(label);
   });
 });
 
@@ -217,13 +227,11 @@ describe("createMissingLabels", () => {
     const lines: string[] = [];
     const config = { labels: LABELS, repos: [REPO, { github: "acme/gadget", path: "/g" }] } as FactoryConfig;
     expect(await createMissingLabels(config, github, (l) => lines.push(l), (l) => lines.push(`warn: ${l}`))).toBe(true);
-    expect(created).toEqual(["acme/gadget q:blocked", "acme/gadget q:building", "acme/gadget q:review"]);
-    expect(lines).toEqual([
-      "acme/widget  all labels present",
-      "acme/gadget  created q:blocked",
-      "acme/gadget  created q:building",
-      "acme/gadget  created q:review",
-    ]);
+    // Every role but the one gadget has, the intake ones too.
+    const made = Object.values(LABELS).filter((n) => n !== LABELS.ready);
+    expect(made).toContain("q:request");
+    expect(created).toEqual(made.map((n) => `acme/gadget ${n}`));
+    expect(lines).toEqual(["acme/widget  all labels present", ...made.map((n) => `acme/gadget  created ${n}`)]);
   });
 
   it("still does every other repo when one repo fails, and reports the failure", async () => {
