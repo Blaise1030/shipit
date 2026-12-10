@@ -1,6 +1,7 @@
 ---
 name: buildkit
-description: Use when the user types /buildkit, or asks to pick up one tracker item, issue, slice or well-defined task and take it to a ready-for-review PR — build it test-first, prove it, and loop on review — or to resume or re-review a PR already in progress. /shipkit calls it once per slice. Checks size first: an item with more than one outcome that could ship on its own is several PRs, and goes to /shipkit to be planned into slices.
+description: >
+  Use when the user types /buildkit, or asks to pick up one tracker item, issue, slice or well-defined task and take it to a ready-for-review PR — build it test-first, prove it, and loop on review — or to resume or re-review a PR already in progress. /shipkit calls it once per slice. Checks size first: an item with more than one outcome that could ship on its own is several PRs, and goes to /shipkit to be planned into slices.
 ---
 
 # Buildkit
