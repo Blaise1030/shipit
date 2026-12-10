@@ -50,7 +50,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     },
     async subIssues(_repo, parent) {
       if (fail.has(`subIssues ${parent}`)) throw new Error("HTTP 502");
-      return issues.filter((i) => i.parent === parent).map((i) => ({ number: i.number, state: i.state, labels: i.labels, body: i.body }));
+      return issues.filter((i) => i.parent === parent).map((i) => ({ repo: "acme/widget", number: i.number, state: i.state, labels: i.labels, body: i.body }));
     },
     async closeIssue(_repo, n, comment) {
       closed.push(n);

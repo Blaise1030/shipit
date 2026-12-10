@@ -11,7 +11,11 @@ import type { RunRequest, RunResult } from "./runner.ts";
 const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", tracking: "q:tracking" };
 const SLICE = "<!-- shipit-factory:slice -->";
 
-type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: string[]; actors?: Record<string, string> };
+/**
+ * `repo`: where the issue lives, default acme/widget; GitHub lets a parent have sub-issues from other repos.
+ * `actors`: who added each label (default `owner`); `removed`: labels whose latest event is a removal, by whom.
+ */
+type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: string[]; actors?: Record<string, string>; removed?: Record<string, string>; repo?: string };
 
 const issue = (number: number, labels: string[], over: Partial<FakeIssue> = {}): FakeIssue =>
   ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels, state: "OPEN", comments: [], author: "owner", ...over });
@@ -42,7 +46,7 @@ function memoryGitHub(issues: FakeIssue[]) {
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
     },
     async subIssues(_repo, parent) {
-      return issues.filter((i) => i.parent === parent).map((i) => ({ number: i.number, state: i.state, labels: i.labels, body: i.body, author: i.author }));
+      return issues.filter((i) => i.parent === parent).map((i) => ({ repo: i.repo ?? "acme/widget", number: i.number, state: i.state, labels: i.labels, body: i.body, author: i.author }));
     },
     async closeIssue(_repo, n, comment) {
       find(n).state = "CLOSED";
@@ -55,7 +59,8 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     missingLabels: async () => [],
     createLabels: async () => {},
-    labelActor: async (_repo, n, label) => find(n).actors?.[label] ?? "owner",
+    labelActor: async (_repo, n, label, change = "added") =>
+      change === "removed" ? find(n).removed?.[label] ?? null : find(n).removed?.[label] !== undefined ? null : find(n).actors?.[label] ?? "owner",
     viewer: async () => "factory-bot",
     permission: async (_repo, user) => (user === "owner" ? "admin" : "read"),
   };
@@ -165,6 +170,39 @@ describe("unblock", () => {
     await poll(f);
     expect(find(10).labels).toEqual([]);
     expect(edits).toEqual([]);
+  });
+
+  it("F8.2: a blocker in another repo (owner/name#n) counts as open, never as this repo's #n", async () => {
+    const { f, edits } = factory([issue(7, [LABELS.tracking]), slice(4, null, { state: "CLOSED" }), slice(8, null, { state: "CLOSED" }), slice(10, "#8, acme/api#4")]);
+    await poll(f);
+    expect(edits).toEqual([]);
+  });
+
+  it("F8.1: a slice that had ready before (its PR closed unmerged, or a human paused it) isn't readied again", async () => {
+    // #9 was readied once: the latest ready event on it is a removal. #10 never had ready.
+    const { f, edits } = factory([
+      issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }),
+      slice(9, "#8", { removed: { [LABELS.ready]: "owner" } }), slice(10, "#8"),
+    ]);
+    await poll(f);
+    expect(edits).toEqual([{ issue: 10, add: [LABELS.ready], remove: [] }]);
+  });
+
+  it("F9: a sub-issue from another repo is neither a slice nor a blocker, so its number never readies an issue here", async () => {
+    // acme/other#9 is a trusted, marked slice; acme/widget#9 (an outsider's issue, not a sub-issue) has the same number.
+    // acme/other#8 is closed, but this repo's #8 is still open.
+    const { f, edits } = factory([
+      issue(7, [LABELS.tracking]), slice(8, null), slice(10, "#8"),
+      slice(8, null, { repo: "acme/other", state: "CLOSED" }), slice(9, "#8", { repo: "acme/other", author: "factory-bot" }),
+    ]);
+    await poll(f);
+    expect(edits).toEqual([]);
+  });
+
+  it("F8.3: an open sub-issue from another repo still keeps the parent open", async () => {
+    const { f, find } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, null, { repo: "acme/other" })]);
+    await poll(f);
+    expect(find(7).state).toBe("OPEN");
   });
 
   it("F9: a marked slice opened by someone without write access is never readied, though its blockers closed", async () => {
