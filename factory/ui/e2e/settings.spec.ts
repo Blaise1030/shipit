@@ -70,7 +70,7 @@ test("Settings shows shipit.yml's settings, saves only what changed, and refuses
     await settings.getByLabel("Concurrency").fill("1");
     await models.getByLabel("Review model").fill("opus");
     await settings.getByRole("button", { name: "Save" }).click();
-    await expect(settings.getByRole("status")).toHaveText("Saved to shipit.yml");
+    await expect(settings.getByRole("status")).toHaveText("Saved to shipit.yml. It applies at the next poll.");
     expect(readFileSync(file, "utf8")).toBe(
       before.replace("concurrency: 2   # keep it low", "concurrency: 1   # keep it low").replace(`review: "sonnet"    #`, "review: opus    #"),
     );
