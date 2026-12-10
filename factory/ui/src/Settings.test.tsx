@@ -67,7 +67,9 @@ describe("the Settings tab", () => {
     const fetch = await open({ ...SETTINGS, labels: { ready: "factory:go" }, worktreeRoot: "/wt", logDir: "/logs", allowedTools: ["Bash"], ui: { port: 4870 } });
     const text = document.body.textContent ?? "";
     for (const hidden of ["factory:go", "/wt", "/logs", "Bash", "4870", "abel", "orktree", "llowed", "ort"]) expect(text, hidden).not.toContain(hidden);
-    expect(screen.getAllByRole("textbox").map(value)).not.toContain("/wt");
+    // Nor as the value of any field.
+    const shown = [...document.querySelectorAll("input, textarea, select")].map((el) => (el as HTMLInputElement).value);
+    for (const hidden of ["factory:go", "/wt", "/logs", "Bash", "4870"]) expect(shown, hidden).not.toContain(hidden);
     await save();
     expect(Object.keys(puts(fetch)[0]!.body as object).sort()).toEqual(["concurrency", "models", "pollIntervalSeconds", "repos", "runTimeoutMinutes"]);
   });
@@ -100,6 +102,8 @@ describe("the Settings tab", () => {
     const errors = [
       { path: "concurrency", message: "must be a whole number greater than 0" },
       { path: "repos[1].path", message: "must be an existing directory" },
+      // A path with no field on screen is still listed.
+      { path: "labels.blocked", message: "same name as labels.ready" },
     ];
     await open(SETTINGS, [{ status: 400, body: { errors } }, { status: 204 }]);
     fireEvent.change(screen.getByLabelText("Concurrency"), { target: { value: "0" } });
@@ -108,6 +112,7 @@ describe("the Settings tab", () => {
     expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "concurrency: must be a whole number greater than 0",
       "repos[1].path: must be an existing directory",
+      "labels.blocked: same name as labels.ready",
     ]);
     expect(screen.getByLabelText("Concurrency").getAttribute("aria-invalid")).toBe("true");
     expect(within(group("acme/gadget")).getByLabelText("Path").getAttribute("aria-invalid")).toBe("true");

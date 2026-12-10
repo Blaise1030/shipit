@@ -63,6 +63,8 @@ test("Settings shows shipit.yml's settings, saves only what changed, and refuses
       await expect(settings.getByLabel(hidden)).toHaveCount(0);
     }
     await expect(settings).not.toContainText("factory:go");
+    const shown = await settings.locator("input, textarea, select").evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+    for (const hidden of ["factory:go", "~/.shipit/worktrees", "~/.shipit/logs", "Read", "Grep", "0"]) expect(shown, hidden).not.toContain(hidden);
 
     // F5.2: save two changes: the file differs only in those two values, comments and spacing kept.
     await settings.getByLabel("Concurrency").fill("1");

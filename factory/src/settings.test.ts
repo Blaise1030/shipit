@@ -87,12 +87,30 @@ describe("writeSettings", () => {
     next.models = { build: "sonnet" };
     next.repos[0]!.models = {};
     expect(writeSettings(file, next, [])).toEqual({ ok: true });
-    const after = readFileSync(file, "utf8");
-    expect(readSettings(file)).toEqual({ ...next, repos: [{ github: "acme/widget", path: clone }, next.repos[1]] });
-    for (const comment of ["# Queue", "# keep it low", "# Models", "# main"]) expect(after).toContain(comment);
-    expect(after).toContain("ready: factory:go");
-    for (const kept of ["worktreeRoot: ~/wt", "logDir: ~/logs", "allowedTools:", "port: 0"]) expect(after).toContain(kept);
-    expect(after.indexOf("concurrency")).toBeLessThan(after.indexOf("models:"));
+    // A key added or removed: yaml writes the file again, comments kept (a removed key's own comment goes with it),
+    // spacing before a comment made one space, new keys last.
+    expect(readFileSync(file, "utf8")).toBe(`# Queue
+concurrency: 2 # keep it low
+pollIntervalSeconds: 600
+
+# Models
+models:
+  build: sonnet
+labels:
+  ready: factory:go
+worktreeRoot: ~/wt
+logDir: ~/logs
+allowedTools: [ Read ]
+ui:
+  port: 0
+repos:
+  - github: acme/widget # main
+    path: ${clone}
+  - github: acme/gadget
+    path: ~/src/gadget
+runTimeoutMinutes: 30
+budgetUsd: 4
+`);
   });
 
   it("F5.2: saving the values it read leaves the file byte for byte as it was", () => {
@@ -101,14 +119,12 @@ describe("writeSettings", () => {
     expect(readFileSync(file, "utf8")).toBe(YAML(clone));
   });
 
-  it("F5.2: a repo removed from the middle keeps the comments of the repos left", () => {
-    writeFileSync(file, YAML(clone));
-    const next = SETTINGS(clone);
-    next.repos = [next.repos[1]!];
-    next.repos[0]!.path = clone;
+  it("F5.2: a repo removed from the middle takes its own comment with it; the repos left keep theirs", () => {
+    const three = (middle: string) => `repos:\n  - github: acme/widget # first\n    path: ${clone}\n${middle}  - github: acme/sprocket # third\n    path: ${clone}\n`;
+    writeFileSync(file, three(`  - github: acme/gadget # middle\n    path: ${clone}\n`));
+    const next: Settings = { ...SETTINGS(clone), concurrency: 3, pollIntervalSeconds: 60, models: {}, repos: [{ github: "acme/widget", path: clone }, { github: "acme/sprocket", path: clone }] };
     expect(writeSettings(file, next, [])).toEqual({ ok: true });
-    expect(readSettings(file).repos).toEqual([{ github: "acme/gadget", path: clone }]);
-    expect(readFileSync(file, "utf8")).toContain("# Queue");
+    expect(readFileSync(file, "utf8")).toBe(three(""));
   });
 
   it("F5.2: writes a new file and renames it over the old one, so a reader never sees half a file, and keeps its mode", () => {
