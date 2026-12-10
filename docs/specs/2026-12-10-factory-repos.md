@@ -1,6 +1,6 @@
 # Factory: add repos from GitHub
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Tracker: none yet (filed with the plan)
 - Areas: `factory/src/` (`api.ts`, `server.ts`, `github.ts`, `settings.ts`, `repoHealth.ts`, `graph.ts`, NEW `repos.ts`), `factory/ui/` (NEW Repos tab, New request form's repo list, `App.tsx` tab shell), `factory/e2e/harness/` (fake `gh repo list`, `gh api user/orgs`, `gh repo view`), `factory/AGENTS.md`
 - Part 5. Builds on [factory-ui](2026-12-10-factory-ui.md) (**P3**): P3-F5 edits the repos already in `shipit.yml` but can't add one, so New request lists one repo. Ids **P1-F…**, **P2-F…**, **P3-F…** are in [factory-loop](2026-12-10-factory-loop.md), [factory-intake](2026-12-10-factory-intake.md) and P3. This is the shipit factory's dashboard; tabsh's factory mode is separate.
@@ -86,7 +86,7 @@ Rejected:
 
 ## Open questions
 
-Two decisions for the owner, each with my recommendation:
+The owner approved both on 2026-12-10, each as recommended:
 1. Look for the clone only in the watched repos' parent folders and `~/Developer` (recommended), or anywhere under the home folder (slower, wider).
 2. **Create labels** is a button on the repo's row (recommended), or an automatic step of Add (it would write to a repo before the owner has seen its state).
 
