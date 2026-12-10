@@ -16,13 +16,18 @@ const MARKER = "<!-- shipit-factory:awaiting -->";
 const PR = `https://github.com/${w}/pull/20`;
 const SHA_TIE_ORDER = "9935c5520055";
 
-type Comment = { author: string | null; body: string };
+type Comment = { author: string | null; body: string; createdAt?: string };
 type FakeIssue = Issue & { comments: Comment[]; state?: "OPEN" | "CLOSED" };
+
+/** A clock for comments: each one posted is a second after the last, from 2026-12-10. */
+let clock = 0;
+const nextTime = () => new Date(Date.UTC(2026, 11, 10) + 1000 * ++clock).toISOString();
 
 /**
  * One repo's issues in memory, a PR among them (GitHub serves a PR as an issue too): setLabels really
- * changes them and comment really posts, as `factory`, the factory's own login. `failLabels` makes the
- * next that many setLabels calls throw. `events` is the label events feed: empty unless a test fills it.
+ * changes them and comment really posts, as `factory`, the factory's own login, at the next clock time.
+ * `failLabels` makes the next that many setLabels calls throw. `events` is the label events feed: empty
+ * unless a test fills it.
  */
 function memoryGitHub(issues: FakeIssue[]) {
   const calls: string[] = [];
@@ -49,9 +54,10 @@ function memoryGitHub(issues: FakeIssue[]) {
       const i = find(n);
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
     },
-    async comment(_repo, n, body) { calls.push(`comment ${n}`); find(n).comments.push({ author: "factory", body }); },
+    async comment(_repo, n, body) { calls.push(`comment ${n}`); find(n).comments.push({ author: "factory", body, createdAt: nextTime() }); },
     async hasCommentWithMarker(_repo, n, marker) { return find(n).comments.some((c) => c.body.includes(marker)); },
-    async comments(_repo, n) { return find(n).comments; },
+    // Like a network read: what was there when asked, answered a little later.
+    async comments(_repo, n) { const seen = [...find(n).comments]; await new Promise((r) => setTimeout(r, 5)); return seen; },
     linkedPr: async () => null,
     missingLabels: async () => [], createLabels: async () => {},
     createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
@@ -63,7 +69,7 @@ function memoryGitHub(issues: FakeIssue[]) {
 }
 
 const awaitingComment = (doc: "spec" | "plan", pr = PR, author = "factory"): Comment =>
-  ({ author, body: `${MARKER}\nThe ${doc} is ready for your approval.\n\n- Document: \`docs/${doc}s/x.md\`\n- PR: ${pr}\n` });
+  ({ author, createdAt: nextTime(), body: `${MARKER}\nThe ${doc} is ready for your approval.\n\n- Document: \`docs/${doc}s/x.md\`\n- PR: ${pr}\n` });
 
 /** A spec or plan awaiting approval, with the factory's awaiting comment naming PR #20. */
 const awaiting = (number: number, stage: string, labels: string[] = []): FakeIssue => ({
@@ -191,6 +197,34 @@ describe("POST /api/actions: approve and request changes", () => {
     expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 204 });
     expect(commentsOf(issues, 20)).toHaveLength(1);
     expect(labelsOf(issues, 8)).toEqual([plan, AWAIT, CHANGES]);
+  });
+
+  it("F3.8: only the factory's own marked comment since the latest awaiting comment counts as already posted", async () => {
+    const issues = [awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+    const marker = uiMarker("requestChanges", "Tie order?");
+    // Someone else planted the marker on the PR: it doesn't stop the owner's comment.
+    issues[1]!.comments.push({ author: "mallory", body: `planted\n${marker}`, createdAt: nextTime() });
+
+    expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 204 });
+    expect(issues[1]!.comments.filter((c) => c.author === "factory").map((c) => c.body)).toEqual([`Tie order?\n\n${marker}`]);
+
+    // The revise run ends awaiting approval again, on the same PR: a new round. The same text is a new request, posted again.
+    issues[0]!.labels = [plan, AWAIT];
+    issues[0]!.comments.push(awaitingComment("plan"));
+    expect(await act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" })).toEqual({ status: 204 });
+    expect(issues[1]!.comments.filter((c) => c.author === "factory")).toHaveLength(2);
+  });
+
+  it("F3.8: two requests at once for the same issue post one comment", async () => {
+    const issues = [awaiting(8, plan), pr20()];
+    const gh = memoryGitHub(issues);
+    const f = factory(gh.github);
+    const send = () => act(f, { repo: w, issue: 8, action: "requestChanges", text: "Tie order?" });
+
+    expect(await Promise.all([send(), send()])).toEqual([{ status: 204 }, { status: 204 }]);
+    expect(commentsOf(issues, 20)).toHaveLength(1);
   });
 
   it("F3.8: the ui marker is the action and the first 12 hex of the text's sha256", () => {

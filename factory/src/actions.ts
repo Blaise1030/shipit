@@ -4,7 +4,7 @@
 // label, records the label as the factory's own, and marks the node pending until the next poll.
 // server.ts has already checked the Host, Origin and token.
 import { createHash } from "node:crypto";
-import { revisePr } from "./gates.ts";
+import { awaitingRound } from "./gates.ts";
 import type { Factory } from "./poll.ts";
 import { conflicting, stageOf, type Stage } from "./stages.ts";
 import { markPending, waitOf } from "./status.ts";
@@ -80,13 +80,18 @@ async function run(f: Factory, { repo, issue, action, text }: Parsed): Promise<A
 
   const label = action === "approve" ? approved : changesRequested;
   if (action === "requestChanges") {
-    // F3.2: on the feature's PR, the one the factory's own awaiting comment names (P2-F5.1); revisePr checks it is this repo's.
-    const prUrl = await revisePr(f.github, repo, issue);
-    if (prUrl === null) return stale("no PR in the factory's awaiting comment");
-    const pr = Number(/\/pull\/(\d+)$/.exec(prUrl)![1]);
+    // F3.2: on the feature's PR, the one the factory's own awaiting comment names (P2-F5.1, as revisePr reads it).
+    const round = await awaitingRound(f.github, repo, issue);
+    if (round === null) return stale("no PR in the factory's awaiting comment");
+    const pr = Number(/\/pull\/(\d+)$/.exec(round.prUrl)![1]);
     const marker = uiMarker(action, text);
-    // F3.8: a resend after a failed label finds its comment and doesn't post it again.
-    if (!(await f.github.hasCommentWithMarker(repo, pr, marker))) await f.github.comment(repo, pr, `${text}\n\n${marker}`);
+    // F3.8: a resend after a failed label finds its comment and doesn't post it again. Only the
+    // factory's own comment counts (anyone can write the marker), and only one from this review round:
+    // the same text in a later round is a new request.
+    const me = (await f.github.viewer()).toLowerCase();
+    const posted = (await f.github.comments(repo, pr)).some((c) =>
+      c.author?.toLowerCase() === me && c.body.includes(marker) && (round.since === null || c.createdAt === undefined || c.createdAt >= round.since));
+    if (!posted) await f.github.comment(repo, pr, `${text}\n\n${marker}`);
     try {
       await f.github.setLabels(repo, issue, [label], []);
     } catch (err) {

@@ -15,7 +15,8 @@ export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
  */
 export interface SubIssue { repo: string; number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string }
 
-export interface Comment { author: string | null; body: string }
+/** `createdAt`: when it was posted (ISO 8601), when gh says. */
+export interface Comment { author: string | null; body: string; createdAt?: string }
 
 export interface GitHub {
   /** Issues in `repo` carrying `label`, open ones unless `state` is "all": one `gh issue list` call. */
@@ -163,8 +164,8 @@ export function createGitHub(): GitHub {
     },
     async comments(repo, issue) {
       const out = await gh(["issue", "view", String(issue), "-R", repo, "--json", "comments"]);
-      type Listed = { body: string; author?: { login: string } | null };
-      return (JSON.parse(out) as { comments: Listed[] }).comments.map((c) => ({ author: c.author?.login ?? null, body: c.body }));
+      type Listed = { body: string; author?: { login: string } | null; createdAt?: string };
+      return (JSON.parse(out) as { comments: Listed[] }).comments.map((c) => ({ author: c.author?.login ?? null, body: c.body, ...(c.createdAt ? { createdAt: c.createdAt } : {}) }));
     },
     async missingLabels(repo, names) {
       const out = await gh(["label", "list", "-R", repo, "--json", "name", "--limit", "1000"]);

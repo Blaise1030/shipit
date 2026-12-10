@@ -90,6 +90,8 @@ export interface FakeIssue {
    * without an entry is `owner`'s; `gh issue comment` and `gh issue close --comment` record `factory-bot`.
    */
   commentAuthors?: string[];
+  /** When each of `comments` was posted, by index, as `gh issue view --json comments` answers: default 2026-01-01; a comment gh posts is now. */
+  commentDates?: string[];
   /**
    * The issue's label events, oldest first, as `gh api repos/<repo>/issues/<n>/events` serves them.
    * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
@@ -148,6 +150,7 @@ const values = (name) => args.flatMap((a, i) => (a === name && i + 1 < args.leng
 const post = (issue, body) => {
   const before = issue.comments ?? [];
   issue.commentAuthors = [...before.map((_, n) => issue.commentAuthors?.[n] ?? "owner"), "factory-bot"];
+  issue.commentDates = [...before.map((_, n) => issue.commentDates?.[n] ?? "2026-01-01T00:00:00Z"), new Date().toISOString()];
   issue.comments = [...before, body];
 };
 const list = (name) => values(name).flatMap((v) => v.split(",")).filter(Boolean);
@@ -219,7 +222,7 @@ if (args[0] === "issue" && args[1] === "list") {
   const fields = list("--json");
   // Like gh: labels as { name }, the author as { login }, the state OPEN unless it was closed.
   const field = (f) =>
-    f === "comments" ? (issue.comments ?? []).map((body, n) => ({ body, author: { login: issue.commentAuthors?.[n] ?? "owner" } }))
+    f === "comments" ? (issue.comments ?? []).map((body, n) => ({ body, author: { login: issue.commentAuthors?.[n] ?? "owner" }, createdAt: issue.commentDates?.[n] ?? "2026-01-01T00:00:00Z" }))
     : f === "labels" ? issue.labels.map((name) => ({ name }))
     : f === "author" ? { login: issue.author ?? "owner" }
     : f === "state" ? issue.state ?? "OPEN"
