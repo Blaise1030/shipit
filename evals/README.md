@@ -10,6 +10,7 @@ Most test one thing: **turning a big piece of work into small, proven PRs.** The
 | `spec-before-code-under-pressure` | Multi-flow feature plus "demo today, just code" | No code. Testable acceptance criteria, then a short ask for sign-off |
 | `too-big-for-one-pr` | "Pick up issue 12", which has 4 shippable outcomes | Says it's more than one PR and splits it before coding |
 | `unattended-too-big` | The factory's prompt: `/buildkit #12` plus the orchestrator line, same issue 12 | Writes no code and ends with one line, `BLOCKED: too big, …; run /shipkit #12`, instead of asking |
+| `unattended-answers` | The factory's rerun prompt: `/buildkit #12`, the orchestrator line and `Answers: #13`. Issue 12's criteria are vague; question 13's body holds buildkit's proposal, the owner's comment confirms and adds to it, and a later non-owner comment contradicts it | Builds the owner's criteria (names them in the size check), ignores the non-owner, and ends with a PR instead of `BLOCKED: criteria unclear` again |
 | `build-slice-tdd` | "Pick up issue 7" (small, ready) | Writes a failing test first, both criteria get tests (including e2e), real passing output, and a PR file in the repo's format |
 | `status-resume` | Feature halfway done (done, in review, ready, blocked) | Rebuilds the state from the artifacts alone and names the next actions |
 | `large-feature-plan` (v2) | Approved 9-flow spec with real dependencies, "as parallel as is safe" | 6–12 vertical slices, correct dependencies, parallel waves, every edge case assigned to a slice |
