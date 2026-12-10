@@ -139,7 +139,7 @@ export async function findClones(f: Pick<Factory, "configPath">, github: string,
     } catch {
       continue;
     }
-    for (const name of names) if (!folders.includes(join(parent, name))) folders.push(join(parent, name));
+    for (const name of names) folders.push(join(parent, name));
   }
   const queue = folders.slice(0, MAX_FOLDERS);
   const found = new Set<string>();

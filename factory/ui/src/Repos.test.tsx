@@ -217,6 +217,37 @@ describe("Add finds the clone (F2.2)", () => {
   });
 });
 
+describe("Add finds the clone: failures and stale answers (F2.2)", () => {
+  it("a failed clones lookup leaves the form open and empty, and Confirm still adds", async () => {
+    const fetch = await open();
+    const original = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (path: string, init?: RequestInit) => (path.startsWith("/api/clones") ? new Response("boom", { status: 500 }) : original(path, init)));
+    const row = within(others()).getByText("acme/newer").closest("li")!;
+    await act(async () => { fireEvent.click(within(row).getByRole("button", { name: "Add" })); });
+    expect((screen.getByLabelText("Local folder") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/src/newer" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
+    expect(within(watching()).getByText("acme/newer")).toBeTruthy();
+  });
+
+  it("a slow answer for a repo whose form was closed does not fill the form of another repo", async () => {
+    const fetch = await open();
+    const original = fetch.getMockImplementation()!;
+    let release: () => void = () => {};
+    const slow = new Promise<void>((r) => { release = r; });
+    fetch.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/clones?github=acme%2Fnewer") { await slow; return new Response(JSON.stringify({ folders: ["/dev/newer"] }), { status: 200 }); }
+      return original(path, init);
+    });
+    const rowOf = (name: string) => within(others()).getByText(name).closest("li")!;
+    fireEvent.click(within(rowOf("acme/newer")).getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(within(rowOf("me/Notes")).getByRole("button", { name: "Add" }));
+    await act(async () => { release(); });
+    expect((screen.getByLabelText("Local folder") as HTMLInputElement).value).toBe("");
+  });
+});
+
 describe("Add a repo that is not in the list (F1.3b)", () => {
   const search = (text: string) => fireEvent.change(screen.getByRole("searchbox", { name: "Search your repositories" }), { target: { value: text } });
 
@@ -242,7 +273,8 @@ describe("Add a repo that is not in the list (F1.3b)", () => {
     await open();
     for (const text of ["someone", "someone/", "/else", "a b/c", "a/b/c", "--help/x", "ME/notes", "acme/newer", "ACME/First"]) {
       search(text);
-      expect(within(others()).queryByRole("button", { name: /^Add \S+\/\S+$/ }), text).toBeNull();
+      // The row buttons are named just "Add"; any other button starting with Add is an offer.
+      expect(within(others()).queryByRole("button", { name: /^Add\s+\S/ }), text).toBeNull();
     }
   });
 });

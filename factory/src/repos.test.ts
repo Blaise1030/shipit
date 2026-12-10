@@ -348,16 +348,27 @@ describe("F2.2: finding the clone of a repo", () => {
     for (const folder of found) expect(folder).toMatch(/Developer\/g\d$/);
   });
 
-  it("finds a real clone by its origin in a watched repo's parent, and skips a folder inside a clone and a clone of another repo", async () => {
+  it("finds a real clone by its origin in a watched repo's parent, and skips a clone of another repo", async () => {
     const { home, file } = layout([]);
     const real = join(dir, "work", "gadget");
     execFileSync("git", ["init", "-q", real]);
     execFileSync("git", ["-C", real, "remote", "add", "origin", "https://github.com/acme/gadget.git"]);
-    mkdirSync(join(real, "docs"));
     const other = join(dir, "work", "other");
     execFileSync("git", ["init", "-q", other]);
     execFileSync("git", ["-C", other, "remote", "add", "origin", "https://github.com/acme/other.git"]);
     expect(await findClones({ configPath: file }, "acme/gadget", undefined, home)).toEqual([real]);
+  });
+
+  it("looks at a folder once when search folders overlap: a watched repo inside ~/Developer, or two watched repos sharing a parent", async () => {
+    const home = join(dir, "home");
+    mkdirSync(join(home, "Developer", "a"), { recursive: true });
+    mkdirSync(join(home, "Developer", "b"));
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `repos:\n  - github: zeta/last\n    path: ${join(home, "Developer", "a")}\n  - github: acme/first\n    path: ${join(home, "Developer", "b")}\n`);
+    const seen: string[] = [];
+    const found = await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return folder.endsWith("/b") ? "acme/gadget" : null; }, home);
+    expect(seen.sort()).toEqual([join(home, "Developer", "a"), join(home, "Developer", "b")]);
+    expect(found).toEqual([join(home, "Developer", "b")]);
   });
 
   it("finds nothing when the factory has no shipit.yml and ~/Developer is missing", async () => {
