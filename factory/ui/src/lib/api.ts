@@ -31,7 +31,8 @@ export class TokenRejected extends Error {
 export async function fetchState(token: string): Promise<State> {
   const res = await fetch("/api/state", { headers: { "X-Shipit-Token": token } });
   if (res.status === 401) {
-    sessionStorage.removeItem(TOKEN_KEY);
+    // Only if it is still the stored one: a new URL opened meanwhile stored a newer token.
+    if (sessionStorage.getItem(TOKEN_KEY) === token) sessionStorage.removeItem(TOKEN_KEY);
     throw new TokenRejected();
   }
   if (!res.ok) throw new Error(`GET /api/state: ${res.status}`);

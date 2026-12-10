@@ -59,6 +59,29 @@ describe("F1.7: the factory restarted", () => {
     expect(window.location.hash).toBe("");
   });
 
+  it("a 401 for the old token that lands after the new URL was opened keeps the new token", async () => {
+    let answerOld: (r: Response) => void = () => {};
+    const fetch = vi.fn((_url: string, init: RequestInit) =>
+      (init.headers as Record<string, string>)["X-Shipit-Token"] === "old"
+        ? new Promise<Response>((resolve) => { answerOld = resolve; })
+        : Promise.resolve(new Response(JSON.stringify(empty), { status: 200 })));
+    vi.stubGlobal("fetch", fetch);
+
+    render(<App />);
+    await act(async () => {
+      window.location.hash = "#token=beef";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      answerOld(new Response("Unauthorized\n", { status: 401 }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionStorage.getItem(TOKEN_KEY)).toBe("beef");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("No requests yet.")).toBeTruthy();
+  });
+
   it("a failed connection (factory stopped, not yet back) keeps the token and keeps refreshing", async () => {
     let calls = 0;
     const fetch = vi.fn(async () => {
