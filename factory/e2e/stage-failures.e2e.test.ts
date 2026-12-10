@@ -61,10 +61,12 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
       expect(issue(n).comments![0], `#${n}`).toContain(RETRY);
     }
 
-    // F7.2: blocked, neither runs again.
+    // F7.2: blocked, neither runs again, and neither gets another comment.
     start(2);
     expect(prompts(7)).toHaveLength(1);
     expect(prompts(8)).toHaveLength(1);
+    expect(issue(7).comments).toHaveLength(1);
+    expect(issue(8).comments).toHaveLength(1);
 
     // F7.3: the owner removes #7's blocked; mallory (read access) removes #8's. Only #7's spec runs again.
     unblock(7, "owner");
@@ -76,8 +78,13 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
     expect(issue(7).labels).toEqual([SPEC, AWAITING]);
     expect(prompts(8)).toHaveLength(1);
     expect(issue(8).labels).toEqual([PLAN, APPROVED]);
-    const untrusted = issue(8).comments!.filter((c) => c.includes(UNTRUSTED));
-    expect(untrusted).toHaveLength(1);
-    expect(untrusted[0]).toContain(`\`${BLOCKED}\``);
+    const untrusted = () => issue(8).comments!.filter((c) => c.includes(UNTRUSTED));
+    expect(untrusted()).toHaveLength(1);
+    expect(untrusted()[0]).toContain(`\`${BLOCKED}\``);
+
+    // Later polls still ignore mallory's removal, and don't say so again.
+    start(2);
+    expect(prompts(8)).toHaveLength(1);
+    expect(untrusted()).toHaveLength(1);
   }, 120_000);
 });
