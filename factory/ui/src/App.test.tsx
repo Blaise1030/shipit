@@ -42,5 +42,9 @@ describe("F6.3: the page refreshes", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetch).toHaveBeenCalledTimes(3);
+    // Every refresh sends the token.
+    for (const call of fetch.mock.calls as unknown as [string, RequestInit][]) {
+      expect(call).toEqual(["/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "t" } })]);
+    }
   });
 });

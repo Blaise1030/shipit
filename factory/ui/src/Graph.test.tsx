@@ -43,8 +43,11 @@ describe("F2.3: the Graph tab", () => {
     expect(spec.getAttribute("target")).toBe("_blank");
     expect(spec.getAttribute("rel")).toBe("noopener noreferrer");
     expect(spec.getAttribute("data-state")).toBe("yourTurn");
-    // A next node has nowhere to go yet: it isn't a link.
-    expect(within(rows[0]!).getAllByRole("link")).toHaveLength(3);
+    // A next node has nowhere to go yet: it isn't a link. Each other node links to its own issue.
+    expect(within(rows[0]!).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "https://github.com/acme/widget/issues/7", "https://github.com/acme/widget/issues/9", "https://github.com/acme/widget/issues/7",
+    ]);
+    for (const a of screen.getAllByRole("link")) expect(a.getAttribute("target")).toBe("_blank");
   });
 
   it("says so when there are no requests", () => {

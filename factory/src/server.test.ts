@@ -120,7 +120,8 @@ describe("the UI server", () => {
   it("F1.2: listens on 127.0.0.1 only, so no other address reaches it", async () => {
     const port = await serve(factory(countingGitHub().github));
     expect(await connects("127.0.0.1", port)).toBe(true);
-    const others = ["::1", ...Object.values(networkInterfaces()).flat().filter((i) => i && !i.internal).map((i) => i!.address)];
+    // 127.0.0.2 is loopback on Linux too, so it tells 127.0.0.1 from 0.0.0.0 even on a machine with no other interface.
+    const others = ["::1", "127.0.0.2", ...Object.values(networkInterfaces()).flat().filter((i) => i && !i.internal).map((i) => i!.address)];
     const reached = await Promise.all(others.map(async (address) => [address, await connects(address, port)] as const));
     expect(reached.filter(([, ok]) => ok)).toEqual([]);
   });
@@ -159,6 +160,9 @@ describe("the UI server", () => {
     }
     // Checked before the token: no hint whether a token is right.
     expect((await get(port, "/api/state", { Origin: "http://evil.test" })).status).toBe(403);
+    // The page too, and a request with no Host at all.
+    expect((await get(port, "/", { Origin: "http://evil.test" })).status).toBe(403);
+    expect((await get(port, "/", { Host: "" })).status).toBe(403);
   });
 
   it("F6.1: GET /api/state answers the state the last poll built, from memory, with its ETag, and runs no gh command", async () => {
