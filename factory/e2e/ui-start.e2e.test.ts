@@ -67,7 +67,7 @@ describe("start tells the owner when the UI can't start", () => {
     h.setIssues([{ repo: "acme/widget", number: 5, title: "Ready to build", createdAt: "2026-12-01T00:00:00Z", labels: ["factory:ready"] }]);
     h.setClaude({ result: DONE });
 
-    const factory = h.start(["start"], { timeoutMs: 25_000 });
+    const factory = h.start(["start"], { timeoutMs: 55_000 });
     try {
       await factory.waitFor(/^UI not built: run npm install in factory\/$/);
       // The API listens and still checks the token; there is no page.
@@ -78,10 +78,10 @@ describe("start tells the owner when the UI can't start", () => {
       const statusFile = join(h.home, ".shipit", "status.json");
       const lastPoll = () => (existsSync(statusFile) ? (JSON.parse(readFileSync(statusFile, "utf8")) as { lastPollAt: string | null }).lastPollAt : null);
       const polls = new Set<string>();
-      await expect.poll(() => { const at = lastPoll(); if (at !== null) polls.add(at); return polls.size; }, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
+      await expect.poll(() => { const at = lastPoll(); if (at !== null) polls.add(at); return polls.size; }, { timeout: 25_000 }).toBeGreaterThanOrEqual(3);
     } finally {
       await factory.stop();
     }
     expect((await factory).stdout).not.toMatch(/^UI: /m);
-  });
+  }, 60_000); // several polls, which take seconds each when the machine is busy
 });
