@@ -39,7 +39,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
     createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
-    viewer: async () => "owner",
+    viewer: async () => "owner", comments: async () => [],
     permission: async () => "admin",
   };
   return { github, issues, listCalls };
@@ -194,7 +194,7 @@ describe("poll", () => {
       createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
-      viewer: async () => "owner",
+      viewer: async () => "owner", comments: async () => [],
       permission: async () => "admin",
     };
     const { d, requests } = deps(github);
@@ -325,7 +325,9 @@ describe("start", () => {
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.answered))).toHaveLength(3);
     // Plus the one start-up scan for leftover building issues, and nothing else.
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
-    expect(gh.listCalls).toHaveLength(25);
+    // awaiting approval, for the gates (F5.2, F6.3).
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.awaitingApproval))).toHaveLength(3);
+    expect(gh.listCalls).toHaveLength(28);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

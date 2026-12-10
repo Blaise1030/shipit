@@ -12,6 +12,7 @@ import { lastState } from "./repoHealth.ts";
 import type { Run } from "./runner.ts";
 import { conflicting, stageOf, type Stage } from "./stages.ts";
 import { questionsOf } from "./questions.ts";
+import { trusted } from "./trust.ts";
 
 export interface IssueRef { number: number; title: string }
 /** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
@@ -196,10 +197,11 @@ const nums = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
 /**
  * F12.1: the stage's issue's wait, as printed. Running, conflicting, blocked and awaiting approval
  * come from the labels the list already read. A tracking feature costs one sub-issue list; any other
- * stage costs one, plus one events read per closed question with answered (`questionsOf`'s trust check).
+ * stage costs one, plus one events read per closed question with answered (`questionsOf`'s trust check),
+ * and one for the gate label of a document awaiting approval (`trusted`).
  */
 async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
-  const { building, blocked, awaitingApproval, changesRequested, question } = f.config.labels;
+  const { building, blocked, awaitingApproval, approved, changesRequested, question } = f.config.labels;
   if (labels.includes(building) || mine.includes(issue)) return "running";
   // Rule 4: the queue never claims it, and has commented which labels to remove.
   const conflict = conflicting(labels, f.config);
@@ -211,8 +213,14 @@ async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, lab
     const open = slices.filter((s) => s.state === "OPEN").map((s) => s.number).sort((a, b) => a - b);
     return `waits for slices ${open.length ? `${nums(open)} ` : ""}(${slices.length - open.length} of ${slices.length} closed)`;
   }
-  // Rule 2: changes requested makes it runnable again, so it waits for a slot like any other.
-  if (labels.includes(awaitingApproval) && !labels.includes(changesRequested)) return `waits for your approval (${stage})`;
+  // Rules 2 and 5: a gate a collaborator set (F9) makes it runnable again (changes requested: a revise;
+  // a plan's approval: tracking; a spec's approval moves it to plan first), so it waits for a slot like
+  // any other. With no gate, or one from a user without write access, the document waits for the owner.
+  if (labels.includes(awaitingApproval)) {
+    // An untrusted change request counts as absent (F9.1), as for the claim (gates.ts trustedGate).
+    const set = async (gate: string) => labels.includes(gate) && (await trusted(f.github, repo, issue, gate));
+    if (!(await set(changesRequested)) && !(await set(approved))) return `waits for your approval (${stage})`;
+  }
   const q = await questionsOf(f.github, repo, issue, f.config.labels);
   const holding = [...q.open, ...q.unanswered].sort((a, b) => a - b);
   return holding.length ? `waits for questions ${nums(holding)}` : "waits for a free slot";

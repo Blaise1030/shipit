@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
-import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPKIT_LINE } from "./runner.ts";
-import { conflicting, onReport, promptFor, stageOf } from "./stages.ts";
+import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPKIT_LINE, type RunResult } from "./runner.ts";
+import { conflicting, gateOf, hasRun, onReport, promptFor, stageOf } from "./stages.ts";
 
-const LABELS = { ...DEFAULT_LABELS, request: "q:request", spec: "q:spec", building: "q:building", inReview: "q:review", blocked: "q:blocked", ready: "q:ready", question: "q:question" };
+const LABELS = {
+  ...DEFAULT_LABELS, request: "q:request", spec: "q:spec", plan: "q:plan", tracking: "q:tracking", building: "q:building", inReview: "q:review", blocked: "q:blocked",
+  ready: "q:ready", question: "q:question", awaitingApproval: "q:awaiting", approved: "q:approved", changesRequested: "q:changes",
+};
 const LABEL_LINE = "Labels: ready=q:ready question=q:question";
 const cfg = { labels: LABELS } as FactoryConfig;
 
@@ -44,10 +47,64 @@ describe("promptFor", () => {
     expect(promptFor("spec", 7, { models: { build: "haiku" } }, cfg)).toBe(`/shipkit spec #7 --build-model haiku\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}`);
   });
 
+  it("F5.3: runs /shipkit plan #<n> with the orchestrator, shipkit and label lines, and the spec's approval", () => {
+    expect(promptFor("plan", 7, { models: {}, approved: "spec" }, cfg))
+      .toBe(`/shipkit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}\nThe owner approved the spec.`);
+  });
+
+  it("F5.4: runs /shipkit plan #<n> with those lines and the plan's approval", () => {
+    expect(promptFor("plan", 7, { models: {}, approved: "plan" }, cfg))
+      .toBe(`/shipkit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}\nThe owner approved the plan.`);
+  });
+
+  it("F6.1: a revise run has the Revise: line naming the issue, the PR and the awaiting marker", () => {
+    const pr = "https://github.com/acme/widget/pull/20";
+    const line = `Revise: address the comments on #7 and on ${pr} made after the latest comment marked <!-- shipit-factory:awaiting -->`;
+    expect(promptFor("spec", 7, { models: {}, revise: pr }, cfg).split("\n").at(-1)).toBe(line);
+    expect(promptFor("plan", 7, { models: {}, approved: "spec", answers: [30], revise: pr }, cfg).split("\n").slice(3))
+      .toEqual([LABEL_LINE, "The owner approved the spec.", "Answers: #30", line]);
+    expect(promptFor("spec", 7, { models: {} }, cfg)).not.toContain("Revise:");
+  });
+
   it("F4.2: adds Answers: #a, #b naming the answered questions, for a request and a spec", () => {
     expect(promptFor("spec", 7, { models: {}, answers: [8, 9] }, cfg).split("\n").at(-1)).toBe("Answers: #8, #9");
     expect(promptFor("request", 10, { models: {}, answers: [11] }, cfg).split("\n").at(-1)).toBe("Answers: #11");
     expect(promptFor("request", 10, { models: {}, answers: [] }, cfg)).not.toContain("Answers:");
+  });
+});
+
+describe("gateOf (rules 2 and 5)", () => {
+  const { spec, plan, request, awaitingApproval: wait, approved, changesRequested: changes } = LABELS;
+  it("a spec or plan not awaiting approval runs for no gate; one awaiting approval waits for the owner", () => {
+    expect(gateOf("spec", [spec], cfg)).toBeNull();
+    expect(gateOf("plan", [plan], cfg)).toBeNull();
+    expect(gateOf("spec", [spec, wait], cfg)).toBe("waiting");
+    expect(gateOf("plan", [plan, wait], cfg)).toBe("waiting");
+  });
+
+  it("F5.4: a plan awaiting approval and approved runs for the approval; a spec's approval moves it, with no run (F5.2)", () => {
+    expect(gateOf("plan", [plan, wait, approved], cfg)).toBe("approved");
+    expect(gateOf("spec", [spec, wait, approved], cfg)).toBe("waiting");
+  });
+
+  it("F6.1, F6.3: changes requested on a spec or plan awaiting approval revises it, even when approved too", () => {
+    expect(gateOf("spec", [spec, wait, changes], cfg)).toBe("revise");
+    expect(gateOf("plan", [plan, wait, changes], cfg)).toBe("revise");
+    expect(gateOf("spec", [spec, wait, approved, changes], cfg)).toBe("revise");
+    expect(gateOf("plan", [plan, wait, approved, changes], cfg)).toBe("revise");
+  });
+
+  it("gates count only while the document awaits approval, and only for spec and plan", () => {
+    expect(gateOf("plan", [plan, approved], cfg)).toBeNull();
+    expect(gateOf("spec", [spec, changes], cfg)).toBeNull();
+    expect(gateOf("request", [request, wait, changes], cfg)).toBeNull();
+    expect(gateOf(null, [wait, approved], cfg)).toBeNull();
+  });
+});
+
+describe("hasRun", () => {
+  it("F5.3: plan has a run; tracking never does (F8.4)", () => {
+    expect(([null, "request", "spec", "plan", "tracking"] as const).map((s) => hasRun(s))).toEqual([true, true, true, true, false]);
   });
 });
 
@@ -76,8 +133,8 @@ describe("onReport", () => {
       .toEqual({ add: [], remove: [LABELS.building], createQuestion: "Given a, when b, then c" });
   });
 
-  it("F3.4: a spec run that ends QUESTIONS keeps spec and only loses building", () => {
-    expect(onReport("spec", { kind: "questions", issues: [8, 9] }, cfg)).toEqual({ add: [], remove: [LABELS.building] });
+  it("F3.4: a spec run that ends QUESTIONS keeps spec and loses building (and, rule 6, awaiting approval and F6.2's changes requested)", () => {
+    expect(onReport("spec", { kind: "questions", issues: [8, 9] }, cfg)).toEqual({ add: [], remove: [LABELS.building, LABELS.awaitingApproval, LABELS.changesRequested] });
   });
 
   it("a request's other BLOCKED endings add blocked; a report a stage doesn't expect is left to blocked.ts", () => {
@@ -89,6 +146,39 @@ describe("onReport", () => {
     expect(onReport("spec", done, cfg)).toBeNull();
     expect(onReport("request", { kind: "questions", issues: [8] }, cfg)).toBeNull();
     expect(onReport(null, { kind: "questions", issues: [8] }, cfg)).toBeNull();
+  });
+
+  const awaiting = (doc: "spec" | "plan") => ({ kind: "awaitingApproval", doc, path: `docs/${doc}s/x.md`, prUrl: "https://github.com/acme/widget/pull/20" }) as const;
+  const tracked: RunResult = { kind: "tracked", issues: [21, 22] };
+  const AWAIT = { add: [LABELS.awaitingApproval], remove: [LABELS.building, LABELS.approved, LABELS.changesRequested] };
+
+  it("F5.1: a spec or plan run that ends AWAITING_APPROVAL for its own document awaits approval, losing building, approved and changes requested", () => {
+    expect(onReport("spec", awaiting("spec"), cfg)).toEqual(AWAIT);
+    expect(onReport("plan", awaiting("plan"), cfg)).toEqual(AWAIT);
+    // The other document, or from a stage with no approval gate, isn't expected.
+    expect(onReport("spec", awaiting("plan"), cfg)).toBeNull();
+    expect(onReport("plan", awaiting("spec"), cfg)).toBeNull();
+    expect(onReport("request", awaiting("spec"), cfg)).toBeNull();
+    expect(onReport(null, awaiting("spec"), cfg)).toBeNull();
+  });
+
+  it("F6.2: a revise run's report is handled as for its stage, and loses changes requested", () => {
+    expect(onReport("spec", awaiting("spec"), cfg, "revise")).toEqual(AWAIT);
+    expect(onReport("plan", awaiting("plan"), cfg, "revise")).toEqual(AWAIT);
+    expect(onReport("plan", { kind: "questions", issues: [30] }, cfg, "revise"))
+      .toEqual({ add: [], remove: [LABELS.building, LABELS.awaitingApproval, LABELS.changesRequested] });
+    expect(onReport("plan", tracked, cfg, "revise")).toBeNull();
+  });
+
+  it("F5.5: an approved plan's run that ends TRACKED moves to tracking, losing plan, awaiting approval, approved and building", () => {
+    expect(onReport("plan", tracked, cfg, "approved")).toEqual({
+      add: [LABELS.tracking], remove: [LABELS.building, LABELS.plan, LABELS.awaitingApproval, LABELS.approved, LABELS.changesRequested],
+    });
+    // Each row has its own endings: TRACKED only after the plan's approval, which expects nothing else.
+    expect(onReport("plan", tracked, cfg)).toBeNull();
+    expect(onReport("spec", tracked, cfg)).toBeNull();
+    expect(onReport("plan", awaiting("plan"), cfg, "approved")).toBeNull();
+    expect(onReport("plan", { kind: "questions", issues: [30] }, cfg, "approved")).toBeNull();
   });
 
   it("leaves any other ending to part 1's handling (blocked.ts)", () => {

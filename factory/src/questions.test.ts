@@ -63,7 +63,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     missingLabels: async () => [],
     createLabels: async () => {},
     labelActor: async (_repo, n, label) => (label in find(n).actors ? find(n).actors[label]! : "owner"),
-    viewer: async () => "factory-bot",
+    viewer: async () => "factory-bot", comments: async () => [],
     permission: async (_repo, user) => (user === "mallory" ? "read" : "admin"),
   };
   return { github, issues, created, closed, find, fail };

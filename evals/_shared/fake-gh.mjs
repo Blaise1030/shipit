@@ -3,8 +3,9 @@
 // State lives in .gh/state.json beside this repo. Every call is appended to .gh/calls.log
 // (the command line, then any body it sent), and .gh/issues.md is rewritten after each call
 // with one line per issue and PR, so graders can read the end state with a regex.
-// Covers the calls shipkit makes: issue view/list/create/edit/comment/close, pr create/list/view/edit,
-// repo view, label list/create, auth status, and `gh api` for issues, comments and sub-issues.
+// Covers the calls shipkit makes: issue view/list/create/edit/comment/close, pr create/list/view/edit/comment,
+// repo view, label list/create, auth status, and `gh api` for issues, comments (a PR's too), sub-issues, the user and a
+// collaborator's permission (`state.permissions`; default: eval-owner is admin, anyone else reads).
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,7 +71,11 @@ const restJson = (i) => ({
 const prJson = (p) => ({
   number: p.number, title: p.title, body: p.body, state: p.state, isDraft: p.draft, draft: p.draft,
   headRefName: p.head, baseRefName: p.base, url: `${URL}/pull/${p.number}`, html_url: `${URL}/pull/${p.number}`,
+  comments: (p.comments ?? []).map((c) => ({ author: { login: c.author }, body: c.body })),
+  reviews: [],
 });
+// Who may write to the repo: the owner's own account; anyone else reads (a public repo).
+const roleOf = (user) => state.permissions?.[user] ?? (user === "eval-owner" ? "admin" : "read");
 const issue = (ref) => state.issues[num(ref)] ?? fail(`GraphQL: Could not resolve to an issue with the number of ${ref}. (repository.issue)`);
 const createIssue = (title, body = "", labels = []) => {
   const n = state.next++;
@@ -194,6 +199,7 @@ function prCmd() {
     const j = fields(prJson(p), f);
     if (j) return emit(j, f);
     out(`title:\t${p.title}\nstate:\t${p.draft ? "DRAFT" : p.state}\nurl:\t${URL}/pull/${p.number}\n--\n${p.body}`);
+    if (f["--comments"]) for (const c of p.comments ?? []) out(`--\nauthor:\t${c.author}\n${c.body}`);
   } else if (cmd === "edit") {
     const p = find(f._[0]);
     const b = bodyOf(f);
@@ -206,8 +212,11 @@ function prCmd() {
     log(`> pr #${p.number} ready`);
   } else if (cmd === "comment") {
     const p = find(f._[0]);
+    const b = bodyOf(f) ?? "";
+    (p.comments ??= []).push({ author: "eval-owner", body: b });
     log(`> comment on pr #${p.number}`);
-    log(indent(bodyOf(f) ?? ""));
+    log(indent(b));
+    out(`${URL}/pull/${p.number}#issuecomment-${p.comments.length}`);
   } else fail(`fake gh: unsupported command: gh pr ${cmd}`);
 }
 
@@ -227,6 +236,26 @@ function api(args) {
   }
   if (a["--input"]) Object.assign(fieldsIn, JSON.parse(readFileSync(a["--input"] === "-" ? 0 : a["--input"], "utf8")));
   const method = String(pick(a, "-X", "--method") ?? (Object.keys(fieldsIn).length ? "POST" : "GET")).toUpperCase();
+  // The account gh is logged in as, and a user's permission on the repo.
+  if (path === "user") return emit({ login: "eval-owner" }, a);
+  const perm = path.match(/^repos\/[^/]+\/[^/]+\/collaborators\/([^/]+)\/permission$/);
+  if (perm) {
+    const role = roleOf(decodeURIComponent(perm[1]));
+    return emit({ permission: { maintain: "write", triage: "read" }[role] ?? role, role_name: role, user: { login: perm[1] } }, a);
+  }
+  // A PR's review comments (on lines of its diff), and its conversation, which GitHub serves as an issue's comments.
+  const pull = path.match(/^repos\/[^/]+\/[^/]+\/pulls\/(\d+)\/comments$/);
+  if (pull) return emit((state.prs[pull[1]] ?? fail(`gh: Not Found (HTTP 404)`)).reviewComments ?? [], a);
+  const prTalk = path.match(/^repos\/[^/]+\/[^/]+\/issues\/(\d+)\/comments$/);
+  if (prTalk && state.prs[prTalk[1]]) {
+    const p = state.prs[prTalk[1]];
+    if (method === "POST") {
+      (p.comments ??= []).push({ author: "eval-owner", body: fieldsIn.body ?? "" });
+      log(`> comment on pr #${p.number}`);
+      log(indent(fieldsIn.body));
+    }
+    return emit((p.comments ?? []).map((c) => ({ user: { login: c.author }, body: c.body })), a);
+  }
   const m = path.match(/^repos\/[^/]+\/[^/]+\/issues(?:\/(\d+))?(?:\/(sub_issues|comments|labels))?$/);
   if (!m) fail(`fake gh: unsupported api path: ${method} ${path}`);
   const [, n, sub] = m;

@@ -28,6 +28,8 @@ export type RunResult =
   | { kind: "done"; prUrl: string }
   | { kind: "blocked"; line: string }
   | { kind: "questions"; issues: number[] }
+  | { kind: "awaitingApproval"; doc: "spec" | "plan"; path: string; prUrl: string }
+  | { kind: "tracked"; issues: number[] }
   | { kind: "failed"; exitCode: number | null; tail: string[] }
   | { kind: "timedOut"; minutes: number };
 
@@ -74,6 +76,11 @@ function finalResult(stream: string): string {
   return text;
 }
 
+/** "#8, #9" → [8, 9] */
+function issueList(text: string): number[] {
+  return text.split(",").map((n) => Number(n.trim().slice(1)));
+}
+
 export function toRunResult(stream: string, exitCode: number | null): RunResult {
   const text = finalResult(stream).trimEnd();
   const lines = text ? text.split("\n") : [];
@@ -82,7 +89,11 @@ export function toRunResult(stream: string, exitCode: number | null): RunResult 
   if (exitCode === 0 && done) return { kind: "done", prUrl: done[1]! };
   if (exitCode === 0 && last.startsWith("BLOCKED:")) return { kind: "blocked", line: last };
   const questions = /^QUESTIONS: (#\d+(?:, *#\d+)*)\s*$/.exec(last);
-  if (exitCode === 0 && questions) return { kind: "questions", issues: questions[1]!.split(",").map((n) => Number(n.trim().slice(1))) };
+  if (exitCode === 0 && questions) return { kind: "questions", issues: issueList(questions[1]!) };
+  const awaiting = /^AWAITING_APPROVAL: (spec|plan) (\S+); PR (https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+)\s*$/.exec(last);
+  if (exitCode === 0 && awaiting) return { kind: "awaitingApproval", doc: awaiting[1] as "spec" | "plan", path: awaiting[2]!, prUrl: awaiting[3]! };
+  const tracked = /^TRACKED: (#\d+(?:, *#\d+)*)\s*$/.exec(last);
+  if (exitCode === 0 && tracked) return { kind: "tracked", issues: issueList(tracked[1]!) };
   return { kind: "failed", exitCode, tail: lines.slice(-20) };
 }
 

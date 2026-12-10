@@ -61,7 +61,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     createLabels: async () => {},
     labelActor: async (_repo, n, label, change = "added") =>
       change === "removed" ? find(n).removed?.[label] ?? null : find(n).removed?.[label] !== undefined ? null : find(n).actors?.[label] ?? "owner",
-    viewer: async () => "factory-bot",
+    viewer: async () => "factory-bot", comments: async () => [],
     permission: async (_repo, user) => (user === "owner" ? "admin" : "read"),
   };
   return { github, edits, find };

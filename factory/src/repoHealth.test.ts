@@ -142,7 +142,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
     labelActor: async () => "owner",
-    viewer: async () => "owner",
+    viewer: async () => "owner", comments: async () => [],
     permission: async () => "admin",
   };
   const files: Record<string, Record<string, string>> = { "/src/widget": HEALTHY, "/src/gadget": gadget.files ?? HEALTHY };
@@ -213,9 +213,9 @@ describe("poll with repo health", () => {
     await poll(t.factory);
     expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
-    // A poll lists the five stage labels and answered questions, claims, and relabels; the other gate roles aren't used yet.
+    // A poll lists the five stage labels, answered questions and issues awaiting approval, claims, and relabels.
     expect(new Set(t.seen)).toEqual(new Set([
-      LABELS.ready, LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking, LABELS.building, LABELS.blocked, LABELS.inReview, LABELS.answered,
+      LABELS.ready, LABELS.request, LABELS.spec, LABELS.plan, LABELS.tracking, LABELS.building, LABELS.blocked, LABELS.inReview, LABELS.answered, LABELS.awaitingApproval,
     ]));
   });
 });
