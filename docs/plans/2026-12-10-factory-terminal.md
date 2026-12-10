@@ -1,6 +1,6 @@
 # Factory model dropdown and Terminal tab: slice plan
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Spec: [docs/specs/2026-12-10-factory-terminal.md](../specs/2026-12-10-factory-terminal.md)
 - Parent: #99
 
