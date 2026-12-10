@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
-import { readSettings, writeSettings, type Settings } from "./settings.ts";
+import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
@@ -89,13 +89,13 @@ function getSettings(f: Factory, res: ServerResponse): void {
   if (file !== null) json(res, 200, readSettings(file));
 }
 
-/** PUT /api/settings (F5.2, F5.3): 204 once written, or 400 with each error by field path and the file unchanged. */
+/** PUT /api/settings (F5.2, F5.3, F5.5): 204 once written, or 400 with each error by field path and the file unchanged. */
 async function putSettings(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const file = configFile(f, res);
   if (file === null) return;
   const got = await bodyOf(req, res);
   if (got === null) return;
-  const saved = writeSettings(file, got.body as Settings, []);
+  const saved = writeSettings(file, got.body as Settings, busyRepos(currentState(f)));
   if (!saved.ok) return json(res, 400, { errors: saved.errors });
   f.log(`Settings saved to ${file}`);
   res.writeHead(204, { "Cache-Control": "no-store" }).end();

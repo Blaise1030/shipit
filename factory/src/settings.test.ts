@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, sy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readSettings, writeSettings, type Settings } from "./settings.ts";
+import { buildState } from "./graph.ts";
+import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
+import type { CollectedRepo, CollectedRequest, CollectedWork } from "./status.ts";
 
 let dir: string;
 let file: string;
@@ -246,5 +248,49 @@ budgetUsd: 4
       ],
     });
     expect(readFileSync(file, "utf8")).toBe(yaml);
+  });
+});
+
+describe("F5.5: a busy repo", () => {
+  const message = (repo: string) => `${repo} has running or in-review issues; change it when they're done`;
+
+  it("can't be removed or have its path changed; the file is unchanged, and its models and other repos still save", () => {
+    writeFileSync(file, YAML(clone));
+    const removed = SETTINGS(clone);
+    removed.repos.shift();
+    expect(writeSettings(file, removed, ["acme/widget"])).toEqual({ ok: false, errors: [{ path: "repos", message: message("acme/widget") }] });
+    const moved = SETTINGS(clone);
+    moved.repos[1]!.path = dir;
+    // A busy name may differ in case from the file's: GitHub's names ignore case.
+    expect(writeSettings(file, moved, ["acme/widget", "Acme/Gadget"])).toEqual({ ok: false, errors: [{ path: "repos[1].path", message: message("Acme/Gadget") }] });
+    expect(readFileSync(file, "utf8")).toBe(YAML(clone));
+
+    const models = SETTINGS(clone);
+    models.repos[0]!.models = { build: "sonnet" };
+    models.repos[1]!.path = dir;
+    expect(writeSettings(file, models, ["acme/widget"])).toEqual({ ok: true });
+    expect(readSettings(file).repos).toEqual([{ github: "acme/widget", path: clone, models: { build: "sonnet" } }, { github: "acme/gadget", path: dir }]);
+  });
+
+  it("is one with a running or in-review issue in the in-memory state's open rows, by the issue's own repo", () => {
+    const work = (repo: string, number: number, state: CollectedWork["state"]): CollectedWork => ({ repo, number, title: "t", createdAt: null, state, pr: null });
+    const request = (number: number, stage: CollectedRequest["stage"], wait: string, slices: CollectedWork[] = []): CollectedRequest =>
+      ({ number, title: "f", createdAt: "2026-12-01T00:00:00Z", stage, wait, questions: [], slices });
+    const now = new Date("2026-12-10T00:00:00Z");
+    const collected: CollectedRepo[] = [
+      { github: "acme/review", requests: [], issues: [work("acme/review", 1, "inReview")] },
+      { github: "acme/run", requests: [], issues: [work("acme/run", 2, "running")] },
+      // A slice runs in its own repo's clone, not the feature's.
+      { github: "acme/feature", requests: [request(3, "tracking", "waits for slices #4 (0 of 1 closed)", [work("acme/slices", 4, "running")])], issues: [] },
+      { github: "acme/spec", requests: [request(5, "spec", "running")], issues: [] },
+      { github: "acme/idle", requests: [request(6, "spec", "waits for your approval (spec)")], issues: [work("acme/idle", 7, "blocked"), work("acme/idle", 8, "waiting")] },
+      { github: "acme/gone", requests: [], issues: [work("acme/gone", 9, "running")] },
+    ];
+    const first = buildState(collected, null, now);
+    expect(busyRepos(first).sort()).toEqual(["acme/gone", "acme/review", "acme/run", "acme/slices", "acme/spec"]);
+    // A row the next poll no longer sees is closed: it holds nothing.
+    const later = buildState([{ github: "acme/idle", requests: [], issues: [] }], first, now);
+    expect(busyRepos(later)).toEqual([]);
+    expect(busyRepos(null)).toEqual([]);
   });
 });
