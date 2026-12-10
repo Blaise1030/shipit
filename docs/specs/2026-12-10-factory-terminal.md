@@ -1,6 +1,6 @@
 # Factory request form models and terminal
 
-- Status: draft
+- Status: approved (2026-12-10)
 - Tracker: none yet (filed with the plan)
 - Areas: `factory/src/` (`server.ts`, `api.ts`, `models.ts`, NEW `terminal.ts`), `factory/ui/` (New request tab, NEW Terminal tab), `factory/package.json`, `factory/AGENTS.md`, `docs/conventions/testing.md`, `SECURITY.md` if present
 - Part 4. Builds on [factory-ui](2026-12-10-factory-ui.md) (**P3**): it replaces P3-F4.1's model text field with a dropdown and adds the Terminal tab. P3's slice 6 (the request form) is not built yet, so this spec is its source for the model field. Ids **P1-F…**, **P2-F…**, **P3-F…** refer to [factory-loop](2026-12-10-factory-loop.md), [factory-intake](2026-12-10-factory-intake.md) and P3. This is the shipit factory's dashboard; tabsh's own factory mode is a separate product and not covered here.
@@ -78,7 +78,7 @@ Rejected:
 
 ## Open questions
 
-Decisions for the owner, with my recommendation; confirm at this gate:
+The owner approved all four on 2026-12-10, each as recommended:
 1. `node-pty` as an optional dependency, so a failed native build only disables the Terminal tab (recommended), or required.
 2. Refuse a folder with an active build, and hold its worktree while a session is open (F2.3, F2.8; recommended), or allow it with a warning.
 3. The request form offers only buildkit's four names (recommended: any other name makes buildkit stop). You earlier wanted this model agnostic: that needs buildkit to accept any model name, a change to `skills/buildkit/SKILL.md`, as its own item. The terminal already takes any full ID through `Other…`.
