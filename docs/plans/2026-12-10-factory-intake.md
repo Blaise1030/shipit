@@ -185,9 +185,10 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
   - F6.1: Given an issue with `awaitingApproval` and `changesRequested`, when a poll runs with a free slot, then the stage's run starts with the line `Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`.
   - F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage (rules 5 and 6). A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
   - F6.3: Given an issue with `awaitingApproval`, `approved` and `changesRequested`, when a poll runs, then `approved` is removed and the issue is revised as in F6.1, not advanced.
+  - F6.4 (added 2026-12-10, owner decision): Given `/shipkit spec #<n>` or `/shipkit plan #<n>` under the orchestrator with a `Revise:` line, when it runs, then it edits the existing draft on the same PR to address each of those comments, posts one comment on the PR summarising what changed per comment, and ends `AWAITING_APPROVAL: <spec|plan> <path>; PR <url>`.
 - End-to-end test: factory/e2e/approvals.e2e.test.ts: #7 `spec`; fake claude ends `AWAITING_APPROVAL: spec docs/specs/x.md; PR …/20` → marked comment, `awaitingApproval` → owner adds `approved` → poll moves to `plan` with no run → run (prompt has `The owner approved the spec.`) ends `QUESTIONS: #30` → answer → rerun with `Answers: #30` ends `AWAITING_APPROVAL: plan …` → owner adds `changes-requested` and `approved` → `approved` removed, revise run with `Revise:` → `approved` → run with `The owner approved the plan.` ends `TRACKED: #21, #22` → `tracking`; status shows `your approval (plan)` while waiting
-- Unit tests: F5.1, F5.2, F5.3, F5.4, F5.5, F6.1, F6.2, F6.3, one each
-- Touches: factory/src/{stages,runner,poll,status}.ts
+- Unit tests: F5.1, F5.2, F5.3, F5.4, F5.5, F6.1, F6.2, F6.3, one each; F6.4 by a content test in `test/` plus the eval case `evals/unattended-shipkit-revise/`
+- Touches: factory/src/{stages,runner,poll,status}.ts, skills/shipkit/SKILL.md (§ Under an orchestrator: `Revise:`), test/, evals/unattended-shipkit-revise/
 - Builds: the gate rows, rule 5, `RunResult.awaitingApproval`/`tracked`; `trusted()` on `approved` and `changesRequested`
 - Owner: Blaise1030 · Shared seams: none
 - Not in this slice: failures (10); Unexpected endings follow part 1's blocked handling until slice 9
@@ -212,7 +213,7 @@ No slice 0: part 1's harness (`factory/e2e/harness/`) exists. Slice 1 (trust) go
 
 ## Criteria coverage
 
-41 criteria, each in exactly one slice: 1: F9.1, F9.2, F9.3; 2: F1.1, F1.2, F1.3, F2.1, F2.2, F7.4; 3: F4.3; 4: F10.1, F10.2, F10.3, F10.4, F10.5; 5: F11.1, F11.2; 6: F3.1, F3.2, F3.3, F3.4, F3.5, F4.1, F4.2, F2.3; 7: F8.1, F8.2, F8.3, F8.4; 8: F12.1; 9: F5.1, F5.2, F5.3, F5.4, F5.5, F6.1, F6.2, F6.3; 10: F7.1, F7.2, F7.3.
+42 criteria, each in exactly one slice: 1: F9.1, F9.2, F9.3; 2: F1.1, F1.2, F1.3, F2.1, F2.2, F7.4; 3: F4.3; 4: F10.1, F10.2, F10.3, F10.4, F10.5; 5: F11.1, F11.2; 6: F3.1, F3.2, F3.3, F3.4, F3.5, F4.1, F4.2, F2.3; 7: F8.1, F8.2, F8.3, F8.4; 8: F12.1; 9: F5.1, F5.2, F5.3, F5.4, F5.5, F6.1, F6.2, F6.3, F6.4; 10: F7.1, F7.2, F7.3.
 
 ## Deployment
 

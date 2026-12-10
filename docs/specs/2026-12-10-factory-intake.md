@@ -102,6 +102,7 @@ Answering is a label, not just closing the issue, because the owner asked for ev
 - F6.1: Given an issue with `awaitingApproval` and `changesRequested`, when a poll runs with a free slot, then the stage's run starts with the line `Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`.
 - F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage (rules 5 and 6). A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
 - F6.3: Given an issue with `awaitingApproval`, `approved` and `changesRequested`, when a poll runs, then `approved` is removed and the issue is revised as in F6.1, not advanced.
+- F6.4 (added 2026-12-10, owner decision): Given `/shipkit spec #<n>` or `/shipkit plan #<n>` under the orchestrator with a `Revise:` line, when it runs, then it edits the existing draft on the same PR to address each of those comments, posts one comment on the PR summarising what changed per comment, and ends `AWAITING_APPROVAL: <spec|plan> <path>; PR <url>`.
 
 ### F7: A failed stage can be retried
 `A stage run fails → the issue is blocked; the owner removes blocked → the same stage runs again`
