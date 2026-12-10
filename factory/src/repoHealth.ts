@@ -141,6 +141,20 @@ export async function healthyOnly(f: Factory): Promise<Factory> {
   return { ...f, config: { ...f.config, repos: f.config.repos.filter((r) => states.get(r.github) === "watching") } };
 }
 
+/** F2.6: creates `repo`'s missing labels only, returning each name created (`onCreated` hears each as it is made). */
+export async function createRepoLabels(
+  repo: string, labels: Labels, github: Pick<GitHub, "missingLabels" | "createLabels">, onCreated: (name: string) => void = () => {},
+): Promise<string[]> {
+  const missing = await github.missingLabels(repo, allLabels(labels));
+  const created: string[] = [];
+  for (const name of missing) {
+    await github.createLabels(repo, [name]);
+    created.push(name);
+    onCreated(name);
+  }
+  return created;
+}
+
 /**
  * `shipit-factory labels`: creates each watched repo's missing labels, one line per label created.
  * A repo that fails is reported through `warn` and the rest still run; false when any failed.
@@ -154,12 +168,8 @@ export async function createMissingLabels(
   let ok = true;
   for (const repo of config.repos) {
     try {
-      const missing = await github.missingLabels(repo.github, allLabels(config.labels));
-      if (!missing.length) { log(`${repo.github}  all labels present`); continue; }
-      for (const name of missing) {
-        await github.createLabels(repo.github, [name]);
-        log(`${repo.github}  created ${name}`);
-      }
+      const created = await createRepoLabels(repo.github, config.labels, github, (name) => log(`${repo.github}  created ${name}`));
+      if (!created.length) log(`${repo.github}  all labels present`);
     } catch (err) {
       ok = false;
       warn(`${repo.github}  can't create labels: ${(err as Error).message.split("\n")[0]}`);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FactoryConfig, Labels, RepoConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, startupReport, type PollDeps } from "./poll.ts";
-import { checkRepo, checkRepos, createMissingLabels, describeState, type HealthDeps } from "./repoHealth.ts";
+import { checkRepo, checkRepos, createMissingLabels, createRepoLabels, describeState, type HealthDeps } from "./repoHealth.ts";
 import type { RunResult } from "./runner.ts";
 
 // Every role renamed, so a test can tell a configured name from a factory:* default.
@@ -252,5 +252,19 @@ describe("createMissingLabels", () => {
     expect(await createMissingLabels(config, github, (l) => lines.push(l), (l) => lines.push(`warn: ${l}`))).toBe(false);
     expect(created).toEqual(["acme/gadget q:review"]);
     expect(lines).toEqual(["warn: acme/widget  can't create labels: HTTP 403: no admin rights", "acme/gadget  created q:review"]);
+  });
+});
+
+describe("createRepoLabels (F2.6: the one-repo form)", () => {
+  it("creates only the missing labels of the repo it is given and returns each name created", async () => {
+    const created: string[] = [];
+    const github = {
+      async missingLabels(repo: string, names: string[]) { return repo === "acme/gadget" ? names.filter((n) => n !== LABELS.ready) : names; },
+      async createLabels(repo: string, names: string[]) { created.push(...names.map((n) => `${repo} ${n}`)); },
+    };
+    const made = await createRepoLabels("acme/gadget", LABELS, github);
+    const expected = Object.values(LABELS).filter((n) => n !== LABELS.ready);
+    expect(made).toEqual(expected);
+    expect(created).toEqual(expected.map((n) => `acme/gadget ${n}`));
   });
 });
