@@ -78,7 +78,7 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
   const [adding, setAdding] = useState<string | null>(null);
   // F2.6: per repo, what Create labels last did: the names it created, or why it didn't.
   const [labelNotes, setLabelNotes] = useState<Record<string, { text: string; error: boolean }>>({});
-  const [creating, setCreating] = useState<string | null>(null);
+  const [creating, setCreating] = useState<ReadonlySet<string>>(new Set());
   const watchingId = useId();
   const othersId = useId();
   const live = new Set(liveRepos.map((r) => r.toLowerCase()));
@@ -120,18 +120,20 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
   };
 
   const createLabels = async (repo: string) => {
-    setCreating(repo);
+    setCreating((c) => new Set(c).add(repo));
     const note = (text: string, error: boolean) => setLabelNotes((n) => ({ ...n, [repo]: { text, error } }));
+    const keep = (state: string | null) => state !== null && setWatched((list) => (list ?? []).map((r) => (r.github === repo ? { ...r, state } : r)));
     try {
       const out = await postCreateLabels(token, repo);
-      if ("error" in out) return note(out.error, true);
-      note(`created ${out.created.join(", ")}`, false);
-      setWatched((list) => (list ?? []).map((r) => (r.github === repo ? { ...r, state: out.state } : r)));
+      const made = out.created.length ? `created ${out.created.join(", ")}` : "no labels needed creating";
+      if ("error" in out) note(out.created.length ? `${made}; ${out.error}` : out.error, true);
+      else note(made, false);
+      keep(out.state);
     } catch (err) {
       if (err instanceof TokenRejected) return onRejected();
       note(`Can't reach the factory: ${(err as Error).message}`, true);
     } finally {
-      setCreating(null);
+      setCreating((c) => { const next = new Set(c); next.delete(repo); return next; });
     }
   };
 
@@ -157,7 +159,7 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
                         {r.state !== null && <Badge variant="outline">{r.state}</Badge>}
                         {(r.state === null || !live.has(r.github.toLowerCase())) && <Badge variant="secondary">{WAITING}</Badge>}
                         {r.state?.startsWith("missing labels") && (
-                          <Button type="button" variant="outline" disabled={creating === r.github} onClick={() => void createLabels(r.github)}>Create labels</Button>
+                          <Button type="button" variant="outline" disabled={creating.has(r.github)} onClick={() => void createLabels(r.github)}>Create labels</Button>
                         )}
                       </span>
                       {labelNotes[r.github] !== undefined && (

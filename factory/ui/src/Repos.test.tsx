@@ -215,6 +215,20 @@ describe("Create labels (F2.6)", () => {
     expect(row("acme/second").textContent).toContain("missing labels: q:spec");
   });
 
+  it("when creating fails partway, shows the labels already created with the reason, and the row's re-checked state", async () => {
+    await open({ watched: MISSING, labels: { status: 502, body: { error: "HTTP 502: bad gateway", created: ["q:review"], state: "missing labels: q:question" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(within(row("acme/first")).getByRole("alert").textContent).toBe("created q:review; HTTP 502: bad gateway");
+    expect(row("acme/first").textContent).toContain("missing labels: q:question");
+    expect(row("acme/first").textContent).not.toContain("q:review, q:question");
+  });
+
+  it("says nothing needed creating when the server created none", async () => {
+    await open({ watched: MISSING, labels: { status: 200, body: { github: "acme/first", created: [], state: "watching" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(row("acme/first").textContent).toContain("no labels needed creating");
+  });
+
   it("shows the server's reason in the row when it refuses or gh fails, and keeps the button", async () => {
     await open({ watched: MISSING, labels: { status: 502, body: { error: "HTTP 403: no admin rights" } } });
     await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });

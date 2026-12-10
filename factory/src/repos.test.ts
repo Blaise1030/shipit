@@ -364,7 +364,24 @@ describe("F2.6: Create labels for one repo", () => {
   it("answers 502 with gh's message when creating fails", async () => {
     const { f } = labelled({ "acme/first": [] });
     f.github.createLabels = async () => { throw new Error("HTTP 403: no admin rights"); };
-    expect(await createLabelsFor(f, { github: "acme/first" })).toEqual({ status: 502, body: { error: "HTTP 403: no admin rights" } });
+    expect(await createLabelsFor(f, { github: "acme/first" })).toMatchObject({ status: 502, body: { error: "HTTP 403: no admin rights", created: [] } });
+  });
+
+  it("when creating fails partway, still names the labels already created and re-checks, so the row drops them", async () => {
+    const missing = [DEFAULT_LABELS.spec, DEFAULT_LABELS.plan, DEFAULT_LABELS.tracking];
+    const { f, have } = labelled({ "acme/first": ALL.filter((n) => !missing.includes(n)) });
+    const create = f.github.createLabels;
+    f.github.createLabels = async (repo, names) => {
+      if (names[0] === DEFAULT_LABELS.plan) throw new Error("HTTP 502: bad gateway");
+      return create(repo, names);
+    };
+    const reply = await createLabelsFor(f, { github: "acme/first" });
+    expect(reply).toEqual({
+      status: 502,
+      body: { error: "HTTP 502: bad gateway", created: [DEFAULT_LABELS.spec], state: `missing labels: ${DEFAULT_LABELS.plan}, ${DEFAULT_LABELS.tracking}` },
+    });
+    expect(have["acme/first"]).toContain(DEFAULT_LABELS.spec);
+    expect(watchedRepos(f).find((r) => r.github === "acme/first")?.state).toBe(`missing labels: ${DEFAULT_LABELS.plan}, ${DEFAULT_LABELS.tracking}`);
   });
 
   it("answers 404 when the factory has no shipit.yml", async () => {

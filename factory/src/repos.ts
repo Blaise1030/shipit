@@ -174,16 +174,20 @@ export async function createLabelsFor(f: Factory, body: unknown): Promise<Reply>
   if (typeof github !== "string" || !REPO_NAME.test(github) || github.startsWith("-")) return bad("github", "must be owner/name");
   const repo = readSettings(f.configPath).repos.find((r) => lower(r.github) === lower(github));
   if (repo === undefined) return bad("github", `${github} isn't watched`);
+  const before = await checkRepo(repo, f.config.labels, f);
+  keepState(f, repo.github, before);
+  if (before.kind !== "missingLabels") return { status: 409, body: { error: `${repo.github} has no missing labels (${describeState(before)})`, state: describeState(before) } };
+  const created: string[] = [];
+  let failure: string | null = null;
   try {
-    const before = await checkRepo(repo, f.config.labels, f);
-    keepState(f, repo.github, before);
-    if (before.kind !== "missingLabels") return { status: 409, body: { error: `${repo.github} has no missing labels (${describeState(before)})`, state: describeState(before) } };
-    const created = await createRepoLabels(repo.github, f.config.labels, f.github);
-    f.log(`Repos: created ${created.join(", ")} in ${repo.github}`);
-    const after = await checkRepo(repo, f.config.labels, f);
-    keepState(f, repo.github, after);
-    return { status: 200, body: { github: repo.github, created, state: describeState(after) } };
+    await createRepoLabels(repo.github, f.config.labels, f.github, (name) => created.push(name));
   } catch (err) {
-    return { status: 502, body: { error: (err as Error).message.split("\n")[0] } };
+    failure = (err as Error).message.split("\n")[0]!;
   }
+  if (created.length) f.log(`Repos: created ${created.join(", ")} in ${repo.github}`);
+  // Check again even after a failure: the labels made before it are on GitHub, so the row must drop them.
+  const after = await checkRepo(repo, f.config.labels, f);
+  keepState(f, repo.github, after);
+  if (failure !== null) return { status: 502, body: { error: failure, created, state: describeState(after) } };
+  return { status: 200, body: { github: repo.github, created, state: describeState(after) } };
 }

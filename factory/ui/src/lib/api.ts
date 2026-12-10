@@ -181,9 +181,9 @@ export async function postRepo(token: string, body: { github: string; path: stri
 
 /**
  * POST /api/repos/labels with the token (repos F2.6): the label names created and the repo's new state, or the API's own reason word
- * for word. Throws TokenRejected on 401.
+ * for word, with any labels made before it failed and the repo's state after. Throws TokenRejected on 401.
  */
-export async function postCreateLabels(token: string, github: string): Promise<{ created: string[]; state: string } | { error: string }> {
+export async function postCreateLabels(token: string, github: string): Promise<{ created: string[]; state: string } | { error: string; created: string[]; state: string | null }> {
   const res = await fetch("/api/repos/labels", {
     method: "POST",
     headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
@@ -192,5 +192,5 @@ export async function postCreateLabels(token: string, github: string): Promise<{
   checkToken(res, token);
   const reply = (await res.json().catch(() => ({}))) as { created?: string[]; state?: string; error?: string };
   if (res.ok && Array.isArray(reply.created) && typeof reply.state === "string") return { created: reply.created, state: reply.state };
-  return { error: reply.error ?? `POST /api/repos/labels: ${res.status}` };
+  return { error: reply.error ?? `POST /api/repos/labels: ${res.status}`, created: reply.created ?? [], state: reply.state ?? null };
 }
