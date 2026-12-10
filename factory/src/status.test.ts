@@ -217,8 +217,8 @@ describe("F12.1: status lists each request and feature with its stage and what i
   const sub = (number: number, state: SubIssue["state"], labels: string[] = []): SubIssue => ({ number, state, labels, body: "" });
 
   /** One poll of acme/alpha holding `issues` (with `subs` as sub-issues), then the stage lines it wrote. */
-  async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}) {
-    const f = createFactory(config({ repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(memoryGitHub(issues, [], subs)));
+  async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}, concurrency = 1) {
+    const f = createFactory(config({ concurrency, repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(memoryGitHub(issues, [], subs)));
     const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
     if (!claim.ok) throw new Error("claim failed");
     attachStatus(f, claim.holder);
@@ -226,30 +226,52 @@ describe("F12.1: status lists each request and feature with its stage and what i
     return read().repos[0]!.stages!;
   }
 
-  it("says running for a stage's issue the factory is running", async () => {
-    expect(await stagesAfterPoll([issue("acme/alpha", 1, "Export", "2026-12-01T00:00:00Z", [LABELS.request])]))
-      .toEqual([{ number: 1, title: "Export", stage: "request", waitsFor: "running" }]);
+  it("says running for each stage's issue the factory is running", async () => {
+    const stages = await stagesAfterPoll([
+      issue("acme/alpha", 1, "Export", "2026-12-01T00:00:00Z", [LABELS.request]),
+      issue("acme/alpha", 2, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
+    ], {}, 2);
+    expect(stages).toEqual([
+      { number: 1, title: "Export", stage: "request", waitsFor: "running" },
+      { number: 2, title: "Dark mode", stage: "spec", waitsFor: "running" },
+    ]);
   });
 
-  it("says a free slot for a runnable request while every slot is taken", async () => {
+  it("says a free slot for a runnable request or spec while every slot is taken", async () => {
     const stages = await stagesAfterPoll([
       issue("acme/alpha", 1, "Older ready", "2026-12-01T00:00:00Z", [LABELS.ready]),
       issue("acme/alpha", 2, "Import", "2026-12-02T00:00:00Z", [LABELS.request]),
+      issue("acme/alpha", 3, "Dark mode", "2026-12-03T00:00:00Z", [LABELS.spec]),
     ]);
-    expect(stages).toEqual([{ number: 2, title: "Import", stage: "request", waitsFor: "a free slot" }]);
+    expect(stages).toEqual([
+      { number: 2, title: "Import", stage: "request", waitsFor: "a free slot" },
+      { number: 3, title: "Dark mode", stage: "spec", waitsFor: "a free slot" },
+    ]);
   });
 
   it("says questions, naming the open question and the closed one nobody marked answered", async () => {
     const stages = await stagesAfterPoll(
-      [issue("acme/alpha", 3, "Dark mode", "2026-12-01T00:00:00Z", [LABELS.spec])],
-      { "acme/alpha#3": [sub(9, "CLOSED", [LABELS.question]), sub(8, "OPEN", [LABELS.question]), sub(7, "CLOSED", [LABELS.question, LABELS.answered])] },
+      [
+        issue("acme/alpha", 2, "Export", "2026-12-01T00:00:00Z", [LABELS.request]),
+        issue("acme/alpha", 3, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
+      ],
+      {
+        "acme/alpha#2": [sub(4, "OPEN", [LABELS.question])],
+        "acme/alpha#3": [sub(9, "CLOSED", [LABELS.question]), sub(8, "OPEN", [LABELS.question]), sub(7, "CLOSED", [LABELS.question, LABELS.answered])],
+      },
     );
-    expect(stages).toEqual([{ number: 3, title: "Dark mode", stage: "spec", waitsFor: "questions #8, #9" }]);
+    expect(stages).toEqual([
+      { number: 2, title: "Export", stage: "request", waitsFor: "questions #4" },
+      { number: 3, title: "Dark mode", stage: "spec", waitsFor: "questions #8, #9" },
+    ]);
   });
 
-  it("says blocked for a blocked stage", async () => {
-    expect(await stagesAfterPoll([issue("acme/alpha", 4, "Sync", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.blocked])]))
-      .toEqual([{ number: 4, title: "Sync", stage: "spec", waitsFor: "blocked" }]);
+  it("says blocked for a blocked stage, even with an open question", async () => {
+    const stages = await stagesAfterPoll(
+      [issue("acme/alpha", 4, "Sync", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.blocked])],
+      { "acme/alpha#4": [sub(8, "OPEN", [LABELS.question])] },
+    );
+    expect(stages).toEqual([{ number: 4, title: "Sync", stage: "spec", waitsFor: "blocked" }]);
   });
 
   it("says your approval, naming the document, for a spec or plan awaiting approval", async () => {
@@ -257,7 +279,10 @@ describe("F12.1: status lists each request and feature with its stage and what i
       issue("acme/alpha", 5, "Themes", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.awaitingApproval]),
       issue("acme/alpha", 6, "Search", "2026-12-02T00:00:00Z", [LABELS.plan, LABELS.awaitingApproval]),
     ]);
-    expect(stages.map((s) => s.waitsFor)).toEqual(["your approval (spec)", "your approval (plan)"]);
+    expect(stages).toEqual([
+      { number: 5, title: "Themes", stage: "spec", waitsFor: "your approval (spec)" },
+      { number: 6, title: "Search", stage: "plan", waitsFor: "your approval (plan)" },
+    ]);
   });
 
   it("says which slices a tracking feature waits for and how many are closed, leaving its questions out", async () => {
@@ -300,18 +325,22 @@ describe("F12.1: status lists each request and feature with its stage and what i
           { number: 4, title: "Sync", stage: "spec", waitsFor: "blocked" },
           { number: 5, title: "Search", stage: "tracking", waitsFor: "slices #12 (2 of 3 closed)" },
           { number: 6, title: "Themes", stage: "spec", waitsFor: "can't tell: gh: down" },
+          { number: 7, title: "Import", stage: "request", waitsFor: "a free slot" },
+          { number: 8, title: "Search plan", stage: "plan", waitsFor: "your approval (plan)" },
         ],
       }],
     };
     const out = renderStatus(file, new Date("2026-12-10T10:00:00.000Z")).split("\n");
     const at = out.indexOf("  Stages:");
-    expect(out.slice(at, at + 6)).toEqual([
+    expect(out.slice(at, at + 8)).toEqual([
       "  Stages:",
       "    #1 Export (request): running",
       "    #3 Dark mode (spec): waits for questions #8",
       "    #4 Sync (spec): blocked",
       "    #5 Search (tracking): waits for slices #12 (2 of 3 closed)",
       "    #6 Themes (spec): can't tell: gh: down",
+      "    #7 Import (request): waits for a free slot",
+      "    #8 Search plan (plan): waits for your approval (plan)",
     ]);
   });
 });
