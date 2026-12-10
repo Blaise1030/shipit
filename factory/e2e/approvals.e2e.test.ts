@@ -106,9 +106,10 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     expect(prompts()).toHaveLength(3);
 
     // F6.3, F6.1: the owner asks for changes and approves at once: approved is removed, and the
-    // plan is revised, not tracked. F6.5: the revise run asks a question first, and keeps its gate.
+    // plan is revised, not tracked. F6.5: the revise run asks two questions first, and keeps its gate.
     owner((l) => [...l, CHANGES, APPROVED], "Split slice 2 in two.");
-    h.setClaude({ result: "QUESTIONS: #31", creates: [{ repo: "acme/widget", number: 31, title: "Question 31", body: "❓", labels: [QUESTION], parent: 7 }] }, 7);
+    const asked = [31, 32].map((number) => ({ repo: "acme/widget", number, title: `Question ${number}`, body: "❓", labels: [QUESTION], parent: 7 }));
+    h.setClaude({ result: "QUESTIONS: #31, #32", creates: asked }, 7);
     start(1);
     expect(prompts()).toHaveLength(4);
     const revise = prompts()[3]!;
@@ -118,21 +119,26 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     expect(revise).not.toContain(PLAN_APPROVED);
     expect(issue(7).labels).toEqual([PLAN, AWAITING, CHANGES]);
 
-    // Rules 1 and 2: while #31 is open, #7 isn't runnable.
+    // Rules 1 and 2: while either question is open, #7 isn't runnable, even once #31 is answered.
+    const answer = (n: number) => h.setIssues(h.issues().map((i) => (i.number === n ? { ...i, labels: [...i.labels, ANSWERED], comments: ["Two slices."] } : i)));
     start(2);
     expect(prompts()).toHaveLength(4);
-
-    // F6.5, F4.2, F6.2: the owner answers #31; the next run still revises, now with the answers, and
-    // reports: changes-requested is gone.
-    h.setIssues(h.issues().map((i) => (i.number === 31 ? { ...i, labels: [...i.labels, ANSWERED], comments: ["Two slices."] } : i)));
-    h.setClaude({ result: `AWAITING_APPROVAL: plan docs/plans/x.md; PR ${PR}` }, 7);
+    answer(31);
     start(2);
     expect(issue(31).state).toBe("CLOSED");
+    expect(prompts()).toHaveLength(4);
+
+    // F6.5, F4.2, F6.2: the owner answers #32; the next run still revises, now with the answers, and
+    // reports: changes-requested is gone.
+    answer(32);
+    h.setClaude({ result: `AWAITING_APPROVAL: plan docs/plans/x.md; PR ${PR}` }, 7);
+    start(2);
+    expect(issue(32).state).toBe("CLOSED");
     expect(prompts()).toHaveLength(5);
     const revised = prompts()[4]!;
     expect(revised.split("\n")[0]).toBe("/shipkit plan #7");
     expect(revised.split("\n")).toContain(REVISE);
-    expect(revised).toMatch(/^Answers: #30, #31$/m);
+    expect(revised).toMatch(/^Answers: #30, #31, #32$/m);
     expect(issue(7).labels).toEqual([PLAN, AWAITING]);
     expect(marked()).toHaveLength(3);
 

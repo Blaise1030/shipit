@@ -188,7 +188,7 @@ describe("a failed stage (intake F7)", () => {
   });
 
   it("F7.5 (owner decision): a failed approved plan's run keeps awaiting approval and approved, says the retry tracks the approved plan, and its retry does", async () => {
-    const results: RunResult[] = [DONE, { kind: "blocked", line: "BLOCKED: gh failed" }, { kind: "failed", exitCode: 1, tail: ["x"] }, { kind: "timedOut", minutes: 5 }];
+    const results: RunResult[] = [DONE, { kind: "blocked", line: "BLOCKED: gh failed" }, { kind: "failed", exitCode: 1, tail: ["x"] }, { kind: "timedOut", minutes: 5 }, { kind: "questions", issues: [30] }];
     for (const result of results) {
       let who: string | null = null;
       const { issue, factory, prompts } = await endRun(result, removedBy(() => who), undefined, [plan, awaitingApproval, approved]);
@@ -245,7 +245,7 @@ describe("a failed stage (intake F7)", () => {
   it("F7.6 (owner decision, with F6.2): a failed revise run keeps awaiting approval and changes requested, so its retry revises the same draft", async () => {
     const { changesRequested } = LABELS;
     const PR = "https://github.com/acme/widget/pull/20";
-    for (const stage of [spec, plan]) for (const result of [{ kind: "blocked", line: "BLOCKED: no network" }, { kind: "failed", exitCode: 1, tail: ["x"] }] as RunResult[]) {
+    for (const stage of [spec, plan]) for (const result of [DONE, { kind: "tracked", issues: [21] }, { kind: "blocked", line: "BLOCKED: no network" }, { kind: "failed", exitCode: 1, tail: ["x"] }, { kind: "timedOut", minutes: 5 }] as RunResult[]) {
       const what = `${stage} ${result.kind}`;
       let who: string | null = null;
       const { issue, factory, prompts } = await endRun(result, () => ({
@@ -256,6 +256,7 @@ describe("a failed stage (intake F7)", () => {
       expect(issue.labels, what).toEqual([stage, awaitingApproval, changesRequested, blocked]);
       expect(issue.comments, what).toHaveLength(1);
       expect(issue.comments[0], what).toContain(RETRY);
+      expect(issue.comments[0], what).not.toMatch(/approved plan/);
       issue.labels = issue.labels.filter((l) => l !== blocked);
       who = "owner";
       await poll(factory);
