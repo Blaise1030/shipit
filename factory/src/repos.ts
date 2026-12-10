@@ -171,8 +171,8 @@ export async function addRepo(f: Factory, body: unknown): Promise<Reply> {
  * Its issues, labels and worktrees are left as they are.
  */
 export function removeRepo(f: Factory, github: string): Reply {
-  if (f.configPath === undefined) return { status: 404, body: { error: "no shipit.yml" } };
   if (!REPO_NAME.test(github) || github.startsWith("-")) return bad("github", "must be owner/name");
+  if (f.configPath === undefined) return { status: 404, body: { error: "no shipit.yml" } };
   const settings = readSettings(f.configPath);
   if (!settings.repos.some((r) => lower(r.github) === lower(github))) return { status: 404, body: { error: `${github} isn't watched` } };
   const busy = busyRepos(f).find((r) => lower(r) === lower(github));

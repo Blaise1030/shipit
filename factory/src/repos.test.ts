@@ -332,6 +332,7 @@ describe("F3.1: stop watching", () => {
     expect(removeRepo(f, "acme/unknown").status).toBe(404);
     delete f.configPath;
     expect(removeRepo(f, "acme/first").status).toBe(404);
+    expect(removeRepo(f, "acme").status).toBe(400);
   });
 
   it("answers 400 with the reason when it would leave no repo, and keeps the file", () => {
@@ -359,6 +360,9 @@ describe("F3.2: a repo with work in flight is refused", () => {
   it("a claimed or active run answers 409", () => {
     const { f } = setup();
     f.claimed.push({ repo: "acme/first", issue: 4, stage: null, gate: null } as never);
+    expect(removeRepo(f, "acme/first")).toMatchObject({ status: 409, body: { error: expect.stringContaining("acme/first has running or in-review issues") } });
+    f.claimed.length = 0;
+    f.active.push({ repo: "acme/first", issue: 4 } as never);
     expect(removeRepo(f, "acme/first").status).toBe(409);
   });
 

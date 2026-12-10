@@ -57,6 +57,7 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     await expect.poll(async () => (await (await request.get(`${origin}/api/state`, { headers: t })).json()).lastPollAt, { timeout: 30_000 }).not.toBeNull();
     // F3.2: once the poll has seen the in-review issue, widget is refused 409 with the reason and nothing changes.
     const refused = await request.delete(`${origin}/api/repos/acme/widget`, { headers: t });
+    expect(refused.status()).toBe(409);
     expect((await refused.json()).error).toContain("acme/widget has running or in-review issues");
     expect(readFileSync(file, "utf8")).toBe(before);
     await watching.getByRole("listitem").filter({ hasText: "acme/widget" }).getByRole("button", { name: "Stop watching" }).click();
