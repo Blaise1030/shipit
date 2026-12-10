@@ -1,5 +1,6 @@
-// The page's side of the start token (F1.6) and its one read (GET /api/state).
+// The page's side of the start token (F1.6), its reads (state, settings) and its writes (actions, settings).
 import type { State } from "../../../src/graph.ts";
+import type { Settings } from "../../../src/settings.ts";
 
 export const TOKEN_KEY = "shipit-token";
 
@@ -61,4 +62,27 @@ export async function postAction(token: string, body: ActionBody): Promise<strin
   const reply = (await res.json().catch(() => ({}))) as { error?: string; stage?: string | null; wait?: string };
   if (res.status === 409) return `It has moved on: ${reply.stage ?? "no stage"}, ${reply.wait ?? "unknown"}${reply.error ? ` (${reply.error})` : ""}`;
   return reply.error ?? `POST /api/actions: ${res.status}`;
+}
+
+/** GET /api/settings with the token (F5.1); throws TokenRejected on 401 and an Error on any other answer but 200. */
+export async function fetchSettings(token: string): Promise<Settings> {
+  const res = await fetch("/api/settings", { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (!res.ok) throw new Error(`GET /api/settings: ${res.status}`);
+  return (await res.json()) as Settings;
+}
+
+export interface FieldError { path: string; message: string }
+
+/** PUT /api/settings with the token (F5.2). Resolves to [] once saved, else each error by field path (F5.3). Throws TokenRejected on 401. */
+export async function putSettings(token: string, settings: Settings): Promise<FieldError[]> {
+  const res = await fetch("/api/settings", {
+    method: "PUT",
+    headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
+    body: JSON.stringify(settings),
+  });
+  if (res.status === 204) return [];
+  checkToken(res, token);
+  const reply = (await res.json().catch(() => ({}))) as { errors?: FieldError[]; error?: string };
+  return reply.errors ?? [{ path: "(settings)", message: reply.error ?? `PUT /api/settings: ${res.status}` }];
 }

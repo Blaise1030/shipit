@@ -1,6 +1,6 @@
 import { createServer, request as httpRequest } from "node:http";
 import { connect, type AddressInfo } from "node:net";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -266,5 +266,49 @@ describe("the UI server", () => {
     const bad = await post(t, JSON.stringify({ repo: "acme/widget", issue: 7, action: "requestChanges", text: " " }));
     expect(bad.status).toBe(400);
     expect(JSON.parse(bad.body)).toEqual({ error: expect.stringMatching(/^text/) });
+  });
+
+  it("GET and PUT /api/settings: read shipit.yml's settings and nothing else (F5.1, F5.7), save them (F5.2), refuse invalid ones by field path (F5.3), behind every check, with no gh", async () => {
+    const { github, calls } = countingGitHub();
+    const f = factory(github);
+    const file = join(dir, "shipit.yml");
+    const yaml = `# queue\nconcurrency: 2 # low\nlabels:\n  ready: factory:go\nworktreeRoot: /wt\nallowedTools: [Read]\nui:\n  port: 0\nrepos:\n  - github: acme/widget\n    path: ${dir}\n`;
+    writeFileSync(file, yaml);
+    f.configPath = file;
+    const port = await serve(f);
+    const t = { "X-Shipit-Token": TOKEN };
+    const j = { ...t, "Content-Type": "application/json" };
+    const put = (headers: Record<string, string>, body: unknown) => get(port, "/api/settings", headers, "PUT", typeof body === "string" ? body : JSON.stringify(body));
+
+    const read = await get(port, "/api/settings", t);
+    expect(read.status).toBe(200);
+    expect(read.headers["cache-control"]).toBe("no-store");
+    const settings = JSON.parse(read.body);
+    expect(settings).toEqual({ concurrency: 2, pollIntervalSeconds: 60, runTimeoutMinutes: 90, models: {}, repos: [{ github: "acme/widget", path: dir }] });
+
+    // F1.3, F1.4 and the body checks: nothing reaches the file.
+    expect((await put({ "Content-Type": "application/json" }, { ...settings, concurrency: 1 })).status).toBe(401);
+    expect((await put({ ...j, Origin: "http://evil.test" }, { ...settings, concurrency: 1 })).status).toBe(403);
+    expect((await put({ ...j, Host: "evil.test" }, { ...settings, concurrency: 1 })).status).toBe(403);
+    expect((await put({ ...t, "Content-Type": "text/plain" }, { ...settings, concurrency: 1 })).status).toBe(415);
+    expect((await put(j, "{not json")).status).toBe(400);
+    expect((await put(j, { ...settings, concurrency: 1, pad: "x".repeat(300_000) })).status).toBe(413);
+    expect(readFileSync(file, "utf8")).toBe(yaml);
+
+    // F5.3: 400 with each error by field path; the file is unchanged.
+    const bad = await put(j, { ...settings, concurrency: 0, labels: { ready: "x" } });
+    expect(bad.status).toBe(400);
+    expect(JSON.parse(bad.body)).toEqual({ errors: [{ path: "labels", message: "not a setting" }] });
+    const zero = await put(j, { ...settings, concurrency: 0 });
+    expect(zero.status).toBe(400);
+    expect(JSON.parse(zero.body)).toEqual({ errors: [{ path: "concurrency", message: "must be a whole number greater than 0" }] });
+    expect(readFileSync(file, "utf8")).toBe(yaml);
+
+    // F5.2: 204, and only the changed value is written.
+    expect((await put(j, { ...settings, concurrency: 1 })).status).toBe(204);
+    expect(readFileSync(file, "utf8")).toBe(yaml.replace("concurrency: 2 #", "concurrency: 1 #"));
+    expect(JSON.parse((await get(port, "/api/settings", t)).body).concurrency).toBe(1);
+    expect((await get(port, "/api/settings", t, "POST")).status).toBe(405);
+    expect(calls()).toBe(0);
   });
 });

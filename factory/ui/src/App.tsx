@@ -1,9 +1,10 @@
-// The page: the token (F1.6, F1.7), the tab shell, and the plain 5-second refresh (F6.3).
+// The page: the token (F1.6, F1.7), the tab shell (Graph, Inbox, Settings), and the plain 5-second refresh (F6.3).
 import { useCallback, useEffect, useState } from "react";
 import type { State } from "../../src/graph.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
+import { Settings } from "./Settings.tsx";
 import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 
 /** F6.3: how often the page reads the state again. */
@@ -68,6 +69,7 @@ export default function App() {
           <TabsList>
             <TabsTrigger value="graph">Graph</TabsTrigger>
             <TabsTrigger value="inbox">Inbox</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
           {error && <p role="status" className="text-sm text-red-700">Can't read the factory's state: {error}</p>}
           <TabsContent value="graph">
@@ -75,6 +77,9 @@ export default function App() {
           </TabsContent>
           <TabsContent value="inbox">
             {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
+          </TabsContent>
+          <TabsContent value="settings">
+            <Settings token={token} onRejected={onRejected} />
           </TabsContent>
         </Tabs>
       )}
