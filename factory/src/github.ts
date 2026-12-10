@@ -9,7 +9,8 @@ export interface Issue { number: number; title: string; body: string; createdAt:
 
 export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 
-export interface SubIssue { number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string }
+/** `author`: the login that opened it, when GitHub names one (a deleted account has none). */
+export interface SubIssue { number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string }
 
 export interface GitHub {
   /** Issues in `repo` carrying `label`, open ones unless `state` is "all": one `gh issue list` call. */
@@ -91,13 +92,13 @@ export function createGitHub(): GitHub {
     },
     addSubIssue,
     async subIssues(repo, parent) {
-      type Listed = { number: number; state: string; labels: { name: string }[]; body: string | null };
+      type Listed = { number: number; state: string; labels: { name: string }[]; body: string | null; user?: { login: string } | null };
       const subs: SubIssue[] = [];
       for (let page = 1; ; page++) {
         const out = await gh(["api", `repos/${repo}/issues/${parent}/sub_issues?per_page=${PER_PAGE}&page=${page}`]);
         const listed = JSON.parse(out) as Listed[];
         for (const i of listed) {
-          subs.push({ number: i.number, state: i.state.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN", labels: i.labels.map((l) => l.name), body: i.body ?? "" });
+          subs.push({ number: i.number, state: i.state.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN", labels: i.labels.map((l) => l.name), body: i.body ?? "", ...(i.user?.login ? { author: i.user.login } : {}) });
         }
         if (listed.length < PER_PAGE) break;
       }

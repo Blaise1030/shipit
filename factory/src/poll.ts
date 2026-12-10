@@ -9,6 +9,7 @@ import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
 import { askCriteria, closeAnswered, notQuestionsOf, questionsOf } from "./questions.ts";
 import { noteOwnLabel } from "./trust.ts";
+import { unblock } from "./unblock.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { onReport, promptFor, stageOf, type Stage } from "./stages.ts";
@@ -49,6 +50,7 @@ export async function poll(f: Factory): Promise<void> {
   const watching = await healthyOnly(f); // repo health: only watching repos are resumed or claimed
   await resumeLeftovers(f);
   await closeAnswered(watching); // F4.1: answered questions close, so their stage can run again
+  await unblock(watching); // F8: waiting slices whose blockers closed get ready; finished tracking parents close
   await claimOldest(watching);
   await run(f);
   await writeStatus(f); // ~/.shipit/status.json, for `shipit-factory status`

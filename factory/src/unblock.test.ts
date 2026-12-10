@@ -1,0 +1,181 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
+import type { GitHub, Issue } from "./github.ts";
+import { createFactory, poll, type PollDeps } from "./poll.ts";
+import type { RunRequest, RunResult } from "./runner.ts";
+
+const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", tracking: "q:tracking" };
+const SLICE = "<!-- shipit-factory:slice -->";
+
+type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: string[]; actors?: Record<string, string> };
+
+const issue = (number: number, labels: string[], over: Partial<FakeIssue> = {}): FakeIssue =>
+  ({ number, title: `#${number}`, body: "", createdAt: "2026-12-01T00:00:00Z", labels, state: "OPEN", comments: [], author: "owner", ...over });
+
+/** A slice sub-issue of #7, as shipkit tracks it: the marker, and `Blocked by:` when it waits. */
+const slice = (number: number, blockedBy: string | null, over: Partial<FakeIssue> = {}): FakeIssue =>
+  issue(number, [], { parent: 7, body: `## Slice\n\nDo it.\n\n${blockedBy === null ? "" : `Blocked by: ${blockedBy}\n`}${SLICE}`, ...over });
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    encoding: "utf8",
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+  }).trim();
+}
+
+/** One repo's issues in memory; each label was added by `owner`, an admin, unless `actors` names another. Records each label edit. */
+function memoryGitHub(issues: FakeIssue[]) {
+  const edits: { issue: number; add: string[]; remove: string[] }[] = [];
+  const find = (n: number) => issues.find((i) => i.number === n)!;
+  const github: GitHub = {
+    async issuesWithLabel(_repo, label, state = "open") {
+      return issues.filter((i) => (state === "all" || i.state === "OPEN") && i.labels.includes(label));
+    },
+    async setLabels(_repo, n, add, remove) {
+      edits.push({ issue: n, add, remove });
+      const i = find(n);
+      i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
+    },
+    async subIssues(_repo, parent) {
+      return issues.filter((i) => i.parent === parent).map((i) => ({ number: i.number, state: i.state, labels: i.labels, body: i.body, author: i.author }));
+    },
+    async closeIssue(_repo, n, comment) {
+      find(n).state = "CLOSED";
+      if (comment !== undefined) find(n).comments.push(comment);
+    },
+    async comment(_repo, n, body) { find(n).comments.push(body); },
+    async hasCommentWithMarker(_repo, n, marker) { return find(n).comments.some((c) => c.includes(marker)); },
+    createIssue: async () => { throw new Error("no issues created here"); },
+    addSubIssue: async () => {},
+    linkedPr: async () => null,
+    missingLabels: async () => [],
+    createLabels: async () => {},
+    labelActor: async (_repo, n, label) => find(n).actors?.[label] ?? "owner",
+    viewer: async () => "factory-bot",
+    permission: async (_repo, user) => (user === "owner" ? "admin" : "read"),
+  };
+  return { github, edits, find };
+}
+
+/** Deps with no claude: records each run started; git is real only where unblock.ts uses it (worktree removal). */
+function deps(github: GitHub) {
+  const requests: RunRequest[] = [];
+  const d: PollDeps = {
+    github,
+    fetchDefaultTip: async () => "abc123",
+    readAtCommit: async (_clone, _commit, path) => ({
+      "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+      "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
+    } as Record<string, string>)[path] ?? null,
+    ensureWorktree: async () => "created",
+    startRun: (req) => {
+      requests.push(req);
+      return { result: new Promise<RunResult>(() => {}), logFile: "/logs/x.jsonl", stop() {} };
+    },
+    log: () => {},
+    warn: (line) => { throw new Error(line); },
+  };
+  return { d, requests };
+}
+
+describe("unblock", () => {
+  let root: string, clone: string, worktreeRoot: string;
+  const wt = (n: number) => join(worktreeRoot, "acme-widget", `issue-${n}`);
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "factory-unblock-")));
+    const origin = join(root, "origin.git");
+    clone = join(root, "clone");
+    worktreeRoot = join(root, "worktrees");
+    git(root, ["init", "-q", "--bare", "-b", "trunk", origin]);
+    mkdirSync(clone);
+    git(clone, ["init", "-q", "-b", "trunk"]);
+    writeFileSync(join(clone, "a"), "a");
+    git(clone, ["add", "a"]);
+    git(clone, ["commit", "-q", "-m", "a"]);
+    git(clone, ["remote", "add", "origin", origin]);
+    git(clone, ["push", "-q", "-u", "origin", "trunk"]);
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  function factory(issues: FakeIssue[], concurrency = 0) {
+    const gh = memoryGitHub(issues);
+    const { d, requests } = deps(gh.github);
+    const config: FactoryConfig = {
+      pollIntervalSeconds: 60, concurrency, runTimeoutMinutes: 90, worktreeRoot, logDir: "/logs",
+      models: {}, labels: LABELS, allowedTools: ["Read"], repos: [{ github: "acme/widget", path: clone }],
+    };
+    return { f: createFactory(config, d), requests, ...gh };
+  }
+
+  it("F8.1: a marked waiting slice whose blockers are all closed sub-issues of the tracking parent gets ready", async () => {
+    // No free slot, so the slice keeps ready rather than being claimed in the same poll.
+    const { f, find, edits } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, null, { state: "CLOSED" }), slice(10, "#8, #9")]);
+    await poll(f);
+    expect(find(10).labels).toEqual([LABELS.ready]);
+    expect(edits).toEqual([{ issue: 10, add: [LABELS.ready], remove: [] }]);
+  });
+
+  it("F8.2: a marked waiting slice with any blocker still open keeps its labels", async () => {
+    const { f, find, edits } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, "#8", { labels: [LABELS.building] }), slice(10, "#8, #9")]);
+    await poll(f);
+    expect(find(10).labels).toEqual([]);
+    expect(edits).toEqual([]);
+  });
+
+  it("F9: a marked slice opened by someone without write access is never readied, though its blockers closed", async () => {
+    // Someone with triage access could link an outsider's issue, carrying the marker, under a trusted parent.
+    const { f, find, edits } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, "#8", { author: "mallory" }), slice(10, "#8", { author: "factory-bot" })]);
+    await poll(f);
+    expect(find(9).labels).toEqual([]);
+    expect(edits).toEqual([{ issue: 10, add: [LABELS.ready], remove: [] }]);
+  });
+
+  it("F8.3: a tracking parent whose sub-issues are all closed is closed with a comment listing them, and its worktree is removed", async () => {
+    git(clone, ["worktree", "add", "-q", "--detach", wt(7), "trunk"]);
+    const { f, find } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" }), slice(9, "#8", { state: "CLOSED" })]);
+    await poll(f);
+    expect(find(7).state).toBe("CLOSED");
+    expect(find(7).comments).toHaveLength(1);
+    expect(find(7).comments[0]).toMatch(/#8\b[^]*#9\b/);
+    expect(existsSync(wt(7))).toBe(false);
+    expect(git(clone, ["worktree", "list", "--porcelain"])).not.toContain("issue-7");
+  });
+
+  it("F8.3: keeps a parent's worktree that holds unsaved work, and the parent open, with one comment across polls", async () => {
+    git(clone, ["worktree", "add", "-q", "--detach", wt(7), "trunk"]);
+    writeFileSync(join(wt(7), "notes.md"), "unsaved\n");
+    const { f, find } = factory([issue(7, [LABELS.tracking]), slice(8, null, { state: "CLOSED" })]);
+    await poll(f);
+    await poll(f);
+    expect(find(7).state).toBe("OPEN");
+    expect(find(7).comments).toHaveLength(1);
+    expect(find(7).comments[0]).toContain(wt(7));
+    expect(existsSync(join(wt(7), "notes.md"))).toBe(true);
+  });
+
+  it("F9: a tracking label added without write access unblocks nothing and closes nothing", async () => {
+    const { f, find, edits } = factory([
+      issue(7, [LABELS.tracking], { actors: { [LABELS.tracking]: "mallory" } }), slice(8, null, { state: "CLOSED" }), slice(9, "#8"),
+      issue(20, [LABELS.tracking], { actors: { [LABELS.tracking]: "mallory" } }), slice(21, null, { state: "CLOSED", parent: 20 }),
+    ]);
+    await poll(f);
+    expect(edits).toEqual([]);
+    expect(find(20).state).toBe("OPEN");
+    expect(find(7).comments).toEqual([expect.stringContaining(`\`${LABELS.tracking}\``)]);
+  });
+
+  it("F8.4: a tracking issue is never claimed, and no run starts for it, even with free slots", async () => {
+    const { f, find, requests } = factory([issue(7, [LABELS.tracking]), slice(8, "#99")], 2);
+    await poll(f);
+    await poll(f);
+    expect(requests).toEqual([]);
+    expect(find(7).labels).toEqual([LABELS.tracking]);
+    expect(f.claimed).toEqual([]);
+  });
+});
