@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -124,6 +124,14 @@ describe("the UI server", () => {
     const others = ["::1", "127.0.0.2", ...Object.values(networkInterfaces()).flat().filter((i) => i && !i.internal).map((i) => i!.address)];
     const reached = await Promise.all(others.map(async (address) => [address, await connects(address, port)] as const));
     expect(reached.filter(([, ok]) => ok)).toEqual([]);
+  });
+
+  it("keeps serving when a UI file can't be read (a rebuild of dist while the page loads)", async () => {
+    const port = await serve(factory(countingGitHub().github));
+    // stat sees the file; opening it fails, as when vite empties dist between the two.
+    chmodSync(join(uiDir, "assets", "app.js"), 0o000);
+    await get(port, "/assets/app.js").catch(() => null);
+    expect((await get(port, "/")).status).toBe(200);
   });
 
   it("F1.3: answers 401 to an /api/ request without the token or with another one, and does nothing", async () => {

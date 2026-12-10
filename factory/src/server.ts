@@ -8,6 +8,7 @@ import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, sep } from "node:path";
+import { pipeline } from "node:stream";
 import { handleApi } from "./api.ts";
 import type { Factory } from "./poll.ts";
 
@@ -73,7 +74,8 @@ async function serveFile(uiDir: string, req: IncomingMessage, res: ServerRespons
     "Cache-Control": path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
   });
   if (req.method === "HEAD") return void res.end();
-  createReadStream(file).pipe(res);
+  // pipeline handles a read error (dist rebuilt under us) and a closed connection: only this answer fails, never the factory.
+  pipeline(createReadStream(file), res, () => {});
 }
 
 /**
