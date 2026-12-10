@@ -63,7 +63,7 @@ export interface Harness {
   setIssues(issues: FakeIssue[]): void;
   /** The fake `gh`'s issues now, with any label edits applied. */
   issues(): FakeIssue[];
-  /** Sets what the fake `claude` streams and how it exits; with `issue`, only for its `/buildkit #<issue>` or `/shipkit <phase> #<issue>` run. */
+  /** Sets what the fake `claude` streams and how it exits; with `issue`, only for its `/buildit #<issue>` or `/shipit <phase> #<issue>` run. */
   setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
@@ -147,13 +147,13 @@ export interface FakeIssue {
 /**
  * What the fake `claude` streams: its final `result` event's text, and its exit code.
  * With `holdUntil`, it waits until that file exists before streaming; `{issue}` in the
- * path is the issue number from its `/buildkit #<n>` or `/shipkit <phase> #<n>` prompt, so each run can be released alone.
+ * path is the issue number from its `/buildit #<n>` or `/shipit <phase> #<n>` prompt, so each run can be released alone.
  */
 export interface FakeClaude {
   result: string;
   exitCode?: number;
   holdUntil?: string;
-  /** Issues the run adds to the fake `gh` before it ends, as a skill run creates them (shipkit's questions). */
+  /** Issues the run adds to the fake `gh` before it ends, as a skill run creates them (shipit's questions). */
   creates?: FakeIssue[];
 }
 
@@ -163,7 +163,7 @@ const RECORD = (log: string) =>
   `require("node:fs").appendFileSync(${log}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }) + "\\n");`;
 
 /**
- * What `/shipkit init` leaves in a repo: root agent instructions linking the SDLC doc,
+ * What `/shipit init` leaves in a repo: root agent instructions linking the SDLC doc,
  * whose Labels row names the ready and blocked labels.
  */
 export function sdlcFiles(ready = "factory:ready", blocked = "factory:blocked"): Record<string, string> {
@@ -364,7 +364,7 @@ if (args[0] === "issue" && args[1] === "list") {
 // an assistant message, and a final `result` event carrying the run's text.
 // Each live process keeps a file in <running>; at start it appends how many there are
 // to <peak>, so the most at once is the largest number there. The fixture for issue <n>
-// (claude-<n>.json, from the `/buildkit #<n>` or `/shipkit <phase> #<n>` prompt) wins over the default claude.json.
+// (claude-<n>.json, from the `/buildit #<n>` or `/shipit <phase> #<n>` prompt) wins over the default claude.json.
 function fakeClaude(log: string, fixturesDir: string, running: string, peak: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
@@ -397,7 +397,7 @@ process.on("exit", () => fs.rmSync(mine, { force: true }));
 process.on("SIGTERM", () => process.exit(143));
 fs.appendFileSync(${peak}, fs.readdirSync(${running}).length + "\\n");
 const prompt = process.argv[process.argv.indexOf("-p") + 1] ?? "";
-const issue = /^\\/(?:buildkit|shipkit \\w+) #(\\d+)/.exec(prompt)?.[1] ?? "";
+const issue = /^\\/(?:buildit|shipit \\w+) #(\\d+)/.exec(prompt)?.[1] ?? "";
 const fixture = [path.join(${fixturesDir}, "claude-" + issue + ".json"), path.join(${fixturesDir}, "claude.json")].find((f) => fs.existsSync(f));
 const fx = fixture ? JSON.parse(fs.readFileSync(fixture, "utf8")) : { result: "" };
 const hold = fx.holdUntil ? fx.holdUntil.replaceAll("{issue}", issue) : undefined;
@@ -487,7 +487,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
     git(clone, ["push", "-q", "-u", "origin", "main"]);
     return clone;
   };
-  // The default repo has run /shipkit init with the default labels, so the factory watches it.
+  // The default repo has run /shipit init with the default labels, so the factory watches it.
   addRepo("repo", sdlcFiles());
 
   const fakes = {

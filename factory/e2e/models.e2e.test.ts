@@ -29,7 +29,7 @@ ${extra.repo ?? ""}
     const out = new Map<number, string>();
     for (const call of h.calls("claude")) {
       const prompt = call.argv[call.argv.indexOf("-p") + 1]!;
-      out.set(Number(/^\/buildkit #(\d+)/.exec(prompt)![1]), prompt);
+      out.set(Number(/^\/buildit #(\d+)/.exec(prompt)![1]), prompt);
     }
     return out;
   }
@@ -48,8 +48,8 @@ ${extra.repo ?? ""}
     expect(h.calls("claude")).toHaveLength(2);
     const p = prompts();
     expect([...p.keys()].sort()).toEqual([7, 8]);
-    expect(p.get(7)!.split("\n")[0]).toBe("/buildkit #7 --build-model haiku --review-model opus");
-    expect(p.get(8)!.split("\n")[0]).toBe("/buildkit #8 --build-model sonnet --review-model opus");
+    expect(p.get(7)!.split("\n")[0]).toBe("/buildit #7 --build-model haiku --review-model opus");
+    expect(p.get(8)!.split("\n")[0]).toBe("/buildit #8 --build-model sonnet --review-model opus");
     for (const prompt of p.values()) expect(prompt).toContain(ORCHESTRATOR_LINE);
     // Model choices ride inside the prompt, never as claude CLI flags.
     for (const call of h.calls("claude")) {
@@ -67,7 +67,7 @@ ${extra.repo ?? ""}
     expect(out.code).toBe(0);
 
     const prompt = prompts().get(9)!;
-    expect(prompt.split("\n")[0]).toBe("/buildkit #9");
+    expect(prompt.split("\n")[0]).toBe("/buildit #9");
     expect(prompt).not.toContain("--build-model");
     expect(prompt).not.toContain("--review-model");
     expect(prompt).toContain(ORCHESTRATOR_LINE);
@@ -86,10 +86,10 @@ ${extra.repo ?? ""}
     expect(out.code).toBe(0);
 
     const p = prompts();
-    expect(p.get(10)!.split("\n")[0]).toBe("/buildkit #10 --build-model haiku --review-model opus");
-    expect(p.get(11)!.split("\n")[0]).toBe("/buildkit #11 --build-model sonnet --review-model opus");
+    expect(p.get(10)!.split("\n")[0]).toBe("/buildit #10 --build-model haiku --review-model opus");
+    expect(p.get(11)!.split("\n")[0]).toBe("/buildit #11 --build-model sonnet --review-model opus");
     // An unusable review half is ignored too: the issue runs, and the name never reaches the prompt.
-    expect(p.get(15)!.split("\n")[0]).toBe("/buildkit #15 --build-model haiku --review-model opus");
+    expect(p.get(15)!.split("\n")[0]).toBe("/buildit #15 --build-model haiku --review-model opus");
     expect(p.get(15)).not.toContain("$(id)");
   });
 

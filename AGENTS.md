@@ -9,8 +9,8 @@ A Claude Code plugin: skills in `skills/`, the session-start hook in `hooks/`, b
 
 ## Rules
 
-Feature work, or anything bigger than one PR: use the `shipkit` skill before planning or writing code.
-One ready issue or task: use `buildkit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
+Feature work, or anything bigger than one PR: use the `shipit` skill before planning or writing code.
+One ready issue or task: use `buildit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
 
 ## How to work
 

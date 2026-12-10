@@ -140,14 +140,14 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
   it("writes each repo's state from the health check, not just watching", async () => {
     const github = memoryGitHub([issue("acme/beta", 2, "Waits on init", "2026-12-01T00:00:00Z", [LABELS.ready])]);
     const d = deps(github);
-    // acme/beta has no SDLC doc at its fetched tip: it needs /shipkit init.
+    // acme/beta has no SDLC doc at its fetched tip: it needs /shipit init.
     d.readAtCommit = async (clone, _commit, path) => (clone === "/src/beta" ? null : HEALTHY_FILES[path] ?? null);
     const f = createFactory(config(), d);
     const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
     if (!claim.ok) throw new Error("claim failed");
     attachStatus(f, claim.holder);
     await poll(f);
-    expect(read().repos.map((r) => [r.github, r.state])).toEqual([["acme/alpha", "watching"], ["acme/beta", "needs /shipkit init"]]);
+    expect(read().repos.map((r) => [r.github, r.state])).toEqual([["acme/alpha", "watching"], ["acme/beta", "needs /shipit init"]]);
   });
 
   it("still lists the other repos when one repo's issues can't be listed, and says why for that one", async () => {

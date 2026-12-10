@@ -140,27 +140,27 @@ describe("F5: approvals", () => {
     expect(q.requests).toEqual([]);
   });
 
-  it("F5.3: a runnable plan is claimed and runs /shipkit plan #<n> with the spec's approval", async () => {
+  it("F5.3: a runnable plan is claimed and runs /shipit plan #<n> with the spec's approval", async () => {
     const gh = memoryGitHub([feature(7, [plan])]);
     const q = deps(gh.github);
     await poll(createFactory(config(), q.d));
     expect(gh.issues[0]!.labels).toEqual([plan, building]);
     expect(q.requests).toHaveLength(1);
     const prompt = lines(q.requests[0]!.prompt);
-    expect(prompt[0]).toBe("/shipkit plan #7");
+    expect(prompt[0]).toBe("/shipit plan #7");
     expect(prompt).toContain("You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, and end with exactly one report line.");
     expect(prompt).toContain(`Labels: ready=${LABELS.ready} question=${LABELS.question}`);
     expect(prompt).toContain("The owner approved the spec.");
     expect(prompt).not.toContain("The owner approved the plan.");
   });
 
-  it("F5.4: a plan awaiting approval and approved runs /shipkit plan #<n> with the plan's approval; a plan only awaiting approval waits", async () => {
+  it("F5.4: a plan awaiting approval and approved runs /shipit plan #<n> with the plan's approval; a plan only awaiting approval waits", async () => {
     const gh = memoryGitHub([feature(7, [plan, AWAIT, APPROVED], [awaitingComment("plan")]), feature(8, [plan, AWAIT], [awaitingComment("plan")])]);
     const q = deps(gh.github);
     await poll(createFactory(config(2), q.d));
     expect(q.requests.map((r) => r.issue)).toEqual([7]);
     const prompt = lines(q.requests[0]!.prompt);
-    expect(prompt[0]).toBe("/shipkit plan #7");
+    expect(prompt[0]).toBe("/shipit plan #7");
     expect(prompt).toContain("The owner approved the plan.");
     expect(prompt).not.toContain("The owner approved the spec.");
     expect(prompt.some((l) => l.startsWith("Revise:"))).toBe(false);
@@ -231,7 +231,7 @@ describe("F6: changes requested", () => {
     await poll(createFactory(config(), q.d));
     expect(q.requests).toHaveLength(1);
     const prompt = lines(q.requests[0]!.prompt);
-    expect(prompt[0]).toBe("/shipkit spec #7");
+    expect(prompt[0]).toBe("/shipit spec #7");
     expect(prompt).toContain(REVISE);
     expect(gh.issues[0]!.labels).toEqual([spec, AWAIT, CHANGES, building]);
 
@@ -239,7 +239,7 @@ describe("F6: changes requested", () => {
     const q2 = deps(gh2.github);
     await poll(createFactory(config(), q2.d));
     const plan2 = lines(q2.requests[0]!.prompt);
-    expect(plan2[0]).toBe("/shipkit plan #7");
+    expect(plan2[0]).toBe("/shipit plan #7");
     expect(plan2).toContain(REVISE);
     // A plan's revise run still carries the spec's approval, never the plan's.
     expect(plan2).toContain("The owner approved the spec.");
@@ -316,7 +316,7 @@ describe("F6: changes requested", () => {
       expect(gh.issues[0]!.labels).toEqual([LABELS[stage], AWAIT, CHANGES, building]);
       expect(q.requests).toHaveLength(1);
       const prompt = lines(q.requests[0]!.prompt);
-      expect(prompt[0]).toBe(`/shipkit ${stage} #7`);
+      expect(prompt[0]).toBe(`/shipit ${stage} #7`);
       expect(prompt).toContain(REVISE);
       expect(prompt).not.toContain("The owner approved the plan.");
     }

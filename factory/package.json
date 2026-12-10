@@ -2,7 +2,7 @@
   "name": "shipit-factory",
   "version": "0.0.0",
   "private": true,
-  "description": "Local loop that builds GitHub issues labelled ready into PRs with /buildkit",
+  "description": "Local loop that builds GitHub issues labelled ready into PRs with /buildit",
   "license": "MIT",
   "type": "module",
   "bin": {

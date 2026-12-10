@@ -21,7 +21,7 @@ describe("a ready issue becomes a PR", () => {
   beforeEach(() => { h = createHarness(); });
   afterEach(() => h.cleanup());
 
-  it("claims issue #7, runs /buildkit in its worktree, logs the stream and moves it to in-review", () => {
+  it("claims issue #7, runs /buildit in its worktree, logs the stream and moves it to in-review", () => {
     mkdirSync(join(h.home, ".shipit"));
     h.writeConfig(`pollIntervalSeconds: 60
 concurrency: 1
@@ -60,12 +60,12 @@ repos:
     expect(existsSync(worktree)).toBe(true);
     expect(h.exec("git", ["-C", worktree, "rev-parse", "HEAD"]).stdout.trim()).toBe(originTip);
 
-    // claude ran once, in the worktree, with /buildkit #7, the orchestrator line and the allowlist.
+    // claude ran once, in the worktree, with /buildit #7, the orchestrator line and the allowlist.
     const [run, ...more] = h.calls("claude");
     expect(more).toEqual([]);
     expect(run!.cwd).toBe(worktree);
     const prompt = run!.argv[run!.argv.indexOf("-p") + 1]!;
-    expect(prompt.startsWith("/buildkit #7\n")).toBe(true);
+    expect(prompt.startsWith("/buildit #7\n")).toBe(true);
     expect(prompt).toContain(ORCHESTRATOR_LINE);
     expect(run!.argv).toEqual(expect.arrayContaining(["--output-format", "stream-json"]));
     const tools = run!.argv.indexOf("--allowedTools");

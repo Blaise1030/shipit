@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
-import { ORCHESTRATOR_SENTENCE, SHIPKIT_LINE, type RunRequest, type RunResult } from "./runner.ts";
+import { ORCHESTRATOR_SENTENCE, SHIPIT_LINE, type RunRequest, type RunResult } from "./runner.ts";
 import { UNTRUSTED_MARKER } from "./trust.ts";
 
 const LABELS = { ...DEFAULT_LABELS, request: "q:request", spec: "q:spec", building: "q:building", blocked: "q:blocked", question: "q:question", answered: "q:answered" };
@@ -208,7 +208,7 @@ describe("open questions hold a stage; answers move it on", () => {
     const { d, requests } = deps(gh.github);
     await poll(createFactory(config(), d));
     expect(requests).toHaveLength(1);
-    expect(requests[0]!.prompt.split("\n")[0]).toBe("/shipkit spec #7");
+    expect(requests[0]!.prompt.split("\n")[0]).toBe("/shipit spec #7");
     expect(requests[0]!.prompt.split("\n").at(-1)).toBe("Answers: #8, #9");
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
   });
@@ -217,23 +217,23 @@ describe("open questions hold a stage; answers move it on", () => {
     const gh = memoryGitHub([issue(10, [LABELS.request]), issue(11, [LABELS.question, LABELS.answered], { parent: 10, body: MARKER })]);
     const { d, requests } = deps(gh.github);
     await poll(createFactory(config(), d));
-    expect(requests.map((r) => [r.prompt.split("\n")[0], r.prompt.split("\n").at(-1)])).toEqual([["/buildkit #10", "Answers: #11"]]);
+    expect(requests.map((r) => [r.prompt.split("\n")[0], r.prompt.split("\n").at(-1)])).toEqual([["/buildit #10", "Answers: #11"]]);
   });
 });
 
 describe("a spec run (F3.3, F3.4)", () => {
-  it("F3.3: claims a runnable spec (building added, spec kept) and runs /shipkit spec #<n> with the orchestrator, shipkit and label lines", async () => {
+  it("F3.3: claims a runnable spec (building added, spec kept) and runs /shipit spec #<n> with the orchestrator, shipit and label lines", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.spec])]);
     const { d, requests } = deps(gh.github);
     await poll(createFactory(config(), d));
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
     expect(requests).toEqual([{
       repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7",
-      prompt: `/shipkit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}`,
+      prompt: `/shipit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}`,
     }]);
   });
 
-  it("F3.4: a spec run ending QUESTIONS keeps spec, loses building, and waits on the questions shipkit opened", async () => {
+  it("F3.4: a spec run ending QUESTIONS keeps spec, loses building, and waits on the questions shipit opened", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.spec])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(), d);
@@ -270,7 +270,7 @@ describe("a spec run (F3.3, F3.4)", () => {
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(), d);
     await poll(factory);
-    // shipkit opens #8; the owner answers it before the run ends, and a poll closes it.
+    // shipit opens #8; the owner answers it before the run ends, and a poll closes it.
     gh.issues.push(issue(8, [LABELS.question, LABELS.answered], { parent: 7 }));
     await poll(factory);
     expect(gh.find(8).state).toBe("CLOSED");
@@ -280,15 +280,15 @@ describe("a spec run (F3.3, F3.4)", () => {
     expect(requests.map((r) => r.prompt.split("\n").at(-1))).toEqual([expect.stringMatching(/^Labels:/), "Answers: #8"]);
   });
 
-  it("F3.1: a request ending too big becomes a spec, and the next poll runs /shipkit spec on it", async () => {
+  it("F3.1: a request ending too big becomes a spec, and the next poll runs /shipit spec on it", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.request])]);
     const { d, requests, end } = deps(gh.github);
     const factory = createFactory(config(), d);
     await poll(factory);
-    end(7, { kind: "blocked", line: "BLOCKED: too big, 3 outcomes (a, b, c); run /shipkit #7" });
+    end(7, { kind: "blocked", line: "BLOCKED: too big, 3 outcomes (a, b, c); run /shipit #7" });
     await poll(factory);
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
-    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildkit #7", "/shipkit spec #7"]);
+    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildit #7", "/shipit spec #7"]);
   });
 
   it("blocks a spec run that ends with a report its stage doesn't expect, so it isn't claimed again", async () => {
@@ -329,7 +329,7 @@ describe("resume a stage (F2.3)", () => {
     await poll(createFactory(config(), d));
     expect(requests).toHaveLength(1);
     expect(requests[0]!.prompt).toBe(
-      `/shipkit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}\nAnswers: #8`,
+      `/shipit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}\nAnswers: #8`,
     );
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
   });
@@ -378,9 +378,9 @@ describe("when GitHub fails or lags", () => {
     const factory = createFactory(config(), d);
     await poll(factory);
     gh.find(7).actors[LABELS.spec] = null;
-    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipit #7" });
     await poll(factory);
-    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildkit #7", "/shipkit spec #7"]);
+    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildit #7", "/shipit spec #7"]);
     expect(gh.find(7).comments).toEqual([]);
   });
 
@@ -391,7 +391,7 @@ describe("when GitHub fails or lags", () => {
     await poll(factory);
     // The feed already shows mallory as the latest to add spec (the owner removed it; mallory put it back).
     gh.find(7).actors[LABELS.spec] = "mallory";
-    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipit #7" });
     await poll(factory);
     expect(requests).toHaveLength(1);
     expect(gh.find(7).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
@@ -406,7 +406,7 @@ describe("when GitHub fails or lags", () => {
       await poll(factory); // #8 and #7 run
       // The owner later removes spec and mallory adds it back; the feed shows no actor for it yet.
       gh.find(7).actors[LABELS.spec] = null;
-      end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+      end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipit #7" });
       d.startRun = (req) => { requests.push(req); return { result: new Promise<RunResult>(() => {}), logFile: "/logs/x.jsonl", stop() {} }; };
       // #7 moves to spec; the slot it freed is taken by a ready issue that arrives first, so #7 waits.
       gh.issues.push(issue(9, [LABELS.ready], { createdAt: "2026-11-02T00:00:00Z" }));

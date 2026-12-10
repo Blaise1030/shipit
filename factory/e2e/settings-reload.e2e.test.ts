@@ -46,7 +46,7 @@ describe("saved settings apply without a restart", () => {
   afterEach(() => h.cleanup());
 
   /** The issue numbers of each fake claude run so far, in start order. */
-  const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)![1]);
+  const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildit #(\d+)/)![1]);
   const releaseAll = (ns: number[]) => ns.forEach((n) => writeFileSync(join(release, String(n)), ""));
   /** `gh issue list` calls so far: each poll makes several. */
   const lists = () => h.calls("gh").filter((c) => c.argv[0] === "issue" && c.argv[1] === "list").length;

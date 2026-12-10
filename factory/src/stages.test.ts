@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
-import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPKIT_LINE, type RunResult } from "./runner.ts";
+import { ORCHESTRATOR_LINE, ORCHESTRATOR_SENTENCE, SHIPIT_LINE, type RunResult } from "./runner.ts";
 import { conflicting, gateOf, hasRun, onReport, promptFor, stageOf } from "./stages.ts";
 
 const LABELS = {
@@ -29,32 +29,32 @@ describe("conflicting (rule 4)", () => {
 });
 
 describe("promptFor", () => {
-  it("F2.1: runs /buildkit #<n> for a request as for a ready issue, models inside the prompt, then the orchestrator and label lines", () => {
-    expect(promptFor("request", 7, { models: {} }, cfg)).toBe(`/buildkit #7\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
+  it("F2.1: runs /buildit #<n> for a request as for a ready issue, models inside the prompt, then the orchestrator and label lines", () => {
+    expect(promptFor("request", 7, { models: {} }, cfg)).toBe(`/buildit #7\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
     expect(promptFor("request", 7, { models: { build: "haiku", review: "opus" } }, cfg))
-      .toBe(`/buildkit #7 --build-model haiku --review-model opus\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
-    expect(promptFor(null, 8, { models: { build: "sonnet" } }, cfg)).toBe(`/buildkit #8 --build-model sonnet\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
+      .toBe(`/buildit #7 --build-model haiku --review-model opus\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
+    expect(promptFor(null, 8, { models: { build: "sonnet" } }, cfg)).toBe(`/buildit #8 --build-model sonnet\n\n${ORCHESTRATOR_LINE}\n${LABEL_LINE}`);
   });
 
-  it("F3.3: runs /shipkit spec #<n> with the shared orchestrator sentence, the shipkit line and the label line", () => {
-    expect(promptFor("spec", 7, { models: {} }, cfg)).toBe(`/shipkit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}`);
+  it("F3.3: runs /shipit spec #<n> with the shared orchestrator sentence, the shipit line and the label line", () => {
+    expect(promptFor("spec", 7, { models: {} }, cfg)).toBe(`/shipit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\n${LABEL_LINE}`);
     // The spec's words, copied literally, so a change to the constants can't pass unnoticed.
     expect(promptFor("spec", 7, { models: {} }, cfg)).toBe(
-      "/shipkit spec #7\n\nYou were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
+      "/shipit spec #7\n\nYou were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human. " +
       "You are in an isolated worktree for this feature. Write questions and drafts to GitHub as your Under an orchestrator section says, " +
       "and end with exactly one report line.\nLabels: ready=q:ready question=q:question",
     );
-    expect(promptFor("spec", 7, { models: { build: "haiku" } }, cfg)).toBe(`/shipkit spec #7 --build-model haiku\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}`);
+    expect(promptFor("spec", 7, { models: { build: "haiku" } }, cfg)).toBe(`/shipit spec #7 --build-model haiku\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\n${LABEL_LINE}`);
   });
 
-  it("F5.3: runs /shipkit plan #<n> with the orchestrator, shipkit and label lines, and the spec's approval", () => {
+  it("F5.3: runs /shipit plan #<n> with the orchestrator, shipit and label lines, and the spec's approval", () => {
     expect(promptFor("plan", 7, { models: {}, approved: "spec" }, cfg))
-      .toBe(`/shipkit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}\nThe owner approved the spec.`);
+      .toBe(`/shipit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\n${LABEL_LINE}\nThe owner approved the spec.`);
   });
 
-  it("F5.4: runs /shipkit plan #<n> with those lines and the plan's approval", () => {
+  it("F5.4: runs /shipit plan #<n> with those lines and the plan's approval", () => {
     expect(promptFor("plan", 7, { models: {}, approved: "plan" }, cfg))
-      .toBe(`/shipkit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\n${LABEL_LINE}\nThe owner approved the plan.`);
+      .toBe(`/shipit plan #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPIT_LINE}\n${LABEL_LINE}\nThe owner approved the plan.`);
   });
 
   it("F6.1: a revise run has the Revise: line naming the issue, the PR and the awaiting marker", () => {
@@ -120,7 +120,7 @@ describe("onReport", () => {
   });
 
   it("F3.1: a request that ends BLOCKED: too big moves to spec, losing request, building and blocked", () => {
-    expect(onReport("request", { kind: "blocked", line: "BLOCKED: too big, 3 outcomes (a, b, c); run /shipkit #7" }, cfg))
+    expect(onReport("request", { kind: "blocked", line: "BLOCKED: too big, 3 outcomes (a, b, c); run /shipit #7" }, cfg))
       .toEqual({ add: [LABELS.spec], remove: [LABELS.building, LABELS.request, LABELS.blocked] });
   });
 

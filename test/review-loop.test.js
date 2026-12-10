@@ -13,7 +13,7 @@ const section = (text, heading) => {
   return text.slice(start, next === -1 ? undefined : next);
 };
 
-const review = read("skills/buildkit/review.md");
+const review = read("skills/buildit/review.md");
 const onePass = section(review, "One pass");
 const findings = section(review, "PR findings");
 const stop = section(review, "Stop");
@@ -27,7 +27,7 @@ test("R1: pass 1 uses one code+design reviewer and no second test_critic", () =>
   assert.match(onePass, /test_critic[^\n]*already ran in build/i);
 });
 
-test("R2: buildkit re-classifies findings, ignoring the reviewer's label", () => {
+test("R2: buildit re-classifies findings, ignoring the reviewer's label", () => {
   assert.match(findings, /ignore the reviewer's own severity/i);
   for (const group of ["Blocker", "Major", "Nit"]) {
     assert.match(findings, new RegExp(`\\*\\*${group}:\\*\\*`), `missing group ${group}`);
@@ -62,13 +62,13 @@ test("R7: 3-pass limit and required checks on the final commit stay", () => {
 });
 
 test("callers agree: SKILL summaries no longer say Blockers only / nits wait", () => {
-  const buildkit = read("skills/buildkit/SKILL.md");
-  assert.doesNotMatch(buildkit, /fix Blockers only/);
-  const shipkit = read("skills/shipkit/SKILL.md");
-  assert.doesNotMatch(shipkit, /nits wait for the human/);
+  const buildit = read("skills/buildit/SKILL.md");
+  assert.doesNotMatch(buildit, /fix Blockers only/);
+  const shipit = read("skills/shipit/SKILL.md");
+  assert.doesNotMatch(shipit, /nits wait for the human/);
   const egr = read("skills/elephant-goldfish-review/SKILL.md");
   assert.doesNotMatch(egr, /\| PR \(its description and diff\) \| `comprehension`, `design_critic`, `test_critic`/);
-  assert.match(egr, /When called from buildkit's review\.md, its \*\*PR findings\*\* and \*\*Stop\*\* rules replace/);
-  assert.match(buildkit, /\| PR with no review summary comment yet \| review\.md, pass 1 \|/);
-  assert.match(shipkit, /pass 1 if it has no review summary yet/);
+  assert.match(egr, /When called from buildit's review\.md, its \*\*PR findings\*\* and \*\*Stop\*\* rules replace/);
+  assert.match(buildit, /\| PR with no review summary comment yet \| review\.md, pass 1 \|/);
+  assert.match(shipit, /pass 1 if it has no review summary yet/);
 });

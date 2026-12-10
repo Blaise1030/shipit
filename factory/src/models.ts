@@ -3,14 +3,14 @@
 // shipit.yml, so an issue's `review` half never becomes the flag. Every name must match
 // MODEL_NAME, so it can't add text or arguments to the prompt (config.ts checks shipit.yml at
 // start; resolveModels refuses an issue's). They become
-// arguments inside the prompt, after `/buildkit #<n>`, never `claude` CLI flags.
+// arguments inside the prompt, after `/buildit #<n>`, never `claude` CLI flags.
 import type { Models } from "./config.ts";
 
 const MODEL_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
 export const INVALID_ISSUE_BUILD_MODEL = "invalid build model in Models line";
 
-/** The build models the New request form offers: the names buildkit accepts. The form and POST /api/requests both read this one list. */
+/** The build models the New request form offers: the names buildit accepts. The form and POST /api/requests both read this one list. */
 export const BUILD_MODELS = ["haiku", "sonnet", "opus", "fable"] as const;
 
 export function isBuildModel(name: unknown): name is (typeof BUILD_MODELS)[number] {
@@ -46,7 +46,7 @@ export function resolveModels(body: string, repo: Models | undefined, top: Model
   return { models };
 }
 
-/** buildkit's arguments for the prompt, each with a leading space; "" when none is set. */
+/** buildit's arguments for the prompt, each with a leading space; "" when none is set. */
 export function modelArgs(models: Models): string {
   let args = "";
   if (models.build !== undefined) args += ` --build-model ${models.build}`;

@@ -9,7 +9,7 @@
 #        J (concurrency, default 4), EVAL_ARGS (extra flags, e.g. EVAL_ARGS="--tag v2")
 #
 # Graders are outcome-based (vertical slices, test-first, stops at the gate, small PRs),
-# so they don't depend on shipkit's file formats. The `*-fired` graders are with-only
+# so they don't depend on shipit's file formats. The `*-fired` graders are with-only
 # indicators and never count toward a score.
 set -euo pipefail
 

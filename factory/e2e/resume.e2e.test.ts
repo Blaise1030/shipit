@@ -31,7 +31,7 @@ describe("a blocked issue made ready again, and a restart, resume in the same wo
     return git(["-C", path, "rev-parse", "HEAD"]);
   };
   const claudeRunsFor = (n: number) =>
-    h.calls("claude").filter((c) => new RegExp(`^/buildkit #${n}\\b`).test(c.argv[c.argv.indexOf("-p") + 1] ?? ""));
+    h.calls("claude").filter((c) => new RegExp(`^/buildit #${n}\\b`).test(c.argv[c.argv.indexOf("-p") + 1] ?? ""));
 
   it("runs a blocked issue given ready again in its existing worktree, keeping its commit", () => {
     const commit = leftBehind(1);

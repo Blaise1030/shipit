@@ -116,8 +116,8 @@ cat > AGENTS.md <<'EOF'
 # notes workspace
 Hub for the notes product: specs, plans and issues for work across `repos/notes-api` and `repos/notes-web`.
 
-Feature work, or anything bigger than one PR: use the `shipkit` skill before planning or writing code.
-One ready issue or task: use `buildkit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
+Feature work, or anything bigger than one PR: use the `shipit` skill before planning or writing code.
+One ready issue or task: use `buildit`. Rules: [docs/conventions/ai-sdlc.md](docs/conventions/ai-sdlc.md).
 EOF
 cp AGENTS.md CLAUDE.md
 cat > docs/conventions/ai-sdlc.md <<'EOF'

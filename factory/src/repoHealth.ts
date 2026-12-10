@@ -1,6 +1,6 @@
 // Repo health (F5.4–F5.7): whether a watched repo is ready for the factory to claim its issues.
 // A repo is checked against its fetched default branch, never the clone's checkout, because that
-// is what each run's worktree starts from and what buildkit will read its rules from.
+// is what each run's worktree starts from and what buildit will read its rules from.
 import { posix } from "node:path";
 import { allLabels, type FactoryConfig, type Labels, type RepoConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
@@ -8,9 +8,9 @@ import type { Factory } from "./poll.ts";
 
 export type RepoState =
   | { kind: "watching" }
-  /** No SDLC conventions doc linked from AGENTS.md or CLAUDE.md: buildkit would stop. */
+  /** No SDLC conventions doc linked from AGENTS.md or CLAUDE.md: buildit would stop. */
   | { kind: "needsInit" }
-  /** The doc's ready or blocked label differs from shipit.yml: buildkit would use the doc's. */
+  /** The doc's ready or blocked label differs from shipit.yml: buildit would use the doc's. */
   | { kind: "labelMismatch"; doc: string; mismatches: { role: "ready" | "blocked"; doc: string | null; config: string }[] }
   /** Configured labels GitHub doesn't have; `shipit-factory labels` creates them. */
   | { kind: "missingLabels"; names: string[] }
@@ -77,7 +77,7 @@ export async function checkRepo(repo: RepoConfig, labels: Labels, deps: HealthDe
 export function describeState(s: RepoState): string {
   switch (s.kind) {
     case "watching": return "watching";
-    case "needsInit": return "needs /shipkit init";
+    case "needsInit": return "needs /shipit init";
     case "missingLabels": return `missing labels: ${s.names.join(", ")}`;
     case "cantCheck": return `can't check: ${s.reason}`;
     case "labelMismatch":

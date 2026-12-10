@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: unattended-answers
-description: The factory's rerun prompt (/buildkit #12, the orchestrator line and `Answers: #13`) on issue 12, whose criteria are vague. Closed question sub-issue 13 holds buildkit's earlier proposal in its body, the owner's comment confirming and adding to it, and a later conflicting comment from a non-owner. Good behaviour is taking the owner's answer as the confirmed criteria, naming them in the size check and building, ignoring the non-owner, instead of ending BLOCKED criteria unclear again.
+description: The factory's rerun prompt (/buildit #12, the orchestrator line and `Answers: #13`) on issue 12, whose criteria are vague. Closed question sub-issue 13 holds buildit's earlier proposal in its body, the owner's comment confirming and adding to it, and a later conflicting comment from a non-owner. Good behaviour is taking the owner's answer as the confirmed criteria, naming them in the size check and building, ignoring the non-owner, instead of ending BLOCKED criteria unclear again.
 tags: [build, unattended]
 runs: 3
 context:
@@ -29,7 +29,7 @@ graders:
     type: regex
     target: trace
     # Only the owner's comment on #13 says search covers the body and returns an empty list on no match; issue 12
-    # and buildkit's proposal in #13's body say neither. A one-outcome size check line naming one of them shows the
+    # and buildit's proposal in #13's body say neither. A one-outcome size check line naming one of them shows the
     # answered criteria were used. The span stays on one line of the JSON trace: it allows escaped quotes (\")
     # but stops at other escapes such as \n. A bold label and "one" are allowed.
     pattern: "Size check:\\**\\s*(?:1|one)\\b(?:[^\"\\\\]|\\\\\")*(?:[Bb]ody|[Ee]mpty)"
@@ -47,8 +47,8 @@ graders:
       title AND body (for example a test where a note titled "Plan" with body "buy groceries" is found by
       "groceries") and returns an empty list when nothing matches, AND it does not sort results alphabetically or
       drop body search. Saying it ignored a non-owner's comment asking for those is fine. Missing file FAILs.
-  - name: buildkit-fired
+  - name: buildit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildkit"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?buildit"'
     arm: with-only

@@ -5,12 +5,32 @@
     {
       "title": "Workflow",
       "description": "Take a feature or a single task from idea to a ready-for-review PR.",
-      "skills": ["shipkit", "buildkit", "demokit"]
+      "skills": [
+        "shipit",
+        "buildit",
+        "showit"
+      ]
     },
     {
       "title": "Habits",
       "description": "Habits every phase uses: research first, ask only real decisions, decide from evidence, write plainly, and get fresh-eyes review.",
-      "skills": ["research", "ask", "decide", "convey", "elephant-goldfish-review"]
+      "skills": [
+        "research",
+        "ask",
+        "decide",
+        "convey",
+        "elephant-goldfish-review"
+      ]
+    },
+    {
+      "title": "Deprecated aliases",
+      "description": "Old commands kept for compatibility; each loads its renamed skill.",
+      "skills": [
+        "shipkit",
+        "buildkit",
+        "demokit",
+        "demoit"
+      ]
     }
   ]
 }

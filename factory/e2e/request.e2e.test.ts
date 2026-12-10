@@ -25,7 +25,7 @@ repos:
 
   const created = () => h.calls("gh").filter((c) => c.argv[0] === "issue" && c.argv[1] === "create");
 
-  it("creates the request issue, builds it with /buildkit, and moves it to in review", () => {
+  it("creates the request issue, builds it with /buildit, and moves it to in review", () => {
     writeConfig();
     // #6 exists already, so the request is #7.
     h.setIssues([{ repo: "acme/widget", number: 6, title: "older", state: "CLOSED", labels: [] }]);
@@ -51,7 +51,7 @@ repos:
 
     const prompts = h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!);
     expect(prompts).toHaveLength(1);
-    expect(prompts[0]!.split("\n")[0]).toBe("/buildkit #7 --build-model haiku");
+    expect(prompts[0]!.split("\n")[0]).toBe("/buildit #7 --build-model haiku");
     expect(h.issues().find((i) => i.number === 7)!.labels).toEqual(["factory:in-review"]);
 
     const nine = h.issues().find((i) => i.number === 9)!;

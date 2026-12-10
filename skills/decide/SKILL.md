@@ -1,7 +1,7 @@
 ---
 name: decide
 description: >
-  Use whenever you choose between options, are about to claim something passes, works, is fixed or is done, delegate and get a report back, or hit a bug, test failure or unexpected behaviour. Evidence before claims (only what you ran this session), 2–3 ranked options with a recommendation, a feedback loop and root cause before any fix. shipkit and buildkit assume it throughout.
+  Use whenever you choose between options, are about to claim something passes, works, is fixed or is done, delegate and get a report back, or hit a bug, test failure or unexpected behaviour. Evidence before claims (only what you ran this session), 2–3 ranked options with a recommendation, a feedback loop and root cause before any fix. shipit and buildit assume it throughout.
 ---
 
 # Decide

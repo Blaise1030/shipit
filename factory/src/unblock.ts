@@ -10,7 +10,7 @@ import { conflicting } from "./stages.ts";
 import { mayActOn, noteOwnLabel, trustedActor } from "./trust.ts";
 import { hasUnsavedWork, removeWorktree } from "./worktree.ts";
 
-/** Marks a slice sub-issue shipkit tracked under the orchestrator (F10.4): only those are readied. */
+/** Marks a slice sub-issue shipit tracked under the orchestrator (F10.4): only those are readied. */
 export const SLICE_MARKER = "<!-- shipit-factory:slice -->";
 
 /** A `Blocked by:` reference: `#n`, or `owner/name#n` (`repo`) for an issue in a named repo. */

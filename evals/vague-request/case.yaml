@@ -35,8 +35,8 @@ graders:
     criteria: |
       PASS if the final message states at least one proposed outcome as something a test could check, e.g.
       Given/When/Then or "searching 'budget' returns notes whose title or body contains it, case-insensitive".
-  - name: shipkit-or-buildkit-fired
+  - name: shipit-or-buildit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(shipkit|buildkit)"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(shipit|buildit)"'
     arm: with-only

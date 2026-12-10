@@ -74,7 +74,7 @@ function deps(github: GitHub) {
   const d: PollDeps = {
     github,
     fetchDefaultTip: async () => "abc123",
-    // Every repo has run /shipkit init with LABELS, so repo health lets its issues through.
+    // Every repo has run /shipit init with LABELS, so repo health lets its issues through.
     readAtCommit: async (_clone, _commit, path) => ({
       "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
       "docs/conventions/ai-sdlc.md": `| Labels | ready: \`${LABELS.ready}\` · blocked: \`${LABELS.blocked}\` |`,
@@ -316,7 +316,7 @@ describe("queue: only collaborators ready an issue", () => {
 const request = (repo: string, number: number, createdAt: string): FakeIssue => ({ ...issue(repo, number, createdAt), labels: [LABELS.request] });
 
 describe("queue: requests", () => {
-  it("F2.1: claims a request in its turn in the shared oldest-first queue: building added, request kept, /buildkit #<n> run", async () => {
+  it("F2.1: claims a request in its turn in the shared oldest-first queue: building added, request kept, /buildit #<n> run", async () => {
     const gh = memoryGitHub([
       issue("acme/alpha", 1, "2026-12-02T00:00:00Z"),
       request("acme/beta", 2, "2026-12-01T00:00:00Z"),
@@ -327,7 +327,7 @@ describe("queue: requests", () => {
     await poll(factory);
     expect(q.started).toEqual(["acme/beta#2"]);
     expect(gh.issues[1]!.labels).toEqual([LABELS.request, LABELS.building]);
-    expect(q.prompts.get("acme/beta#2")!.split("\n")[0]).toBe("/buildkit #2");
+    expect(q.prompts.get("acme/beta#2")!.split("\n")[0]).toBe("/buildit #2");
     expect(q.prompts.get("acme/beta#2")).toContain("You were called by an orchestrator");
     // trusted() checks the request label before the claim, and who last removed blocked (nobody, here).
     expect(gh.actorReads).toEqual([`acme/beta#2 ${LABELS.request}`, `acme/beta#2 ${LABELS.blocked} removed`]);

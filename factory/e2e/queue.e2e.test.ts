@@ -59,7 +59,7 @@ repos:
     mkdirSync(release);
     const releaseIssue = (n: number) => writeFileSync(join(release, String(n)), "");
     h.setClaude({ holdUntil: join(release, "{issue}"), result: "DONE: PR https://github.com/acme/x/pull/1; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
-    const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildkit #(\d+)/)![1]);
+    const started = () => h.calls("claude").map((c) => c.argv[c.argv.indexOf("-p") + 1]!.match(/^\/buildit #(\d+)/)![1]);
     const labels = (repo: string, n: number) => h.issues().find((i) => i.repo === repo && i.number === n)!.labels;
 
     // No --max-polls: a poll costs about 45 fake gh calls, so a fixed count of them, not the queue,

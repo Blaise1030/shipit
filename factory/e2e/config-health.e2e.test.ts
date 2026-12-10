@@ -88,14 +88,14 @@ ${INTAKE_CONFIG}repos:
     expect(out.stderr).not.toMatch(/poll failed/);
     expect(out.code).toBe(0);
     expect(out.stdout).toMatch(/^acme\/healthy\s+watching$/m);
-    expect(out.stdout).toMatch(/^acme\/noinit\s+needs \/shipkit init$/m);
+    expect(out.stdout).toMatch(/^acme\/noinit\s+needs \/shipit init$/m);
     expect(out.stdout).toMatch(/^acme\/mismatch\s+label mismatch: ready is factory:ready in docs\/conventions\/ai-sdlc\.md but q:ready in shipit\.yml$/m);
     expect(out.stdout).toMatch(/^acme\/missing\s+missing labels: q:building, q:review$/m);
     // Each unhealthy repo shows its state instead of watching, never as well.
     expect(out.stdout).not.toMatch(/^acme\/(noinit|mismatch|missing)\s+watching/m);
 
     // Only the healthy repo's issue is claimed and built. Its run ends BLOCKED, which takes
-    // building off and leaves the blocked label to buildkit, so it ends with no factory label.
+    // building off and leaves the blocked label to buildit, so it ends with no factory label.
     expect(out.stdout.match(/^\S+#\d+ claimed$/gm)).toEqual(["acme/healthy#1 claimed"]);
     expect(h.issues().map((i) => [i.repo, i.labels])).toEqual([
       ["acme/healthy", []],

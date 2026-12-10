@@ -3,7 +3,7 @@
 // State lives in .gh/state.json beside this repo. Every call is appended to .gh/calls.log
 // (the command line, then any body it sent), and .gh/issues.md is rewritten after each call
 // with one line per issue and PR, so graders can read the end state with a regex.
-// Covers the calls shipkit makes: issue view/list/create/edit/comment/close, pr create/list/view/edit/comment,
+// Covers the calls shipit makes: issue view/list/create/edit/comment/close, pr create/list/view/edit/comment,
 // repo view, label list/create, auth status, and `gh api` for issues, comments (a PR's too), sub-issues, the user and a
 // collaborator's permission (`state.permissions`; default: eval-owner is admin, anyone else reads).
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";

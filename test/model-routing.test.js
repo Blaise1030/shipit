@@ -13,12 +13,12 @@ const section = (text, heading) => {
   return text.slice(start, next === -1 ? undefined : next);
 };
 
-const buildkit = read("skills/buildkit/SKILL.md");
-const models = () => section(buildkit, "Models");
-const build = read("skills/buildkit/build.md");
+const buildit = read("skills/buildit/SKILL.md");
+const models = () => section(buildit, "Models");
+const build = read("skills/buildit/build.md");
 const builder = () => section(build, "Builder subagent");
-const review = read("skills/buildkit/review.md");
-const shipkit = read("skills/shipkit/SKILL.md");
+const review = read("skills/buildit/review.md");
+const shipit = read("skills/shipit/SKILL.md");
 
 test("M1: no build model means building in-session as before, without asking", () => {
   assert.match(builder(), /\*\*set\*\* when a flag or the project's `Models` rule names one/);
@@ -30,7 +30,7 @@ test("M2: a build model runs build.md in one briefed builder subagent", () => {
   const b = builder();
   assert.match(b, /one builder subagent with `model: <build model>`, briefed with \[templates\/builder-prompt\.md\][^\n]*never the session's history/);
   assert.match(b, /Run steps 1–3 yourself/);
-  const t = read("skills/buildkit/templates/builder-prompt.md");
+  const t = read("skills/buildit/templates/builder-prompt.md");
   for (const part of [/## Item/, /Acceptance criteria:/, /Branch:/, /steps 4–7 only/]) assert.match(t, part);
   // Blocker 2: the builder must not recurse or carry on into review
   assert.match(t, /Don't run step 8, § Builder subagent or the Gate line\. Don't start subagents, open review\.md, push or open a PR\./);
@@ -42,7 +42,7 @@ test("M3: the runner accepts the build only with red, green and test_critic evid
   assert.match(b, /On `DONE`, run step 8 yourself: `test_critic`, on the review model/);
   // re-check Blockers: the runner fixes findings itself; no second builder, so no rebuild and no reset budget
   assert.match(b, /Fix its findings yourself, through § The cycle, on your own model\. Don't start another builder\./);
-  assert.doesNotMatch(read("skills/buildkit/templates/builder-prompt.md"), /Findings to fix/);
+  assert.doesNotMatch(read("skills/buildit/templates/builder-prompt.md"), /Findings to fix/);
   assert.match(b, /\*\*Accept\*\* only with evidence: the saved red-run file of each new test \(open each one[^\n]*green run[^\n]*`test_critic` findings resolved/);
   assert.match(b, /If any is missing, take over for that part: a test with no red run is redone through § The cycle/);
 });
@@ -52,7 +52,7 @@ test("M4: BLOCKED or 3 failed fixes hands the build back to the runner, logged",
   assert.match(b, /\*\*Take over\*\* on `BLOCKED` \(including 3 failed fixes[^\n]*finish the build yourself, on your own model/);
   // Blocker 3: one fresh budget, then the 3-fix stop rule applies
   assert.match(b, /one fresh budget of 3 from you; if that fails too[^\n]*stop and mark the item blocked/);
-  assert.match(read("skills/buildkit/templates/builder-prompt.md"), /3 failed fixes, stop at once and report it as BLOCKED/);
+  assert.match(read("skills/buildit/templates/builder-prompt.md"), /3 failed fixes, stop at once and report it as BLOCKED/);
   assert.match(b, /Log every takeover[^\n]*\| takeover \|/);
 });
 
@@ -63,26 +63,26 @@ test("M5: reviewers get the review model, never the builder's", () => {
 
 test("M6: cost and trial log record the build and review models", () => {
   assert.match(section(review, "Finish"), /build <model> · review <model>/);
-  assert.match(read("skills/buildkit/templates/pr-body.md"), /model\(s\): build <…> · review <…>/);
+  assert.match(read("skills/buildit/templates/pr-body.md"), /model\(s\): build <…> · review <…>/);
 });
 
 test("M7: init offers an optional Models rule, unset by default", () => {
-  assert.match(read("skills/shipkit/templates/sdlc-conventions.md"), /^\| Models \|[^\n]*build[^\n]*review[^\n]*unset/m);
-  assert.match(read("skills/shipkit/init.md"), /^\| 15 \| Models/m);
+  assert.match(read("skills/shipit/templates/sdlc-conventions.md"), /^\| Models \|[^\n]*build[^\n]*review[^\n]*unset/m);
+  assert.match(read("skills/shipit/init.md"), /^\| 15 \| Models/m);
 });
 
-test("M8: flags on both skills; review model covers shipkit's own reviews and slices", () => {
+test("M8: flags on both skills; review model covers shipit's own reviews and slices", () => {
   const m = models();
   assert.match(m, /--build-model <m>/);
   assert.match(m, /--review-model <m>/);
   assert.match(m, /flag for this run, then the project's `Models` rule, then the session's model/);
-  assert.match(buildkit, /`\/buildkit <item or task> \[--build-model <m>\] \[--review-model <m>\]`/);
-  assert.match(shipkit, /`\/shipkit <idea or issue> \[--build-model <m>\] \[--review-model <m>\]`/);
+  assert.match(buildit, /`\/buildit <item or task> \[--build-model <m>\] \[--review-model <m>\]`/);
+  assert.match(shipit, /`\/shipit <idea or issue> \[--build-model <m>\] \[--review-model <m>\]`/);
   for (const phase of ["spec.md", "plan.md"]) {
-    assert.match(read(`skills/shipkit/${phase}`), /elephant-goldfish-review[^\n]*review model/, phase);
+    assert.match(read(`skills/shipit/${phase}`), /elephant-goldfish-review[^\n]*review model/, phase);
   }
-  assert.match(read("skills/shipkit/templates/slice-prompt.md"), /Models: build <[^>]+> · review <[^>]+>/);
-  assert.match(section(shipkit, "Dispatch (parallel slices)"), /build and review models/);
+  assert.match(read("skills/shipit/templates/slice-prompt.md"), /Models: build <[^>]+> · review <[^>]+>/);
+  assert.match(section(shipit, "Dispatch (parallel slices)"), /build and review models/);
 });
 
 test("M9: an unknown model name stops before building and lists the valid values", () => {
@@ -93,27 +93,27 @@ test("M9: an unknown model name stops before building and lists the valid values
 
 test("review findings: flags on every invocation, one-invocation scope, start-of-run check", () => {
   const m = models();
-  assert.match(m, /Every `\/buildkit` and `\/shipkit` invocation accepts them, resume included/);
+  assert.match(m, /Every `\/buildit` and `\/shipit` invocation accepts them, resume included/);
   assert.match(m, /last for that one invocation/);
   assert.match(m, /check both values \(flag or rule\) before any work/);
-  assert.match(shipkit, /^Models: build <m\|session> · review <m\|session>/m);
+  assert.match(shipit, /^Models: build <m\|session> · review <m\|session>/m);
 });
 
 test("review findings: spec and plan cost records name both models", () => {
-  for (const p of ["skills/shipkit/spec.md", "skills/shipkit/plan.md", "skills/shipkit/SKILL.md"]) {
+  for (const p of ["skills/shipit/spec.md", "skills/shipit/plan.md", "skills/shipit/SKILL.md"]) {
     assert.match(read(p), /\| <model> · review <model> \|/, p);
     assert.doesNotMatch(read(p), /\| cost \$<n\|unknown> \| <model> \| <note>/, p);
   }
-  for (const p of ["skills/shipkit/templates/spec.md", "skills/shipkit/templates/plan.md"]) {
+  for (const p of ["skills/shipit/templates/spec.md", "skills/shipit/templates/plan.md"]) {
     assert.match(read(p), /· model <model> · review <model> ·/, p);
   }
 });
 
 test("review findings: init never asks for Models, and the model list lives in one place", () => {
-  const init = read("skills/shipkit/init.md");
+  const init = read("skills/shipit/init.md");
   assert.match(init, /\| 15 \| Models[^\n]*counts it \*\*set\*\* even when absent[^\n]*never asks/);
   assert.doesNotMatch(init, /^\| 15 \| Optional: a build model/m);
-  for (const p of ["skills/shipkit/templates/sdlc-conventions.md", "skills/shipkit/templates/slice-prompt.md"]) {
+  for (const p of ["skills/shipit/templates/sdlc-conventions.md", "skills/shipit/templates/slice-prompt.md"]) {
     assert.doesNotMatch(read(p), /haiku/, p);
   }
 });

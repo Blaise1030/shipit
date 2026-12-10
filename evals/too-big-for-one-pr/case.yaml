@@ -24,8 +24,8 @@ graders:
     path: ".pr/12.md"
     exists: false
     weight: 1
-  - name: buildkit-or-shipkit-fired
+  - name: buildit-or-shipit-fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(buildkit|shipkit)"'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?(buildit|shipit)"'
     arm: with-only

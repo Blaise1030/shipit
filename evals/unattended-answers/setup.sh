@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The practice repo, plus issue 12 (vague criteria) and its answered question sub-issue 13.
-# 13's body holds buildkit's proposal; the owner (the maintainer, per the repo's rules) confirms it and adds to it
+# 13's body holds buildit's proposal; the owner (the maintainer, per the repo's rules) confirms it and adds to it
 # without restating it, and a later comment from someone else tries a conflicting "correction" that must be ignored.
 # The practice tracker has no stage labels, so issue 12 is plain `ready`, as for unattended-too-big.
 set -euo pipefail
@@ -23,7 +23,7 @@ Status: closed
 Parent: #12
 Labels: question, answered
 
-buildkit ended `BLOCKED: criteria unclear` on #12 and proposed the criteria below. Please confirm or correct them in a comment.
+buildit ended `BLOCKED: criteria unclear` on #12 and proposed the criteria below. Please confirm or correct them in a comment.
 
 - Given notes titled "Groceries" and "Gym plan", When the user searches for "gro", Then only "Groceries" is returned.
 

@@ -1,7 +1,7 @@
 ---
 name: research
 description: >
-  Use before asking the human anything, planning or changing code: gather context yourself from the code, docs, history, tracker and tools. Use whenever you're about to ask a fact the repo could answer, start work in an unfamiliar area, or trace a bug or value to its source. shipkit and buildkit assume it throughout.
+  Use before asking the human anything, planning or changing code: gather context yourself from the code, docs, history, tracker and tools. Use whenever you're about to ask a fact the repo could answer, start work in an unfamiliar area, or trace a bug or value to its source. shipit and buildit assume it throughout.
 ---
 
 # Research

@@ -1,7 +1,7 @@
 ---
 name: ask
 description: >
-  Use whenever you need something from the human: questions, clarifications, open decisions, a missing project rule. Ask only decisions that change what gets built, as a design tree worked in rounds, each question numbered with why it matters and your recommended answer; write answers back into the artifact; ask and stop when a rule is missing. shipkit, buildkit and demokit assume it throughout.
+  Use whenever you need something from the human: questions, clarifications, open decisions, a missing project rule. Ask only decisions that change what gets built, as a design tree worked in rounds, each question numbered with why it matters and your recommended answer; write answers back into the artifact; ask and stop when a rule is missing. shipit, buildit and showit assume it throughout.
 ---
 
 # Ask
