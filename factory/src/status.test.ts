@@ -388,7 +388,7 @@ describe("F12.1: status lists each request and feature with its stage and what i
     expect(state.rows.map((r) => [r.issue, r.nodes.map((n) => `${n.label}:${n.state}`)])).toEqual([
       [3, ["Request:done", "Question #7:done", "Spec:running", "Plan:next"]],
       [4, ["Request:done", "Question #8:yourTurn", "Spec:blocked", "Plan:next"]],
-      [5, ["Request:done", "Question #10:done", "Spec:done", "Plan:done", "Slices:next"]],
+      [5, ["Request:done", "Question #10:done", "Spec:done", "Plan:done", "Slice #11:waiting", "PR:next"]],
     ]);
     // The status step alone: each request's sub-issues are listed once, whether waitOf read them (tracking) or returned early.
     listed.length = 0;
@@ -547,4 +547,100 @@ describe("F6.3: one factory at a time", () => {
     expect(results.filter((r) => r === "won")).toHaveLength(1);
     expect(results.filter((r) => r === "lost")).toHaveLength(5);
   }, 15_000);
+});
+
+describe("part 3 slice 3: the graph's slice lanes and issue rows come from the status step's reads", () => {
+  const A = "acme/alpha";
+  const B = "acme/beta";
+  const sub = (repo: string, number: number, state: SubIssue["state"], labels: string[] = [], body = ""): SubIssue =>
+    ({ repo, number, state, labels, body, title: `Slice ${number}`, createdAt: `2026-12-0${number % 9 + 1}T00:00:00Z` });
+  const linked: Record<string, { url: string; state: "OPEN" | "MERGED" | "CLOSED" }> = {
+    [`${A}#12`]: { url: `https://github.com/${A}/pull/42`, state: "OPEN" },
+    [`${A}#21`]: { url: `https://github.com/${A}/pull/43`, state: "OPEN" },
+    [`${B}#3`]: { url: `https://github.com/${B}/pull/7`, state: "OPEN" },
+  };
+
+  /** alpha: tracking #5 with slices in each state (one in beta), a blocked spec, a waiting spec, and issue rows; beta: its slice in review. */
+  function fixture() {
+    const issues = [
+      issue(A, 5, "Search", "2026-12-01T00:00:00Z", [LABELS.tracking]),
+      issue(A, 6, "Sync", "2026-12-01T01:00:00Z", [LABELS.spec, LABELS.blocked]),
+      issue(A, 7, "Import", "2026-12-01T02:00:00Z", [LABELS.spec]),
+      issue(A, 12, "Slice 12", "2026-12-04T00:00:00Z", [LABELS.inReview]),
+      issue(A, 13, "Slice 13", "2026-12-05T00:00:00Z", [LABELS.blocked]),
+      issue(A, 14, "Slice 14", "2026-12-06T00:00:00Z", [LABELS.ready]),
+      issue(A, 20, "Ready", "2026-12-02T00:00:00Z", [LABELS.ready]),
+      issue(A, 21, "Reviewing", "2026-12-02T01:00:00Z", [LABELS.inReview]),
+      issue(A, 22, "Building", "2026-12-02T02:00:00Z", [LABELS.building]),
+      issue(A, 23, "Stuck", "2026-12-02T03:00:00Z", [LABELS.blocked]),
+      issue(A, 24, "Retrying", "2026-12-02T04:00:00Z", [LABELS.blocked, LABELS.ready]),
+      issue(B, 3, "Slice in beta", "2026-12-03T00:00:00Z", [LABELS.inReview]),
+    ];
+    const github = memoryGitHub(issues, [], {
+      [`${A}#5`]: [
+        sub(A, 9, "CLOSED", [LABELS.question]), sub(A, 11, "CLOSED"), sub(A, 12, "OPEN", [LABELS.inReview]), sub(A, 13, "OPEN", [LABELS.blocked]),
+        sub(A, 14, "OPEN", [LABELS.ready]), sub(A, 15, "OPEN", [], "Blocked by: #13, #14"), sub(A, 16, "OPEN"), sub(B, 3, "OPEN", [LABELS.inReview]),
+      ],
+      [`${A}#7`]: [sub(A, 8, "OPEN", [LABELS.question])],
+    });
+    const calls: string[] = [];
+    const { issuesWithLabel, subIssues } = github;
+    github.issuesWithLabel = async (repo, label, s) => { calls.push(`list ${repo} ${label}`); return issuesWithLabel(repo, label, s); };
+    github.subIssues = async (repo, n) => { calls.push(`subs ${repo}#${n}`); return subIssues(repo, n); };
+    github.linkedPr = async (repo, n) => { calls.push(`pr ${repo}#${n}`); return linked[`${repo}#${n}`] ?? null; };
+    // Every other method is recorded too, so a read the graph adds can't go unseen.
+    for (const name of Object.keys(github) as (keyof GitHub)[]) {
+      if (["issuesWithLabel", "subIssues", "linkedPr"].includes(name)) continue;
+      const real = github[name] as (...args: unknown[]) => Promise<unknown>;
+      (github as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => { calls.push(`${name} ${args.join(" ")}`); return real(...args); };
+    }
+    const f = createFactory(config(), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    return { f, calls };
+  }
+
+  const lane = (state: ReturnType<typeof currentState>, id: string) =>
+    state!.rows.find((r) => r.id === id)!.nodes.map((n) => `${n.label}:${n.state}${n.wait ? ` (${n.wait})` : ""}`);
+
+  it("F6.4: a poll's state costs one sub-issue list per request whose waitOf returned early, one linked-PR read per open slice and per issue row in review, and nothing else", async () => {
+    const { f, calls } = fixture();
+    await writeStatus(f);
+    // Every label list is one the status step makes anyway: no extra lists for the graph.
+    const lists = ["ready", "request", "spec", "plan", "tracking", "building", "blocked", "inReview"].map((k) => LABELS[k as keyof typeof LABELS]);
+    expect(calls.filter((c) => c.startsWith("list ")).sort()).toEqual([...lists.map((l) => `list ${A} ${l}`), ...lists.map((l) => `list ${B} ${l}`)].sort());
+    // #5's list is waitOf's (tracking), reused; #6 is blocked, so waitOf returned early: one list; #7's is waitOf's (its questions).
+    expect(calls.filter((c) => c.startsWith("subs ")).sort()).toEqual([`subs ${A}#5`, `subs ${A}#6`, `subs ${A}#7`]);
+    // Open slices #12–#16 and beta's #3 (once, though beta lists it in review too); issue row #21 in review. Not closed #11, nor #20, #22–#24.
+    expect(calls.filter((c) => c.startsWith("pr ")).sort()).toEqual(
+      [`pr ${A}#12`, `pr ${A}#13`, `pr ${A}#14`, `pr ${A}#15`, `pr ${A}#16`, `pr ${A}#21`, `pr ${B}#3`].sort(),
+    );
+    // Nothing else: no other GitHub read or write.
+    expect(calls.filter((c) => !/^(list|subs|pr) /.test(c))).toEqual([]);
+  });
+
+  it("F2.1a, F2.2: a tracking request's slices become its lanes, in whichever repo; other open issues become issue rows", async () => {
+    const { f } = fixture();
+    await writeStatus(f);
+    const state = currentState(f);
+    expect(state!.rows.map((r) => r.id)).toEqual([
+      `${A}#5`, `${A}#6`, `${A}#7`, `${A}#20`, `${A}#21`, `${A}#22`, `${A}#23`, `${A}#24`,
+    ]);
+    expect(lane(state, `${A}#5`)).toEqual([
+      "Request:done", "Question #9:done", "Spec:done", "Plan:done",
+      "Slice #11:done", "PR:done", "Merged:done",
+      "Slice #3:done", "PR #7:yourTurn", "Merged:next",
+      "Slice #12:done", "PR #42:yourTurn", "Merged:next",
+      "Slice #13:blocked", "PR:next",
+      "Slice #14:waiting (waits for a free slot)", "PR:next",
+      "Slice #15:waiting (waits for blockers #13, #14)", "PR:next",
+      "Slice #16:waiting (waits for the ready label)", "PR:next",
+    ]);
+    expect(lane(state, `${A}#20`)).toEqual(["Issue #20:waiting (waits for a free slot)", "PR:next"]);
+    expect(lane(state, `${A}#21`)).toEqual(["Issue #21:done", "PR #43:yourTurn", "Merged:next"]);
+    expect(lane(state, `${A}#22`)).toEqual(["Issue #22:running", "PR:next"]);
+    expect(lane(state, `${A}#23`)).toEqual(["Issue #23:blocked", "PR:next"]);
+    expect(lane(state, `${A}#24`)).toEqual(["Issue #24:waiting (waits for a free slot)", "PR:next"]);
+  });
 });

@@ -12,8 +12,9 @@ export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 /**
  * `repo`: the repo it lives in (`owner/name`); GitHub lets a parent have sub-issues from other repos.
  * `author`: the login that opened it, when GitHub names one (a deleted account has none).
+ * `title` and `createdAt`: as GitHub lists them, for the graph's slice lanes.
  */
-export interface SubIssue { repo: string; number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string }
+export interface SubIssue { repo: string; number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string; title?: string; createdAt?: string }
 
 /** `createdAt`: when it was posted (ISO 8601), when gh says. */
 export interface Comment { author: string | null; body: string; createdAt?: string }
@@ -114,7 +115,7 @@ export function createGitHub(): GitHub {
     },
     addSubIssue,
     async subIssues(repo, parent) {
-      type Listed = { number: number; state: string; labels: { name: string }[]; body: string | null; user?: { login: string } | null; repository_url: string };
+      type Listed = { number: number; title?: string; created_at?: string; state: string; labels: { name: string }[]; body: string | null; user?: { login: string } | null; repository_url: string };
       const subs: SubIssue[] = [];
       for (let page = 1; ; page++) {
         const out = await gh(["api", `repos/${repo}/issues/${parent}/sub_issues?per_page=${PER_PAGE}&page=${page}`]);
@@ -125,6 +126,8 @@ export function createGitHub(): GitHub {
           subs.push({
             repo: where, number: i.number, state: i.state.toUpperCase() === "CLOSED" ? "CLOSED" : "OPEN", labels: i.labels.map((l) => l.name), body: i.body ?? "",
             ...(i.user?.login ? { author: i.user.login } : {}),
+            ...(i.title !== undefined ? { title: i.title } : {}),
+            ...(i.created_at !== undefined ? { createdAt: i.created_at } : {}),
           });
         }
         if (listed.length < PER_PAGE) break;

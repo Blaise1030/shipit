@@ -1,7 +1,7 @@
 // The UI's read model (part 3, docs/specs/2026-12-10-factory-ui.md § Approach): built in the status
 // step, once per poll, from what repoStatus read; GET /api/state answers it from memory.
 import { createHash } from "node:crypto";
-import type { CollectedRepo, CollectedRequest } from "./status.ts";
+import type { CollectedRepo, CollectedRequest, CollectedWork } from "./status.ts";
 import type { Stage } from "./stages.ts";
 
 export type NodeKind = "request" | "question" | "spec" | "plan" | "slice" | "pr" | "merged" | "issue";
@@ -57,11 +57,53 @@ function stageState(wait: string): { state: NodeState; wait?: string } {
 }
 
 /**
+ * F2.1a, F2.2: a slice's or issue row's lane, slice (or issue) → PR → merged, up to one `next` node.
+ * Closed, or with a merged PR, all done; in review, its PR waits for the owner; else the issue carries
+ * its state and the PR is next. `prUrl`: what the last poll read for this lane, for a slice that has
+ * since closed (a closed slice's PR isn't read again, F6.4).
+ */
+function workLane(id: string, kind: "slice" | "issue", w: CollectedWork, prUrl: string | null): GraphNode[] {
+  const own = { issue: w.number, createdAt: w.createdAt };
+  const first = { id, kind, label: `${kind === "slice" ? "Slice" : "Issue"} #${w.number}`, url: issueUrl(w.repo, w.number), ...own };
+  const url = w.pr?.url ?? (w.state === "closed" ? prUrl : null);
+  const pr = (state: NodeState, at: string | null): GraphNode => ({ id: `${id}/pr`, kind: "pr", label: prLabel(at), state, url: at, ...own });
+  const merged = (state: NodeState, at: string | null): GraphNode => ({ id: `${id}/merged`, kind: "merged", label: "Merged", state, url: at, ...own });
+  if (w.state === "closed" || w.pr?.state === "MERGED") return [{ ...first, state: "done" }, pr("done", url), merged("done", url)];
+  if (w.state === "inReview") return [{ ...first, state: "done" }, pr("yourTurn", url), { ...merged("next", null), issue: null, createdAt: null }];
+  return [
+    { ...first, state: w.state, ...(w.state === "waiting" && w.wait !== undefined ? { wait: w.wait } : {}) },
+    { ...pr("next", null), issue: null, createdAt: null },
+  ];
+}
+
+/** `PR #42` for a PR's URL; `PR` before there is one. */
+function prLabel(url: string | null): string {
+  const n = url === null ? undefined : /\/pull\/(\d+)$/.exec(url)?.[1];
+  return n === undefined ? "PR" : `PR #${n}`;
+}
+
+/** Each consecutive pair of `nodes` as an edge. */
+const chain = (nodes: GraphNode[]) => nodes.slice(1).map((n, i): [string, string] => [nodes[i]!.id, n.id]);
+
+function withFingerprint(row: Omit<GraphRow, "fingerprint">): GraphRow {
+  return { ...row, fingerprint: hash(row).slice(0, 16) };
+}
+
+function withEtag(content: Omit<State, "etag">): State {
+  return { etag: hash(content).slice(0, 32), ...content };
+}
+
+/** A previous row's node URL, by node id: what the last poll read. */
+type Seen = (nodeId: string) => string | null;
+
+/**
  * F2.1: request, then each question, then spec and plan as far as the stage has got, plus one `next`
  * node. The node of the request's stage carries its state; the stage nodes before it are done. Every
  * question sits in the questions column, after the request, whichever stage raised it.
+ * F2.1a: a tracking request with slices has, in place of its `next` node, one lane per slice from the
+ * plan node, oldest slice first.
  */
-function featureRow(repo: string, r: CollectedRequest): GraphRow {
+function featureRow(repo: string, r: CollectedRequest, seen: Seen): GraphRow {
   const id = `${repo}#${r.number}`;
   const stageNode = (kind: "request" | "spec" | "plan", current: boolean): GraphNode => ({
     id: `${id}/${kind}`, kind, label: LABEL[kind], url: issueUrl(repo, r.number), issue: r.number, createdAt: r.createdAt,
@@ -78,22 +120,32 @@ function featureRow(repo: string, r: CollectedRequest): GraphRow {
     ...(!q.open ? { state: "done" as const } : q.answered ? { state: "waiting" as const, wait: "answered: closes on the next poll" } : { state: "yourTurn" as const }),
   }));
   const reached = r.stage === "request" ? [] : r.stage === "spec" ? DOCS.slice(0, 1) : DOCS;
-  const nodes: GraphNode[] = [
-    stageNode("request", r.stage === "request"),
-    ...questions,
-    ...reached.map((doc) => docNode(doc, doc === r.stage)),
-    { id: `${id}/next`, ...NEXT[r.stage], state: "next", url: null, issue: null, createdAt: null },
-  ];
-  const edges = nodes.slice(1).map((n, i): [string, string] => [nodes[i]!.id, n.id]);
-  return withFingerprint({ id, repo, issue: r.number, title: r.title, closed: false, closedAt: null, nodes, edges });
+  const feature: GraphNode[] = [stageNode("request", r.stage === "request"), ...questions, ...reached.map((doc) => docNode(doc, doc === r.stage))];
+  const slices = r.stage === "tracking" ? [...r.slices].sort(oldestFirst) : [];
+  if (!slices.length) {
+    const nodes = [...feature, { id: `${id}/next`, ...NEXT[r.stage], state: "next" as const, url: null, issue: null, createdAt: null }];
+    return withFingerprint({ id, repo, issue: r.number, title: r.title, closed: false, closedAt: null, nodes, edges: chain(nodes) });
+  }
+  const plan = feature.at(-1)!;
+  const lanes = slices.map((s) => {
+    const laneId = `${id}/slice/${s.repo}#${s.number}`;
+    return workLane(laneId, "slice", s, seen(`${laneId}/pr`));
+  });
+  const edges = [...chain(feature), ...lanes.flatMap((lane) => [[plan.id, lane[0]!.id] as [string, string], ...chain(lane)])];
+  return withFingerprint({ id, repo, issue: r.number, title: r.title, closed: false, closedAt: null, nodes: [...feature, ...lanes.flat()], edges });
 }
 
-function withFingerprint(row: Omit<GraphRow, "fingerprint">): GraphRow {
-  return { ...row, fingerprint: hash(row).slice(0, 16) };
+/** F2.2: an issue row is one lane, issue → PR → merged. */
+function issueRow(w: CollectedWork, seen: Seen): GraphRow {
+  const id = `${w.repo}#${w.number}`;
+  const nodes = workLane(`${id}/issue`, "issue", w, seen(`${id}/issue/pr`));
+  return withFingerprint({ id, repo: w.repo, issue: w.number, title: w.title, closed: false, closedAt: null, nodes, edges: chain(nodes) });
 }
 
-function withEtag(content: Omit<State, "etag">): State {
-  return { etag: hash(content).slice(0, 32), ...content };
+/** Oldest first by createdAt (an unknown time last), then by number. */
+function oldestFirst(a: { createdAt: string | null; number: number }, b: { createdAt: string | null; number: number }): number {
+  const at = (x: string | null) => (x === null || x === "" ? "\uffff" : x);
+  return at(a.createdAt) < at(b.createdAt) ? -1 : at(a.createdAt) > at(b.createdAt) ? 1 : a.number - b.number;
 }
 
 /**
@@ -117,12 +169,39 @@ export function emptyState(repos: string[]): State {
   return withEtag({ lastPollAt: null, repos, rows: [] });
 }
 
-/** The state from one poll's reads: one row per request, oldest first within each repo, in config order. */
+/**
+ * The state from one poll's reads: one row per request and per issue row, oldest first within each
+ * repo, in config order. F2.4: a row the poll no longer sees stays from `previous`, marked closed when
+ * first missed, in its place, until the factory restarts; it costs no reads.
+ */
 export function buildState(collected: CollectedRepo[], previous: State | null, now: Date): State {
-  void previous; // closed rows stay from the previous state: slice 3
-  return withEtag({
-    lastPollAt: now.toISOString(),
-    repos: collected.map((c) => c.github),
-    rows: collected.flatMap((c) => c.requests.map((r) => featureRow(c.github, r))),
+  const before = new Map((previous?.rows ?? []).flatMap((row) => row.nodes.map((n) => [n.id, n.url] as const)));
+  const seen: Seen = (nodeId) => before.get(nodeId) ?? null;
+  const repos = collected.map((c) => c.github);
+  const open = collected.flatMap((c) => [...c.requests.map((r) => featureRow(c.github, r, seen)), ...c.issues.map((w) => issueRow(w, seen))]);
+  const ids = new Set(open.map((r) => r.id));
+  // An issue row whose issue is now a slice shows in its parent's lane instead.
+  const slices = new Set(collected.flatMap((c) => c.requests.flatMap((r) => r.slices.map((s) => `${s.repo}#${s.number}`))));
+  const gone = (previous?.rows ?? []).filter((r) => !ids.has(r.id) && !slices.has(r.id)).map((r) => (r.closed ? r : closeRow(r, now)));
+  const place = (r: GraphRow) => ({ repo: repos.indexOf(r.repo) === -1 ? repos.length : repos.indexOf(r.repo), createdAt: r.nodes[0]?.createdAt ?? null, number: r.issue });
+  const rows = [...open, ...gone].sort((a, b) => {
+    const x = place(a);
+    const y = place(b);
+    return x.repo - y.repo || oldestFirst(x, y);
   });
+  return withEtag({ lastPollAt: now.toISOString(), repos, rows });
+}
+
+/**
+ * A row first missed by a poll: marked closed, its nodes kept, but nothing on it runs, waits or waits
+ * for the owner any more, so it asks nothing of anyone (the Inbox reads yourTurn and blocked nodes).
+ */
+function closeRow(row: GraphRow, now: Date): GraphRow {
+  const { fingerprint: _, ...rest } = row;
+  const nodes = row.nodes.map((n): GraphNode => {
+    if (n.state === "done" || n.state === "next") return n;
+    const { wait: _w, retry: _r, pending: _p, doc: _d, ...node } = n;
+    return { ...node, state: "done" };
+  });
+  return withFingerprint({ ...rest, nodes, closed: true, closedAt: now.toISOString() });
 }
