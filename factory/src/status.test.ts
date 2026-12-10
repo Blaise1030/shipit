@@ -214,7 +214,7 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
 });
 
 describe("F12.1: status lists each request and feature with its stage and what it waits for", () => {
-  const sub = (number: number, state: SubIssue["state"], labels: string[] = []): SubIssue => ({ number, state, labels, body: "" });
+  const sub = (number: number, state: SubIssue["state"], labels: string[] = []): SubIssue => ({ repo: "acme/alpha", number, state, labels, body: "" });
 
   /** One poll of acme/alpha holding `issues` (with `subs` as sub-issues), then the stage lines it wrote. */
   async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}, concurrency = 1) {
