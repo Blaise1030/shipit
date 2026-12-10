@@ -14,7 +14,9 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
-    "e2e": "vitest run --project e2e"
+    "e2e": "vitest run --project e2e",
+    "build:ui": "npm --prefix ui ci && npm --prefix ui run build",
+    "prepare": "npm run build:ui"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

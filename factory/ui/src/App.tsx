@@ -1,0 +1,53 @@
+// The page: the token (F1.6), the tab shell, and the plain 5-second refresh (F6.3).
+import { useEffect, useState } from "react";
+import type { State } from "../../src/graph.ts";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
+import { Graph } from "./Graph.tsx";
+import { fetchState, takeToken } from "./lib/api.ts";
+
+/** F6.3: how often the page reads the state again. */
+export const REFRESH_MS = 5_000;
+
+function useFactoryState(token: string | null): { state: State | null; error: string | null } {
+  const [state, setState] = useState<State | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (token === null) return;
+    let live = true;
+    const load = () =>
+      fetchState(token).then(
+        (s) => { if (live) { setState(s); setError(null); } },
+        (err: Error) => { if (live) setError(err.message); },
+      );
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [token]);
+  return { state, error };
+}
+
+export default function App() {
+  const [token] = useState(takeToken);
+  const { state, error } = useFactoryState(token);
+  return (
+    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
+      <header className="flex items-baseline justify-between">
+        <h1 className="text-xl font-semibold">shipit factory</h1>
+        {state?.lastPollAt && <span className="text-xs text-slate-500">Last poll {new Date(state.lastPollAt).toLocaleTimeString()}</span>}
+      </header>
+      {token === null ? (
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4">Open the URL that shipit-factory start printed</p>
+      ) : (
+        <Tabs defaultValue="graph">
+          <TabsList>
+            <TabsTrigger value="graph">Graph</TabsTrigger>
+          </TabsList>
+          {error && <p role="status" className="text-sm text-red-700">Can't read the factory's state: {error}</p>}
+          <TabsContent value="graph">
+            {state ? <Graph state={state} /> : <p className="text-sm text-slate-500">Loading…</p>}
+          </TabsContent>
+        </Tabs>
+      )}
+    </main>
+  );
+}
