@@ -4,6 +4,18 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, sdlcFiles, type Harness } from "./harness/index.ts";
 
 const CUSTOM = ["q:ready", "q:blocked", "q:building", "q:review"];
+// The intake roles, renamed too, so no factory:* default reaches GitHub.
+const INTAKE = ["q:request", "q:spec", "q:plan", "q:tracking", "q:question", "q:answered", "q:awaiting", "q:approved", "q:changes"];
+const INTAKE_CONFIG = `  request: q:request
+  spec: q:spec
+  plan: q:plan
+  tracking: q:tracking
+  question: q:question
+  answered: q:answered
+  awaitingApproval: q:awaiting
+  approved: q:approved
+  changesRequested: q:changes
+`;
 
 describe("config validation and repo health", () => {
   let h: Harness;
@@ -52,7 +64,7 @@ labels:
   blocked: q:blocked
   building: q:building
   inReview: q:review
-repos:
+${INTAKE_CONFIG}repos:
   - github: acme/healthy
     path: ${healthy}
   - github: acme/noinit
@@ -62,13 +74,13 @@ repos:
   - github: acme/missing
     path: ${missing}
 `);
-    for (const repo of ["acme/noinit", "acme/mismatch"]) h.setRepoLabels(repo, CUSTOM);
+    for (const repo of ["acme/noinit", "acme/mismatch"]) h.setRepoLabels(repo, [...CUSTOM, ...INTAKE]);
     // More labels than gh lists by default, with the configured ones last: all must still be found.
     const extra = Array.from({ length: 40 }, (_, i) => `extra-${i}`);
     // GitHub ignores case in label names: Q:Building is the configured q:building.
-    const healthyLabels = [...extra, "q:ready", "q:blocked", "Q:Building", "q:review"];
+    const healthyLabels = [...extra, "q:ready", "q:blocked", "Q:Building", "q:review", ...INTAKE];
     h.setRepoLabels("acme/healthy", healthyLabels);
-    h.setRepoLabels("acme/missing", ["q:ready", "q:blocked"]);
+    h.setRepoLabels("acme/missing", ["q:ready", "q:blocked", ...INTAKE]);
     h.setIssues(["healthy", "noinit", "mismatch", "missing"].map((name, i) => ({ repo: `acme/${name}`, number: i + 1, title: name, labels: ["q:ready"] })));
     h.setClaude({ result: "BLOCKED: test; n/a; n/a" });
 
@@ -102,9 +114,9 @@ repos:
     expect(labels.stdout).toMatch(/^acme\/missing\s+created q:building$/m);
     expect(labels.stdout).toMatch(/^acme\/missing\s+created q:review$/m);
     expect(labels.stdout.match(/created/g)).toHaveLength(2);
-    expect(h.repoLabels("acme/missing")).toEqual(CUSTOM);
+    expect(h.repoLabels("acme/missing")).toEqual(["q:ready", "q:blocked", ...INTAKE, "q:building", "q:review"]);
     expect(h.repoLabels("acme/healthy")).toEqual(healthyLabels);
-    for (const repo of ["acme/noinit", "acme/mismatch"]) expect(h.repoLabels(repo)).toEqual(CUSTOM);
+    for (const repo of ["acme/noinit", "acme/mismatch"]) expect(h.repoLabels(repo)).toEqual([...CUSTOM, ...INTAKE]);
     expect(h.calls("gh").flatMap((c) => c.argv).some((a) => a.includes("factory:"))).toBe(false);
   });
 });

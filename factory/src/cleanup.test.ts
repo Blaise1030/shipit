@@ -28,7 +28,7 @@ function memoryGitHub(issues: MemoryIssue[]) {
   const find = (repo: string, n: number) => inRepo(repo).find((i) => i.number === n)!;
   const github: GitHub = {
     async issuesWithLabel(repo, label) {
-      return inRepo(repo).filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "" }));
+      return inRepo(repo).filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "", labels: i.labels }));
     },
     async setLabels(repo, n, add, remove) {
       const i = find(repo, n);
@@ -38,7 +38,7 @@ function memoryGitHub(issues: MemoryIssue[]) {
     async comment(repo, n, body) { find(repo, n).comments.push(body); },
     async hasCommentWithMarker(repo, n, marker) { return find(repo, n).comments.some((c) => c.includes(marker)); },
     missingLabels: async () => [],
-    createLabels: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -85,7 +85,7 @@ describe("cleanup", () => {
       addWorktree(7);
       const issues = [{ number: 7, labels: [LABELS.building, LABELS.inReview], pr: merged(8), comments: [] }];
       const { f } = factory(issues);
-      f[busy].push({ repo: "acme/widget", clone, issue: 7, models: {} });
+      f[busy].push({ repo: "acme/widget", clone, issue: 7, stage: null, models: {} });
       await cleanup(f);
       expect(listed()).toEqual([clone, wt(7)]);
       expect(issues[0]!.labels).toEqual([LABELS.building, LABELS.inReview]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, Issue } from "./github.ts";
 import { createFactory, poll, runLoop, startupReport, type PollDeps } from "./poll.ts";
-import type { RunRequest, RunResult } from "./runner.ts";
+import { ORCHESTRATOR_LINE, type RunRequest, type RunResult } from "./runner.ts";
 import { NotAWorktreeError } from "./worktree.ts";
 
 const LABELS = { ...DEFAULT_LABELS, ready: "q:ready", blocked: "q:blocked", building: "q:building", inReview: "q:review" };
@@ -36,7 +36,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
     },
     ...noPrs,
     missingLabels: async () => [],
-    createLabels: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -83,7 +83,7 @@ describe("poll", () => {
     expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.building]);
     // The worktree comes from the configured clone, at the tip fetched in this poll.
     expect(worktrees).toEqual([["/src/widget", "/wt/acme-widget/issue-7", "abc123"]]);
-    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", models: {} }]);
+    expect(requests).toEqual([{ repo: "acme/widget", issue: 7, worktree: "/wt/acme-widget/issue-7", prompt: `/buildkit #7\n\n${ORCHESTRATOR_LINE}` }]);
   });
 
   it("moves an issue whose run ended DONE: PR <url> from building to in review on the next poll", async () => {
@@ -94,6 +94,35 @@ describe("poll", () => {
     finish({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
     await poll(factory);
     expect(gh.issues[0]!.labels).toEqual([LABELS.inReview]);
+  });
+
+  it("F2.2: moves a request whose run ended DONE: PR <url> to in review, without request or building", async () => {
+    const gh = memoryGitHub([issue(7, ["bug", LABELS.request])]);
+    const { d, finish } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.request, LABELS.building]);
+    finish({ kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    await poll(factory);
+    expect(gh.issues[0]!.labels).toEqual(["bug", LABELS.inReview]);
+  });
+
+  it("blocks a request whose run ended without DONE, keeping request, so it isn't claimed again until blocked is removed", async () => {
+    for (const result of [
+      { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" },
+      { kind: "failed", exitCode: 1, tail: [] },
+    ] as RunResult[]) {
+      const gh = memoryGitHub([issue(7, [LABELS.request])]);
+      const { d, requests, finish } = deps(gh.github);
+      d.warn = () => {};
+      const factory = createFactory(config(), d);
+      await poll(factory);
+      finish(result);
+      await poll(factory);
+      await poll(factory);
+      expect(gh.issues[0]!.labels, result.kind).toEqual([LABELS.request, LABELS.blocked]);
+      expect(requests, result.kind).toHaveLength(1);
+    }
   });
 
   it("keeps a DONE run until its relabel succeeds, so a gh failure is retried on the next poll", async () => {
@@ -149,9 +178,9 @@ describe("poll", () => {
       repos: [{ github: "acme/widget", path: "/src/widget", models: { build: "sonnet" } }],
     });
     await poll(createFactory(cfg, d));
-    expect(requests.map((r) => [r.issue, r.models])).toEqual([
-      [7, { build: "haiku", review: "opus" }],
-      [8, { build: "sonnet", review: "opus" }],
+    expect(requests.map((r) => [r.issue, r.prompt.split("\n")[0]])).toEqual([
+      [7, "/buildkit #7 --build-model haiku --review-model opus"],
+      [8, "/buildkit #8 --build-model sonnet --review-model opus"],
     ]);
   });
 
@@ -162,7 +191,7 @@ describe("poll", () => {
       async setLabels() {},
       ...noPrs,
       missingLabels: async () => [],
-      createLabels: async () => {},
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",
@@ -178,9 +207,9 @@ describe("poll", () => {
       ],
     });
     await poll(createFactory(cfg, d));
-    expect(requests.map((r) => [r.repo, r.issue, r.models])).toEqual([
-      ["acme/widget", 7, { build: "sonnet", review: "haiku" }],
-      ["acme/gadget", 9, { build: "opus", review: "opus" }],
+    expect(requests.map((r) => [r.repo, r.issue, r.prompt.split("\n")[0]])).toEqual([
+      ["acme/widget", 7, "/buildkit #7 --build-model sonnet --review-model haiku"],
+      ["acme/gadget", 9, "/buildkit #9 --build-model opus --review-model opus"],
     ]);
   });
 
@@ -203,6 +232,22 @@ describe("poll", () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain("invalid build model in Models line");
     expect(warnings.join("\n")).toMatch(/acme\/widget#7.*invalid build model in Models line.*marked q:blocked/);
+  });
+
+  it("F1.4c: a request with an invalid build model is blocked, keeps request, and is told to remove blocked to retry", async () => {
+    const gh = memoryGitHub([{ ...issue(7, [LABELS.request]), body: "Models: build opus;id" }]);
+    const comments: string[] = [];
+    gh.github.comment = async (_repo, _n, body) => { comments.push(body); };
+    const { d, requests } = deps(gh.github);
+    d.warn = () => {};
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    await poll(factory);
+    expect(requests).toEqual([]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.request, LABELS.blocked]);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toMatch(/remove the `q:blocked` label/);
+    expect(comments[0]).not.toMatch(/ready/);
   });
 
   it("blocks with a comment, and doesn't run or retry, an issue whose worktree path isn't a worktree of the repo", async () => {
@@ -261,7 +306,7 @@ describe("start", () => {
     const report = startupReport(config({ concurrency: 2, repos: [{ github: "acme/widget", path: "/a" }, { github: "acme/gadget", path: "/b" }] }));
     expect(report).toMatch(/^acme\/widget\s+watching$/m);
     expect(report).toMatch(/^acme\/gadget\s+watching$/m);
-    for (const name of Object.values(LABELS)) expect(report).toContain(name);
+    for (const name of [LABELS.ready, LABELS.blocked, LABELS.building, LABELS.inReview]) expect(report).toContain(name);
     expect(report).toMatch(/^Concurrency: 2$/m);
     expect(report).toMatch(/^Poll interval: 45s$/m);
   });
@@ -271,10 +316,11 @@ describe("start", () => {
     const sleeps: number[] = [];
     await runLoop(createFactory(config(), deps(gh.github).d), { maxPolls: 3, sleep: async (ms) => { sleeps.push(ms); } });
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.ready))).toHaveLength(3);
+    expect(gh.listCalls.filter((c) => c.endsWith(LABELS.request))).toHaveLength(3);
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.inReview))).toHaveLength(3);
     // Plus the one start-up scan for leftover building issues, and nothing else.
     expect(gh.listCalls.filter((c) => c.endsWith(LABELS.building))).toHaveLength(1);
-    expect(gh.listCalls).toHaveLength(7);
+    expect(gh.listCalls).toHaveLength(10);
     expect(sleeps).toEqual([45_000, 45_000]);
   });
 });

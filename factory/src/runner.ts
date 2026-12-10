@@ -1,10 +1,9 @@
-// The only module that spawns claude. A run is `claude -p` with /buildkit in the issue's
+// The only module that spawns claude. A run is `claude -p` with its stage's prompt (stages.ts) in the issue's
 // worktree; its stream-json output is logged in full and its final Report line read back.
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { FactoryConfig, Models } from "./config.ts";
-import { modelArgs } from "./models.ts";
+import type { FactoryConfig } from "./config.ts";
 
 // Spec § Approach: the line /shipkit gives a slice, then what a factory run needs to know.
 export const ORCHESTRATOR_LINE =
@@ -13,7 +12,8 @@ export const ORCHESTRATOR_LINE =
   "otherwise create the item's branch here under the project's rules. A tool you need being refused is a blocker. " +
   "End with exactly one Report line.";
 
-export interface RunRequest { repo: string; issue: number; worktree: string; models: Models }
+/** `prompt`: the whole `-p` text, from stages.ts's promptFor. */
+export interface RunRequest { repo: string; issue: number; worktree: string; prompt: string }
 
 // Spec § Approach. `failed` is any end without a DONE or BLOCKED report on an exit 0.
 export type RunResult =
@@ -44,7 +44,7 @@ function utcStamp(at: Date): string {
 }
 
 export function claudeArgs(req: RunRequest, cfg: FactoryConfig): string[] {
-  const args = ["-p", `/buildkit #${req.issue}${modelArgs(req.models)}\n\n${ORCHESTRATOR_LINE}`, "--output-format", "stream-json", "--verbose"];
+  const args = ["-p", req.prompt, "--output-format", "stream-json", "--verbose"];
   args.push("--allowedTools", ...cfg.allowedTools);
   if (cfg.budgetUsd !== undefined) args.push("--max-budget-usd", String(cfg.budgetUsd));
   return args;

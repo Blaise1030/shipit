@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-export interface Issue { number: number; title: string; body: string; createdAt: string }
+export interface Issue { number: number; title: string; body: string; createdAt: string; labels: string[] }
 
 export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 
@@ -13,6 +13,8 @@ export interface GitHub {
   issuesWithLabel(repo: string, label: string, state?: "open" | "all"): Promise<Issue[]>;
   /** The PR that closes `issue` when merged: an open one first, then a merged one, then a closed one, else null. */
   linkedPr(repo: string, issue: number): Promise<LinkedPr | null>;
+  /** Creates an issue in `repo` with each of `labels`: one `gh issue create` call. Only intake.ts calls this. */
+  createIssue(repo: string, title: string, body: string, labels: string[]): Promise<{ number: number; url: string }>;
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
   comment(repo: string, issue: number, body: string): Promise<void>;
   hasCommentWithMarker(repo: string, issue: number, marker: string): Promise<boolean>;
@@ -55,8 +57,18 @@ async function gh(args: string[]): Promise<string> {
 export function createGitHub(): GitHub {
   return {
     async issuesWithLabel(repo, label, state = "open") {
-      const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt", "--limit", "1000"]);
-      return JSON.parse(out) as Issue[];
+      const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt,labels", "--limit", "1000"]);
+      type Listed = Omit<Issue, "labels"> & { labels: { name: string }[] };
+      return (JSON.parse(out) as Listed[]).map((i) => ({ ...i, labels: i.labels.map((l) => l.name) }));
+    },
+    async createIssue(repo, title, body, labels) {
+      // `--flag=value` keeps a title or body that starts with "-" from being read as a flag.
+      const args = ["issue", "create", "-R", repo, `--title=${title}`, `--body=${body}`];
+      if (labels.length) args.push("--label", labels.join(","));
+      const url = (await gh(args)).trim().split("\n").at(-1)!;
+      const number = /\/issues\/(\d+)$/.exec(url)?.[1];
+      if (number === undefined) throw new Error(`gh issue create printed no issue URL: ${url}`);
+      return { number: Number(number), url };
     },
     async setLabels(repo, issue, add, remove) {
       const args = ["issue", "edit", String(issue), "-R", repo];

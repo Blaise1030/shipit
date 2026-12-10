@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
-import { startRun, toRunResult } from "./runner.ts";
+import { ORCHESTRATOR_LINE, startRun, toRunResult } from "./runner.ts";
 
 // A zone far from UTC, so a log name stamped in local time can't pass.
 process.env.TZ = "Asia/Kolkata";
@@ -36,7 +36,7 @@ describe("startRun", () => {
     repos: [],
     ...over,
   });
-  const request = () => ({ repo: "acme/widget", issue: 7, worktree, models: {} });
+  const request = () => ({ repo: "acme/widget", issue: 7, worktree, prompt: "/buildkit #7 --build-model haiku\n\nThe rest of the prompt." });
 
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), "factory-runner-")));
@@ -58,12 +58,13 @@ process.stdout.write(${JSON.stringify(STREAM)});
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("runs claude -p in the worktree with /buildkit #<n>, the orchestrator line, the allowlist and the budget", async () => {
-    await startRun(request(), config({ budgetUsd: 10 })).result;
+  it("runs claude -p in the worktree with the request's prompt as given, the allowlist and the budget", async () => {
+    await startRun(request(), config({ budgetUsd: 10, models: { build: "ignored" } })).result;
     const call = JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[]; cwd: string };
     expect(call.cwd).toBe(worktree);
+    // Models ride inside the prompt (stages.ts), never as claude flags.
     expect(call.argv).toEqual([
-      "-p", `/buildkit #7\n\n${SPEC_ORCHESTRATOR_LINE}`,
+      "-p", "/buildkit #7 --build-model haiku\n\nThe rest of the prompt.",
       "--output-format", "stream-json", "--verbose",
       "--allowedTools", "Read", "Bash(git:*)",
       "--max-budget-usd", "10",
@@ -74,12 +75,8 @@ process.stdout.write(${JSON.stringify(STREAM)});
     expect((JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[] }).argv).not.toContain("--max-budget-usd");
   });
 
-  it("puts the run's models inside the prompt after /buildkit #<n>, not as claude flags", async () => {
-    await startRun({ ...request(), models: { build: "haiku", review: "opus" } }, config({ models: { build: "ignored" } })).result;
-    const { argv } = JSON.parse(readFileSync(callFile(), "utf8")) as { argv: string[] };
-    expect(argv[0]).toBe("-p");
-    expect(argv[1]).toBe(`/buildkit #7 --build-model haiku --review-model opus\n\n${SPEC_ORCHESTRATOR_LINE}`);
-    expect(argv.slice(2)).toEqual(["--output-format", "stream-json", "--verbose", "--allowedTools", "Read", "Bash(git:*)"]);
+  it("keeps the orchestrator line as the spec words it", () => {
+    expect(ORCHESTRATOR_LINE).toBe(SPEC_ORCHESTRATOR_LINE);
   });
 
   it("writes the full stream to <logDir>/<owner>-<repo>/issue-<n>-<UTC timestamp>.jsonl", async () => {

@@ -50,7 +50,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
       return comments.some((c) => c.key === `${repo}#${number}` && c.body.includes(marker));
     },
     missingLabels: async () => [],
-    createLabels: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); },
     async labelActor(repo, number, label) {
       actorReads.push(`${repo}#${number} ${label}`);
       return actors[`${repo}#${number}`] ?? "owner";
@@ -64,6 +64,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
 /** Deps with no git or claude: each run ends when the test calls `end(<repo>#<n>)`. */
 function deps(github: GitHub) {
   const started: string[] = [];
+  const prompts = new Map<string, string>();
   const enders = new Map<string, (r: RunResult) => void>();
   let live = 0;
   let peak = 0;
@@ -79,6 +80,7 @@ function deps(github: GitHub) {
     startRun: (req) => {
       const key = `${req.repo}#${req.issue}`;
       started.push(key);
+      prompts.set(key, req.prompt);
       peak = Math.max(peak, ++live);
       const result = new Promise<RunResult>((resolve) => enders.set(key, (r) => { live--; resolve(r); }));
       return { result, logFile: "/logs/x.jsonl", stop() {} };
@@ -87,7 +89,7 @@ function deps(github: GitHub) {
     warn: (line) => { throw new Error(line); },
   };
   const end = (key: string) => enders.get(key)!({ kind: "done", prUrl: "https://github.com/acme/x/pull/1" });
-  return { d, started, end, peak: () => peak };
+  return { d, started, prompts, end, peak: () => peak };
 }
 
 describe("queue", () => {
@@ -291,5 +293,73 @@ describe("queue: only collaborators ready an issue", () => {
     await poll(factory);
     await poll(factory);
     expect(gh.actorReads).toEqual(["acme/alpha#1 q:ready"]);
+  });
+});
+
+const request = (repo: string, number: number, createdAt: string): FakeIssue => ({ ...issue(repo, number, createdAt), labels: [LABELS.request] });
+
+describe("queue: requests", () => {
+  it("F2.1: claims a request in its turn in the shared oldest-first queue: building added, request kept, /buildkit #<n> run", async () => {
+    const gh = memoryGitHub([
+      issue("acme/alpha", 1, "2026-12-02T00:00:00Z"),
+      request("acme/beta", 2, "2026-12-01T00:00:00Z"),
+      request("acme/alpha", 3, "2026-12-03T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(1), q.d);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#2"]);
+    expect(gh.issues[1]!.labels).toEqual([LABELS.request, LABELS.building]);
+    expect(q.prompts.get("acme/beta#2")!.split("\n")[0]).toBe("/buildkit #2");
+    expect(q.prompts.get("acme/beta#2")).toContain("You were called by an orchestrator");
+    // trusted() checks the request label before the claim.
+    expect(gh.actorReads).toEqual([`acme/beta#2 ${LABELS.request}`]);
+    // Still running: it keeps request, but isn't claimed again.
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#2"]);
+    q.end("acme/beta#2");
+    await poll(factory);
+    q.end("acme/alpha#1");
+    await poll(factory);
+    expect(q.started).toEqual(["acme/beta#2", "acme/alpha#1", "acme/alpha#3"]);
+    expect(gh.issues[2]!.labels).toEqual([LABELS.request, LABELS.building]);
+  });
+
+  it("F2.1: doesn't claim a request that has building or blocked, or one a user without write access added", async () => {
+    const gh = memoryGitHub(
+      [
+        { ...request("acme/alpha", 1, "2026-12-01T00:00:00Z"), labels: [LABELS.request, LABELS.blocked] },
+        request("acme/alpha", 2, "2026-12-02T00:00:00Z"),
+        request("acme/alpha", 3, "2026-12-03T00:00:00Z"),
+      ],
+      { "acme/alpha#2": "mallory" },
+    );
+    const q = deps(gh.github);
+    const factory = createFactory(config(2), q.d);
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#3"]);
+    expect(gh.edits).toEqual(["acme/alpha#3"]);
+    expect(gh.comments.map((c) => c.key)).toEqual(["acme/alpha#2"]);
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.request}\``);
+  });
+
+  it("F7.4: doesn't claim an issue with more than one of ready, request, spec, plan, tracking; one marked comment naming them, across polls", async () => {
+    const gh = memoryGitHub([
+      { ...issue("acme/alpha", 1, "2026-12-01T00:00:00Z"), labels: [LABELS.ready, LABELS.request] },
+      { ...issue("acme/alpha", 2, "2026-12-02T00:00:00Z"), labels: [LABELS.request, LABELS.spec, "bug"] },
+      issue("acme/alpha", 3, "2026-12-03T00:00:00Z"),
+    ]);
+    const q = deps(gh.github);
+    const factory = createFactory(config(3), q.d);
+    for (let i = 0; i < 2; i++) await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#3"]);
+    expect(gh.edits).toEqual(["acme/alpha#3"]);
+    expect(gh.issues[0]!.labels).toEqual([LABELS.ready, LABELS.request]);
+    expect(gh.comments.map((c) => c.key)).toEqual(["acme/alpha#1", "acme/alpha#2"]);
+    for (const c of gh.comments) expect(c.body).toContain("<!-- shipit-factory:conflict -->");
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.ready}\``);
+    expect(gh.comments[0]!.body).toContain(`\`${LABELS.request}\``);
+    expect(gh.comments[1]!.body).toContain(`\`${LABELS.spec}\``);
+    expect(gh.comments[1]!.body).not.toContain("bug");
   });
 });
