@@ -7,6 +7,7 @@ import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
+import type { Terminals } from "./terminal.ts";
 
 function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers }).end(JSON.stringify(body));
@@ -117,17 +118,32 @@ async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse)
   json(res, reply.status, reply.body);
 }
 
-const ROUTES: Record<string, Partial<Record<string, (f: Factory, req: IncomingMessage, res: ServerResponse) => void | Promise<void>>>> = {
+/** GET /api/terminal: what the Terminal tab shows (F2.1a, F2.7). */
+async function getTerminal(t: Terminals, res: ServerResponse): Promise<void> {
+  json(res, 200, await t.info());
+}
+
+/** POST /api/terminal (F2.2, F2.6a, F3.3, F3.5): a session's id, or 400, 429 or 503. */
+async function postTerminal(t: Terminals, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const got = await bodyOf(req, res);
+  if (got === null) return;
+  const reply = await t.create(got.body);
+  json(res, reply.status, reply.body);
+}
+
+type Handler = (f: Factory, req: IncomingMessage, res: ServerResponse, t: Terminals) => void | Promise<void>;
+const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
+  "/api/terminal": { GET: (_f, _req, res, t) => getTerminal(t, res), POST: (_f, req, res, t) => postTerminal(t, req, res) },
   "/api/state": { GET: getState },
   "/api/actions": { POST: postAction },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };
 
-export async function handleApi(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+export async function handleApi(f: Factory, req: IncomingMessage, res: ServerResponse, terminals: Terminals): Promise<void> {
   const path = (req.url ?? "/").split("?")[0]!;
   const route = ROUTES[path];
   if (!route) return json(res, 404, { error: "no such route" });
   const handler = route[req.method ?? ""];
   if (!handler) return json(res, 405, { error: "method not allowed" }, { Allow: Object.keys(route).join(", ") });
-  await handler(f, req, res);
+  await handler(f, req, res, terminals);
 }

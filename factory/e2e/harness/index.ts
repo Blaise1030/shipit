@@ -2,7 +2,7 @@
 // fake `gh` and `claude` first on PATH, and `shipit-factory` linked the way
 // `npm link` would. Every fake records each call to <root>/calls/<name>.jsonl.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +45,11 @@ export interface Harness {
   env: NodeJS.ProcessEnv;
   /** Runs `shipit-factory <args>` from the temp repo; killed after `timeoutMs` (default 20 s). */
   run(args: string[], opts?: { timeoutMs?: number }): RunOutput;
-  /** Starts `shipit-factory <args>` without waiting: for tests that act while it runs. Killed after `timeoutMs` (default 20 s). */
-  start(args: string[], opts?: { timeoutMs?: number }): Started;
+  /**
+   * Starts `shipit-factory <args>` without waiting: for tests that act while it runs. Killed after `timeoutMs` (default 20 s).
+   * `env` adds variables to its environment, such as a canary the Terminal tab must not pass on to a session (F2.5).
+   */
+  start(args: string[], opts?: { timeoutMs?: number; env?: NodeJS.ProcessEnv }): Started;
   /**
    * Writes `~/.shipit/shipit.yml` as `yaml` with `ui: { port: 0 }` first, so each factory's UI takes a free port (F1.9).
    * `uiPort` names a port instead, for a test that needs a known one (a port in use, a restart on the same port).
@@ -64,6 +67,12 @@ export interface Harness {
   setClaude(fixture: FakeClaude, issue?: number): void;
   /** The most fake `claude` processes alive at once so far. */
   claudePeak(): number;
+  /**
+   * The interactive fake `claude` sessions started so far (a `claude` run without `-p`, as the UI's Terminal tab starts one): its pid,
+   * argv, folder and the whole environment it got. Such a `claude` prints `fake claude ready`, answers each line it reads with
+   * `echo:<line>`, and exits 0 on `exit`.
+   */
+  claudeSessions(): { pid: number; argv: string[]; cwd: string; env: Record<string, string> }[];
   /** Sets the labels `repo` has on the fake GitHub. A repo never set has every `factory:*` default role. */
   setRepoLabels(repo: string, names: string[]): void;
   /** The labels `repo` has on the fake GitHub now, with any `gh label create` applied. */
@@ -322,6 +331,25 @@ function fakeClaude(log: string, fixturesDir: string, running: string, peak: str
 ${RECORD(log)}
 const fs = require("node:fs");
 const path = require("node:path");
+if (!process.argv.includes("-p")) {
+  // Interactive, as the UI's Terminal tab runs it: record the session, echo each line, exit on "exit".
+  fs.writeFileSync(path.join(path.dirname(${log}), "claude-session-" + process.pid + ".json"), JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }));
+  process.stdout.write("fake claude ready\\r\\n");
+  let pending = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    pending += chunk;
+    let at;
+    while ((at = pending.search(/[\\r\\n]/)) >= 0) {
+      const line = pending.slice(0, at);
+      pending = pending.slice(at + 1);
+      if (line === "") continue;
+      if (line === "exit") process.exit(0);
+      process.stdout.write("echo:" + line + "\\r\\n");
+    }
+  });
+  return;
+}
 const mine = path.join(${running}, String(process.pid));
 fs.writeFileSync(mine, "");
 process.on("exit", () => fs.rmSync(mine, { force: true }));
@@ -454,7 +482,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
     env,
     run: (args, opts) => exec("shipit-factory", args, opts),
     start(args, opts = {}) {
-      const child = spawn("shipit-factory", args, { cwd: repo, env, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn("shipit-factory", args, { cwd: repo, env: { ...env, ...opts.env }, stdio: ["ignore", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       child.stdout.setEncoding("utf8").on("data", (c: string) => { stdout += c; });
@@ -504,6 +532,10 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
     issues: () => (existsSync(ghState) ? (JSON.parse(readFileSync(ghState, "utf8")) as { issues: FakeIssue[] }).issues : []),
     setClaude: (fixture, issue) => writeFileSync(join(fixturesDir, issue === undefined ? "claude.json" : `claude-${issue}.json`), JSON.stringify(fixture)),
     claudePeak: () => (existsSync(claudePeakFile) ? Math.max(0, ...readFileSync(claudePeakFile, "utf8").trim().split("\n").map(Number)) : 0),
+    claudeSessions: () =>
+      readdirSync(callsDir)
+        .filter((n) => /^claude-session-\d+\.json$/.test(n))
+        .map((n) => JSON.parse(readFileSync(join(callsDir, n), "utf8")) as { pid: number; argv: string[]; cwd: string; env: Record<string, string> }),
     setRepoLabels(repoName, names) {
       const repos = existsSync(ghLabels) ? (JSON.parse(readFileSync(ghLabels, "utf8")) as Record<string, string[]>) : {};
       writeFileSync(ghLabels, JSON.stringify({ ...repos, [repoName]: names }));

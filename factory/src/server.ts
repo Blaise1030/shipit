@@ -11,6 +11,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { pipeline } from "node:stream";
 import { handleApi } from "./api.ts";
 import type { Factory } from "./poll.ts";
+import { createTerminals, type TerminalOptions } from "./terminal.ts";
 
 /** F1.1: 32 random bytes, hex encoded, new on every start. */
 export function newToken(): string {
@@ -41,13 +42,20 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-/** Sent with every answer: no framing, no sniffing, no referrer, and the page may load only its own files. */
+/** Sent with every answer: no framing, no sniffing, no referrer. */
 const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
   "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
 };
+
+/**
+ * The page may load only its own files, and open a websocket only to this server (the Terminal tab). `'self'`
+ * alone leaves out `ws:` in some browsers, so the two hosts are named.
+ */
+function contentSecurityPolicy(hosts: string[]): string {
+  return `default-src 'self'; connect-src 'self' ${hosts.map((h) => `ws://${h}`).join(" ")}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+}
 
 /** Compares in constant time, so the answer's timing says nothing about how much of a guess was right. */
 function sameToken(given: string | string[] | undefined, token: string): boolean {
@@ -90,12 +98,14 @@ async function serveFile(uiDir: string, req: IncomingMessage, res: ServerRespons
  * Starts the UI server on 127.0.0.1:`port` (0: any free port, F1.9). Resolves once it listens, with
  * the port it got; rejects if it can't listen.
  */
-export async function startServer(f: Factory, opts: { port: number; token: string; uiDir: string }): Promise<{ port: number; close(): Promise<void> }> {
+export async function startServer(f: Factory, opts: { port: number; token: string; uiDir: string; terminal?: Omit<TerminalOptions, "token"> }): Promise<{ port: number; endSessions(): void; close(): Promise<void> }> {
   const uiDir = normalize(opts.uiDir);
+  const terminals = createTerminals(f, { ...opts.terminal, token: opts.token });
   let allowedHosts: string[] = [];
   let allowedOrigins: string[] = [];
   const server = createServer((req, res) => {
     for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v);
+    res.setHeader("Content-Security-Policy", contentSecurityPolicy(allowedHosts));
     // F1.4: before anything else, so a page on another site learns nothing, token or not.
     const origin = req.headers.origin;
     if (!allowedHosts.includes(req.headers.host ?? "") || (origin !== undefined && !allowedOrigins.includes(origin))) {
@@ -103,7 +113,7 @@ export async function startServer(f: Factory, opts: { port: number; token: strin
     }
     const path = (req.url ?? "/").split("?")[0]!;
     const work = path === "/api" || path.startsWith("/api/")
-      ? sameToken(req.headers["x-shipit-token"], opts.token) ? handleApi(f, req, res) : Promise.resolve(plain(res, 401, "Unauthorized"))
+      ? sameToken(req.headers["x-shipit-token"], opts.token) ? handleApi(f, req, res, terminals) : Promise.resolve(plain(res, 401, "Unauthorized"))
       : serveFile(uiDir, req, res);
     work.catch((err: Error) => {
       f.warn(`UI server: ${req.method} ${path} failed: ${err.message}`);
@@ -111,6 +121,7 @@ export async function startServer(f: Factory, opts: { port: number; token: strin
       else res.destroy();
     });
   });
+  server.on("upgrade", (req, socket, head) => terminals.upgrade(req, socket, head, { hosts: allowedHosts, origins: allowedOrigins }));
   await new Promise<void>((resolve, reject) => {
     // F1.5: say what to do, not Node's EADDRINUSE.
     const failed = (err: NodeJS.ErrnoException) =>
@@ -126,7 +137,10 @@ export async function startServer(f: Factory, opts: { port: number; token: strin
   allowedOrigins = allowedHosts.map((h) => `http://${h}`);
   return {
     port,
+    /** Ends every Terminal session now, telling each page the factory is stopping (F3.4): for a signal, which skips `close`. */
+    endSessions: () => terminals.closeAll(),
     close: () => new Promise<void>((resolve) => {
+      terminals.closeAll();
       server.close(() => resolve());
       server.closeAllConnections();
     }),
