@@ -1,4 +1,5 @@
-// The page: the token (F1.6, F1.7), the tab shell (Graph, Inbox, Settings), and the plain 5-second refresh (F6.3).
+// The page: the token (F1.6, F1.7), the tab shell (Graph, Inbox, Settings), and the 5-second refresh
+// (F6.3) that sends the last ETag (F6.2) and stops while the tab is hidden (F6.7).
 import { useCallback, useEffect, useState } from "react";
 import type { State } from "../../src/graph.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
@@ -10,7 +11,11 @@ import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 /** F6.3: how often the page reads the state again. */
 export const REFRESH_MS = 5_000;
 
-/** Reads the state now and every REFRESH_MS; on a 401 (F1.7) it stops and calls `onRejected`. */
+/**
+ * Reads the state now and every REFRESH_MS while the tab is shown (F6.3), sending the last ETag so an
+ * unchanged state costs a 304 (F6.2). Hidden, it reads nothing; shown again, it reads at once and the
+ * 5-second refresh starts over (F6.7). On a 401 (F1.7) it stops and calls `onRejected`.
+ */
 function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; error: string | null; reload: () => void } {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -19,21 +24,41 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
   useEffect(() => {
     if (token === null) return;
     let live = true;
+    // The ETag of the state this effect last got: each run starts with a full read.
+    let etag: string | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const stop = () => { clearInterval(timer); timer = undefined; };
     const load = () =>
-      fetchState(token).then(
-        (s) => { if (live) { setState(s); setError(null); } },
+      fetchState(token, etag).then(
+        (read) => {
+          if (!live) return;
+          setError(null);
+          if (read === "unchanged") return;
+          etag = read.etag;
+          setState(read.state);
+        },
         (err: Error) => {
           if (!live) return;
           if (err instanceof TokenRejected) {
             live = false;
-            clearInterval(timer);
+            stop();
+            document.removeEventListener("visibilitychange", onVisibility);
             onRejected();
           } else setError(err.message);
         },
       );
-    const timer = setInterval(load, REFRESH_MS);
-    void load();
-    return () => { live = false; clearInterval(timer); };
+    const start = () => {
+      if (timer !== undefined) return;
+      void load();
+      timer = setInterval(load, REFRESH_MS);
+    };
+    function onVisibility() {
+      if (document.visibilityState === "hidden") stop();
+      else start();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    if (document.visibilityState !== "hidden") start();
+    return () => { live = false; stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, [token, tick, onRejected]);
   return { state, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
