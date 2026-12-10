@@ -39,6 +39,7 @@ repos:
         },
         allowedTools: ["Read", "Bash(git:*)"],
         repos: [{ github: "acme/widget", path: join(homedir(), "src", "widget") }],
+        ui: { port: 4870 },
       },
     });
   });
@@ -195,5 +196,23 @@ repos:
     expect(errorsFor("labels:\n  ready: Go\n  blocked: go\nrepos:\n  - github: acme/widget\n    path: /w\n")).toEqual([
       "labels.blocked: same name as labels.ready",
     ]);
+  });
+
+  it("F1.9: ui.port defaults to 4870, takes 0 (any free port) to 65535, and rejects anything else", () => {
+    const repos = "repos:\n  - github: acme/widget\n    path: /w\n";
+    const portOf = (yaml: string) => {
+      const file = join(dir, "shipit.yml");
+      writeFileSync(file, yaml);
+      const loaded = loadConfig(file);
+      return loaded.ok ? loaded.config.ui.port : loaded.errors;
+    };
+    expect(portOf(repos)).toBe(4870);
+    expect(portOf(`ui:\n  port: 0\n${repos}`)).toBe(0);
+    expect(portOf(`ui:\n  port: 65535\n${repos}`)).toBe(65535);
+    for (const bad of ["65536", "-1", "80.5", "'4870'", "null"]) {
+      expect(portOf(`ui:\n  port: ${bad}\n${repos}`)).toEqual(["ui.port: must be a whole number from 0 to 65535"]);
+    }
+    expect(portOf(`ui: 4870\n${repos}`)).toEqual(["ui: must be a mapping"]);
+    expect(portOf(`ui:\n  host: 0.0.0.0\n${repos}`)).toEqual(["ui.host: unknown key"]);
   });
 });

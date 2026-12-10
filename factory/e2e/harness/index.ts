@@ -19,6 +19,13 @@ function cliFromPackageBin(): string {
 
 export interface Call { argv: string[]; cwd: string }
 export interface RunOutput { code: number | null; stdout: string; stderr: string }
+/** A running `shipit-factory`: awaited, it is its output once it ends. */
+export interface Started extends Promise<RunOutput> {
+  /** The URL from its `UI:` line; rejects if it ends without one. */
+  ui: Promise<string>;
+  /** Sends SIGTERM unless it has ended, then waits for its output. */
+  stop(): Promise<RunOutput>;
+}
 
 export interface Harness {
   root: string;
@@ -32,7 +39,9 @@ export interface Harness {
   /** Runs `shipit-factory <args>` from the temp repo; killed after `timeoutMs` (default 20 s). */
   run(args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Starts `shipit-factory <args>` without waiting: for tests that act while it runs. Killed after `timeoutMs` (default 20 s). */
-  start(args: string[], opts?: { timeoutMs?: number }): Promise<RunOutput>;
+  start(args: string[], opts?: { timeoutMs?: number }): Started;
+  /** Writes `~/.shipit/shipit.yml` as `yaml` with `ui: { port: 0 }` first, so each factory's UI takes a free port (F1.9). */
+  writeConfig(yaml: string): void;
   /** Runs any command with the harness PATH and HOME, from the temp repo. */
   exec(cmd: string, args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Calls the fake `name` received, in order. */
@@ -410,10 +419,29 @@ export function createHarness(): Harness {
       child.stdout.setEncoding("utf8").on("data", (c: string) => { stdout += c; });
       child.stderr.setEncoding("utf8").on("data", (c: string) => { stderr += c; });
       const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20_000);
-      return new Promise((resolve) => {
+      const done = new Promise<RunOutput>((resolve) => {
         child.on("error", (err) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: `${stderr}${String(err)}` }); });
         child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
       });
+      const ui = new Promise<string>((resolve, reject) => {
+        child.stdout.on("data", () => {
+          const url = /^UI: (\S+)$/m.exec(stdout)?.[1];
+          if (url !== undefined) resolve(url);
+        });
+        void done.then((out) => reject(new Error(`shipit-factory ended without a UI line:\n${out.stdout}${out.stderr}`)));
+      });
+      ui.catch(() => {}); // a test that never asks for the URL doesn't fail on it
+      return Object.assign(done, {
+        ui,
+        stop() {
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+          return done;
+        },
+      });
+    },
+    writeConfig(yaml) {
+      mkdirSync(join(home, ".shipit"), { recursive: true });
+      writeFileSync(join(home, ".shipit", "shipit.yml"), `ui:\n  port: 0\n${yaml}`);
     },
     exec,
     calls(name) {

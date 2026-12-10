@@ -35,7 +35,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
   beforeEach(() => {
     h = createHarness();
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `pollIntervalSeconds: 0.2\nconcurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`pollIntervalSeconds: 0.2\nconcurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
   });
   afterEach(() => h.cleanup());
 

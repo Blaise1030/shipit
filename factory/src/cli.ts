@@ -1,18 +1,24 @@
 #!/usr/bin/env node
 // shipit-factory: the CLI (docs/specs/2026-12-10-factory-loop.md).
 import { constants } from "node:os";
+import { fileURLToPath } from "node:url";
 import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.ts";
 import { createGitHub } from "./github.ts";
 import { createFactory, runLoop, startupReport } from "./poll.ts";
 import { submitRequest } from "./intake.ts";
 import { checkRepos, createMissingLabels } from "./repoHealth.ts";
 import { startRun } from "./runner.ts";
+import { newToken, startServer, uiUrl } from "./server.ts";
 import { attachStatus, claimStatus, releaseStatus, statusCommand, statusPath } from "./status.ts";
 import { ensureWorktree, fetchDefaultTip, readAtCommit } from "./worktree.ts";
+
+/** The built UI: `npm install` in factory/ runs `build:ui`, which writes it here. */
+const UI_DIR = fileURLToPath(new URL("../ui/dist", import.meta.url));
 
 const HELP = `Usage:
   shipit-factory start [--config <path>] [--max-polls <n>]
       Watch the repos in shipit.yml and build ready issues with /buildkit.
+      Serves a local UI and prints its URL (UI: http://127.0.0.1:<port>/#token=…).
   shipit-factory status
       Show each repo's running, queued, blocked and in-review issues.
   shipit-factory labels [--config <path>]
@@ -72,8 +78,16 @@ async function start(args: string[]): Promise<number> {
       warn: (line) => process.stderr.write(`${line}\n`),
     });
     attachStatus(factory, claim.holder);
-    process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
-    await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+    // F1.1: the UI and its API, before the first poll; the token is new on every start.
+    const token = newToken();
+    const ui = await startServer(factory, { port: loaded.config.ui.port, token, uiDir: UI_DIR });
+    try {
+      process.stdout.write(`UI: ${uiUrl(ui.port, token)}\n`);
+      process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
+      await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
+    } finally {
+      await ui.close();
+    }
     return 0;
   } finally {
     process.off("SIGINT", onSignal).off("SIGTERM", onSignal);

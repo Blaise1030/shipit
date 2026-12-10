@@ -54,7 +54,7 @@ A session-start hook tells the agent to route code work through the skills: `/sh
 
 **Setup** (Node 24.3 or later, git 2.36 or later):
 
-1. `cd factory && npm install && npm link` puts `shipit-factory` on `PATH`. The plugin marketplace doesn't install it.
+1. `cd factory && npm install && npm link` puts `shipit-factory` on `PATH`. `npm install` also builds the UI (`factory/ui/dist`). The plugin marketplace doesn't install it.
 2. Sign `gh` in with the `repo` scope, and have `claude` on `PATH` and signed in.
 3. Each watched repo needs a local clone and `/shipkit init`.
 4. Write `~/.shipit/shipit.yml`:
@@ -84,6 +84,8 @@ allowedTools: [Read, Edit, Write, Glob, Grep, Agent, Skill, "Bash(git:*)", "Bash
 repos:
   - github: owner/name
     path: ~/Developer/name        # local clone; worktrees are made from it
+ui:
+  port: 4870                      # default; 0 takes any free port. Restart to change
 ```
 
 5. Run `shipit-factory labels` to create any of those labels a watched repo doesn't have yet. It prints each label it creates; a repo it can't change is reported and skipped, and the command then exits 1. Label names match GitHub's way, ignoring case.
@@ -148,6 +150,8 @@ acme/widget  watching
 ```
 
 Only one factory runs at a time: `start` refuses, exits 1 and claims nothing while `~/.shipit/status.json` names a live process. A factory that crashed leaves the file behind with a dead pid, and the next `start` takes it over. If that pid has since been reused by another process, `start` keeps refusing: delete the file once you're sure no factory is running.
+
+**UI.** `start` also serves a local page and prints its link first, as `UI: http://127.0.0.1:4870/#token=<token>`. Open that exact link: the token is new on every start, and the page keeps it for that browser tab only. The Graph tab shows one row per request and feature, across your repos: request, its questions, spec and plan, each node with its state (`Your turn` where it waits for you) and linked to its issue on GitHub. It reads the factory's state every 5 seconds; that state is rebuilt once per poll, so the page costs GitHub nothing. The server listens on `127.0.0.1` only, answers the API only with the token, and refuses any request whose `Host` or `Origin` isn't this server, so another web page in your browser can't reach it. Opened without the token, the page says to open the printed link.
 
 **Update** with `git pull`, then `npm install` in `factory/`.
 

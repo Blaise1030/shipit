@@ -5,7 +5,8 @@
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { expandHome, type RepoConfig } from "./config.ts";
-import type { GitHub } from "./github.ts";
+import type { GitHub, Issue, SubIssue } from "./github.ts";
+import { buildState, type State } from "./graph.ts";
 import type { Factory } from "./poll.ts";
 import { oldestFirst } from "./queue.ts";
 import { lastState } from "./repoHealth.ts";
@@ -37,6 +38,13 @@ export interface RepoStatus {
 }
 export interface StatusFile { pid: number; startedAt: string; lastPollAt: string | null; repos: RepoStatus[] }
 export interface StatusHolder { path: string; pid: number; startedAt: string }
+
+/** A question sub-issue of a request, as the graph shows it. `answered`: it has the answered label. */
+export interface CollectedQuestion { repo: string; number: number; open: boolean; answered: boolean }
+/** An open issue labelled request, spec, plan or tracking, with its wait as `status` prints it. */
+export interface CollectedRequest { number: number; title: string; createdAt: string; stage: Stage; wait: string; questions: CollectedQuestion[] }
+/** What repoStatus read for one repo that the graph needs (graph.ts buildState). */
+export interface CollectedRepo { github: string; requests: CollectedRequest[] }
 
 export type Claim = { ok: true; holder: StatusHolder } | { ok: false; pid: number };
 export interface CommandOutput { code: number; stdout: string; stderr: string }
@@ -138,6 +146,8 @@ export function releaseStatus(holder: StatusHolder): void {
 }
 
 const holders = new WeakMap<Factory, StatusHolder>();
+/** Each factory's graph state from its last poll (F6.1). */
+const states = new WeakMap<Factory, State>();
 /** When each run was first seen by a poll: the factory's runs carry no start time. */
 const runStarts = new WeakMap<Run, string>();
 
@@ -146,38 +156,59 @@ export function attachStatus(f: Factory, holder: StatusHolder): void {
   holders.set(f, holder);
 }
 
-/** One repo's issues, by label. Queued order is the queue's own: oldest first. */
-async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<RepoStatus> {
+/** One repo's issues, by label, and what the graph needs from them. Queued order is the queue's own: oldest first. */
+async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<{ status: RepoStatus; collected: CollectedRepo }> {
   const { ready, blocked, building, inReview } = f.config.labels;
   const state = lastState(f, repo.github) ?? "not checked yet";
-  const titles = new Map<number, string>();
+  const listed = new Map<number, Issue>();
+  // Sub-issue lists waitOf read, by parent: the graph reuses them instead of listing again (F6.4).
+  const subsRead = new Map<number, SubIssue[]>();
   const github: GitHub = {
     ...f.github,
     async issuesWithLabel(r, label, s) {
       const issues = await f.github.issuesWithLabel(r, label, s);
-      for (const i of issues) titles.set(i.number, i.title);
+      for (const i of issues) listed.set(i.number, i);
       return issues;
     },
+    async subIssues(r, parent) {
+      const subs = await f.github.subIssues(r, parent);
+      if (r === repo.github) subsRead.set(parent, subs);
+      return subs;
+    },
   };
+  const titleOf = (n: number) => listed.get(n)?.title ?? "";
   const list = async (label: string) =>
     (await github.issuesWithLabel(repo.github, label)).map((i): IssueRef => ({ number: i.number, title: i.title }));
+  const collected: CollectedRepo = { github: repo.github, requests: [] };
   try {
     const mine = [...f.claimed, ...f.active].filter((c) => c.repo === repo.github).map((c) => c.issue);
     const one: Factory = { ...f, github, config: { ...f.config, repos: [repo] } };
     const queued = (await oldestFirst(one, ready))
       .filter((w) => !mine.includes(w.issue))
-      .map((w): IssueRef => ({ number: w.issue, title: titles.get(w.issue) ?? "" }));
+      .map((w): IssueRef => ({ number: w.issue, title: titleOf(w.issue) }));
     const { request, spec, plan, tracking } = f.config.labels;
     const stages: StageIssue[] = [];
     for (const w of await oldestFirst(one, request, spec, plan, tracking)) {
       const stage = stageOf(w.labels, f.config)!;
       // One feature whose sub-issues can't be read doesn't hide the rest of the repo.
-      const wait = await waitOf(f, repo.github, w.issue, stage, w.labels, mine).catch((err: Error) => `can't tell: ${err.message.split("\n")[0]}`);
-      stages.push({ number: w.issue, title: titles.get(w.issue) ?? "", stage, wait });
+      let unreadable = false;
+      const wait = await waitOf(one, repo.github, w.issue, stage, w.labels, mine).catch((err: Error) => {
+        unreadable = true;
+        return `can't tell: ${err.message.split("\n")[0]}`;
+      });
+      stages.push({ number: w.issue, title: titleOf(w.issue), stage, wait });
+      // F6.4: one sub-issue list for a request whose waitOf returned before reading its questions.
+      const subs = subsRead.get(w.issue) ?? (unreadable ? [] : await github.subIssues(repo.github, w.issue).catch(() => []));
+      collected.requests.push({
+        number: w.issue, title: titleOf(w.issue), createdAt: listed.get(w.issue)?.createdAt ?? "", stage, wait,
+        questions: subs.filter((s) => s.labels.includes(f.config.labels.question)).map((s) => ({
+          repo: s.repo || repo.github, number: s.number, open: s.state === "OPEN", answered: s.labels.includes(f.config.labels.answered),
+        })),
+      });
     }
     const runs = f.active.filter((a) => a.repo === repo.github);
     const labelled = await list(building);
-    const running = [...labelled, ...runs.filter((a) => !labelled.some((i) => i.number === a.issue)).map((a) => ({ number: a.issue, title: titles.get(a.issue) ?? "" }))]
+    const running = [...labelled, ...runs.filter((a) => !labelled.some((i) => i.number === a.issue)).map((a) => ({ number: a.issue, title: titleOf(a.issue) }))]
       .map((i): RunningIssue => {
         const run = runs.find((a) => a.issue === i.number)?.run;
         if (!run) return { ...i, startedAt: null, logFile: null };
@@ -186,9 +217,12 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<Re
       });
     // Blocked and ready again is waiting for a retry: it shows as queued only.
     const blockedOnly = (await list(blocked)).filter((i) => !queued.some((q) => q.number === i.number));
-    return { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview), stages };
+    return { status: { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview), stages }, collected };
   } catch (err) {
-    return { github: repo.github, state, running: [], queued: [], blocked: [], inReview: [], error: (err as Error).message.split("\n")[0]! };
+    return {
+      status: { github: repo.github, state, running: [], queued: [], blocked: [], inReview: [], error: (err as Error).message.split("\n")[0]! },
+      collected: { github: repo.github, requests: [] },
+    };
   }
 }
 
@@ -198,9 +232,9 @@ const nums = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
  * F12.1: the stage's issue's wait, as printed. Running, conflicting, blocked and awaiting approval
  * come from the labels the list already read. A tracking feature costs one sub-issue list; any other
  * stage costs one, plus one events read per closed question with answered (`questionsOf`'s trust check),
- * and one for the gate label of a document awaiting approval (`trusted`).
+ * and one for the gate label of a document awaiting approval (`trusted`). Exported for the graph's `wait` (part 3).
  */
-async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
+export async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
   const { building, blocked, awaitingApproval, approved, changesRequested, question } = f.config.labels;
   if (labels.includes(building) || mine.includes(issue)) return "running";
   // Rule 4: the queue never claims it, and has commented which labels to remove.
@@ -226,15 +260,26 @@ async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, lab
   return holding.length ? `waits for questions ${nums(holding)}` : "waits for a free slot";
 }
 
-/** A poll step: writes the status file, whole, by renaming a finished temp file over it. */
+/** The graph state the last poll built, held in memory for the UI (F6.1); null before the first poll. */
+export function currentState(f: Factory): State | null {
+  return states.get(f) ?? null;
+}
+
+/** A poll step: writes the status file, whole, by renaming a finished temp file over it, and builds the graph state from the same reads. */
 export async function writeStatus(f: Factory): Promise<void> {
   const holder = holders.get(f);
   if (!holder) return;
   try {
-    const now = new Date().toISOString();
+    const now = new Date();
     const repos: RepoStatus[] = [];
-    for (const repo of f.config.repos) repos.push(await repoStatus(f, repo, now));
-    const file: StatusFile = { pid: holder.pid, startedAt: holder.startedAt, lastPollAt: now, repos };
+    const collected: CollectedRepo[] = [];
+    for (const repo of f.config.repos) {
+      const read = await repoStatus(f, repo, now.toISOString());
+      repos.push(read.status);
+      collected.push(read.collected);
+    }
+    states.set(f, buildState(collected, states.get(f) ?? null, now));
+    const file: StatusFile = { pid: holder.pid, startedAt: holder.startedAt, lastPollAt: now.toISOString(), repos };
     const temp = `${holder.path}.${holder.pid}.tmp`;
     writeFileSync(temp, `${JSON.stringify(file)}\n`, { mode: 0o600 });
     renameSync(temp, holder.path);

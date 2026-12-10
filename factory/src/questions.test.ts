@@ -16,7 +16,7 @@ const issue = (number: number, labels: string[], over: Partial<FakeIssue> = {}):
 function config(concurrency = 2): FactoryConfig {
   return {
     pollIntervalSeconds: 60, concurrency, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs",
-    models: {}, labels: LABELS, allowedTools: ["Read"], repos: [{ github: "acme/widget", path: "/src/widget" }],
+    models: {}, labels: LABELS, allowedTools: ["Read"], ui: { port: 0 }, repos: [{ github: "acme/widget", path: "/src/widget" }],
   };
 }
 

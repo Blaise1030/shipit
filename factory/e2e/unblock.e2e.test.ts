@@ -23,7 +23,7 @@ describe("waiting slices start when their blockers close", () => {
 
   it("readies #9 once #8 closes, leaves #10 waiting on #9, never runs #7, and closes #7 with its worktree once every slice closes", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `concurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`concurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     // The parent's worktree, left by its spec and plan runs (spec § Approach).
     const parentWorktree = join(h.home, ".shipit", "worktrees", "acme-widget", "issue-7");
     expect(h.exec("git", ["worktree", "add", "-q", "--detach", parentWorktree, "main"]).code).toBe(0);

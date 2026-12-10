@@ -13,9 +13,7 @@ describe("models per issue or per repo", () => {
 
   function writeConfig(extra: { topLevel?: string; repo?: string }) {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 60
+    h.writeConfig(`pollIntervalSeconds: 60
 concurrency: 3
 ${extra.topLevel ?? ""}
 repos:

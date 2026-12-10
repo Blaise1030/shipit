@@ -33,6 +33,7 @@ describe("startRun", () => {
     models: {},
     labels: { ...DEFAULT_LABELS, ready: "r", blocked: "b", building: "g", inReview: "i" },
     allowedTools: ["Read", "Bash(git:*)"],
+    ui: { port: 0 },
     repos: [],
     ...over,
   });

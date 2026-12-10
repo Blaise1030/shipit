@@ -25,9 +25,7 @@ describe("the queue runs a few at a time", () => {
     const beta = join(h.root, "beta");
     expect(h.exec("git", ["clone", "-q", h.origin, beta]).code).toBe(0);
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 0.2
+    h.writeConfig(`pollIntervalSeconds: 0.2
 concurrency: 2
 repos:
   - github: acme/alpha
@@ -96,9 +94,7 @@ repos:
 
   it("doesn't claim a running issue again when it gets the ready label back, even with a slot free", async () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 0.2
+    h.writeConfig(`pollIntervalSeconds: 0.2
 concurrency: 2
 repos:
   - github: acme/alpha

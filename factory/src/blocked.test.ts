@@ -17,7 +17,7 @@ const config: FactoryConfig = {
   logDir: "/logs",
   models: {},
   labels: LABELS,
-  allowedTools: ["Read"],
+  allowedTools: ["Read"], ui: { port: 0 },
   repos: [{ github: "acme/widget", path: "/src/widget" }],
 };
 

@@ -113,7 +113,7 @@ describe("unblock", () => {
     const { d, requests } = deps(gh.github);
     const config: FactoryConfig = {
       pollIntervalSeconds: 60, concurrency, runTimeoutMinutes: 90, worktreeRoot, logDir: "/logs",
-      models: {}, labels: LABELS, allowedTools: ["Read"], repos: [{ github: "acme/widget", path: clone }],
+      models: {}, labels: LABELS, allowedTools: ["Read"], ui: { port: 0 }, repos: [{ github: "acme/widget", path: clone }],
     };
     return { f: createFactory(config, d), requests, ...gh };
   }

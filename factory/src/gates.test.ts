@@ -16,7 +16,7 @@ const REVISE = `Revise: address the comments on #7 and on ${PR} made after the l
 function config(concurrency = 1): FactoryConfig {
   return {
     pollIntervalSeconds: 45, concurrency, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs", models: {}, labels: LABELS,
-    allowedTools: ["Read"], repos: [{ github: "acme/widget", path: "/src/widget" }],
+    allowedTools: ["Read"], ui: { port: 0 }, repos: [{ github: "acme/widget", path: "/src/widget" }],
   };
 }
 

@@ -1,0 +1,208 @@
+import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
+import type { GitHub } from "./github.ts";
+import type { State } from "./graph.ts";
+import { createFactory, type Factory } from "./poll.ts";
+import { newToken, startServer, uiUrl } from "./server.ts";
+import { attachStatus, claimStatus, writeStatus } from "./status.ts";
+
+const TOKEN = "ab".repeat(32);
+
+/** GitHub with one request, #7, counting every call the factory makes. */
+function countingGitHub(): { github: GitHub; calls: () => number } {
+  let n = 0;
+  const base: Partial<GitHub> = {
+    issuesWithLabel: async (repo, label) =>
+      label === DEFAULT_LABELS.spec ? [{ number: 7, title: "Dark mode", body: "", createdAt: "2026-12-01T00:00:00Z", labels: [label, DEFAULT_LABELS.awaitingApproval] }] : [],
+    subIssues: async () => [],
+    labelActor: async () => null,
+  };
+  const github = new Proxy(base, {
+    get(target, key: string) {
+      return async (...args: unknown[]) => {
+        n++;
+        const fn = target[key as keyof GitHub] as ((...a: unknown[]) => Promise<unknown>) | undefined;
+        if (!fn) throw new Error(`unexpected gh call ${key}`);
+        return fn(...args);
+      };
+    },
+  }) as GitHub;
+  return { github, calls: () => n };
+}
+
+function config(): FactoryConfig {
+  return {
+    pollIntervalSeconds: 60, concurrency: 1, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs",
+    models: {}, labels: DEFAULT_LABELS, allowedTools: ["Read"], ui: { port: 0 },
+    repos: [{ github: "acme/widget", path: "/src/widget" }],
+  };
+}
+
+function factory(github: GitHub): Factory {
+  return createFactory(config(), {
+    github, startRun: () => { throw new Error("no runs"); }, fetchDefaultTip: async () => "abc", readAtCommit: async () => null,
+    ensureWorktree: async () => "created", log: () => {}, warn: () => {},
+  });
+}
+
+interface Reply { status: number; headers: Record<string, string | string[] | undefined>; body: string }
+
+/** One request to the server, with exactly the headers given (Node adds Host unless `host` sets it). */
+function get(port: number, path: string, headers: Record<string, string> = {}, method = "GET"): Promise<Reply> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, method, headers, setHost: !("Host" in headers) }, (res) => {
+      let body = "";
+      res.setEncoding("utf8").on("data", (c: string) => { body += c; }).on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body }));
+    });
+    req.on("error", reject).end();
+  });
+}
+
+/** Whether a TCP connection to `host:port` opens within a second (an address that drops it never answers). */
+function connects(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = connect({ host, port, timeout: 1000 });
+    s.once("connect", () => { s.destroy(); resolve(true); });
+    s.once("timeout", () => { s.destroy(); resolve(false); });
+    s.once("error", () => resolve(false));
+  });
+}
+
+describe("the UI server", () => {
+  let dir: string;
+  let uiDir: string;
+  let close: (() => Promise<void>) | undefined;
+  beforeEach(() => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "shipit-server-")));
+    uiDir = join(dir, "dist");
+    mkdirSync(join(uiDir, "assets"), { recursive: true });
+    writeFileSync(join(uiDir, "index.html"), "<!doctype html><title>shipit factory</title>");
+    writeFileSync(join(uiDir, "assets", "app.js"), "console.log(1)");
+    writeFileSync(join(dir, "secret.txt"), "not served");
+  });
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  async function serve(f: Factory, token = TOKEN): Promise<number> {
+    const s = await startServer(f, { port: 0, token, uiDir });
+    close = s.close;
+    return s.port;
+  }
+
+  it("F1.1: a new 32-byte hex token each start; serves the built UI on 127.0.0.1 at the URL start prints", async () => {
+    const a = newToken();
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(newToken()).not.toBe(a);
+    expect(uiUrl(4870, a)).toBe(`http://127.0.0.1:4870/#token=${a}`);
+
+    const port = await serve(factory(countingGitHub().github));
+    const page = await get(port, "/");
+    expect(page.status).toBe(200);
+    expect(page.headers["content-type"]).toMatch(/^text\/html/);
+    expect(page.body).toContain("<title>shipit factory</title>");
+    const js = await get(port, "/assets/app.js");
+    expect(js.status).toBe(200);
+    expect(js.headers["content-type"]).toMatch(/^text\/javascript/);
+    // Nothing outside the built UI.
+    expect((await get(port, "/../secret.txt")).status).toBe(404);
+    expect((await get(port, "/%2e%2e/secret.txt")).status).toBe(404);
+    expect((await get(port, "/missing.js")).status).toBe(404);
+  });
+
+  it("F1.2: listens on 127.0.0.1 only, so no other address reaches it", async () => {
+    const port = await serve(factory(countingGitHub().github));
+    expect(await connects("127.0.0.1", port)).toBe(true);
+    // 127.0.0.2 is loopback on Linux too, so it tells 127.0.0.1 from 0.0.0.0 even on a machine with no other interface.
+    const others = ["::1", "127.0.0.2", ...Object.values(networkInterfaces()).flat().filter((i) => i && !i.internal).map((i) => i!.address)];
+    const reached = await Promise.all(others.map(async (address) => [address, await connects(address, port)] as const));
+    expect(reached.filter(([, ok]) => ok)).toEqual([]);
+  });
+
+  it("keeps serving when a UI file can't be read (a rebuild of dist while the page loads)", async () => {
+    const port = await serve(factory(countingGitHub().github));
+    // stat sees the file; opening it fails, as when vite empties dist between the two.
+    chmodSync(join(uiDir, "assets", "app.js"), 0o000);
+    await get(port, "/assets/app.js").catch(() => null);
+    expect((await get(port, "/")).status).toBe(200);
+  });
+
+  it("F1.3: answers 401 to an /api/ request without the token or with another one, and does nothing", async () => {
+    const { github, calls } = countingGitHub();
+    const port = await serve(factory(github));
+    expect((await get(port, "/api/state")).status).toBe(401);
+    expect((await get(port, "/api/state", { "X-Shipit-Token": "cd".repeat(32) })).status).toBe(401);
+    expect((await get(port, "/api/state", { "X-Shipit-Token": TOKEN.slice(0, 10) })).status).toBe(401);
+    expect((await get(port, "/api/requests", {}, "POST")).status).toBe(401);
+    const denied = await get(port, "/api/state");
+    expect(denied.body).not.toContain("etag");
+    expect(calls()).toBe(0);
+    expect((await get(port, "/api/state", { "X-Shipit-Token": TOKEN })).status).toBe(200);
+  });
+
+  it("F1.4: answers 403 to a Host other than 127.0.0.1 or localhost on its port, or a foreign Origin, even with the token", async () => {
+    const port = await serve(factory(countingGitHub().github));
+    const t = { "X-Shipit-Token": TOKEN };
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+      expect((await get(port, "/api/state", { ...t, Host: host })).status, host).toBe(200);
+      expect((await get(port, "/", { Host: host })).status, host).toBe(200);
+    }
+    // DNS rebinding: another name, or the right name on another port.
+    for (const host of ["evil.test", `evil.test:${port}`, "127.0.0.1", `127.0.0.1:${port + 1}`, `localhost.evil.test:${port}`]) {
+      expect((await get(port, "/api/state", { ...t, Host: host })).status, host).toBe(403);
+      expect((await get(port, "/", { Host: host })).status, host).toBe(403);
+    }
+    for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
+      expect((await get(port, "/api/state", { ...t, Origin: origin })).status, origin).toBe(200);
+    }
+    // A cross-site request, even one that got hold of the token.
+    for (const origin of ["http://evil.test", `https://127.0.0.1:${port}`, `http://127.0.0.1:${port + 1}`, "null"]) {
+      expect((await get(port, "/api/state", { ...t, Origin: origin })).status, origin).toBe(403);
+    }
+    // Checked before the token: no hint whether a token is right.
+    expect((await get(port, "/api/state", { Origin: "http://evil.test" })).status).toBe(403);
+    // The page too, and a request with no Host at all.
+    expect((await get(port, "/", { Origin: "http://evil.test" })).status).toBe(403);
+    expect((await get(port, "/", { Host: "" })).status).toBe(403);
+  });
+
+  it("F6.1: GET /api/state answers the state the last poll built, from memory, with its ETag, and runs no gh command", async () => {
+    const { github, calls } = countingGitHub();
+    const f = factory(github);
+    const port = await serve(f);
+    const t = { "X-Shipit-Token": TOKEN };
+
+    // Before the first poll: no rows yet.
+    const empty = await get(port, "/api/state", t);
+    expect(empty.status).toBe(200);
+    expect(JSON.parse(empty.body)).toMatchObject({ lastPollAt: null, repos: ["acme/widget"], rows: [] });
+
+    const claim = claimStatus(join(dir, "status.json"), { pid: 1, alive: () => false });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await writeStatus(f);
+    const polled = calls();
+    expect(polled).toBeGreaterThan(0);
+
+    for (let i = 0; i < 3; i++) {
+      const res = await get(port, "/api/state", t);
+      expect(res.status).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/^application\/json/);
+      expect(res.headers["cache-control"]).toBe("no-store");
+      const state = JSON.parse(res.body) as State;
+      expect(res.headers.etag).toBe(`"${state.etag}"`);
+      expect(state.rows.map((r) => [r.issue, r.nodes.map((n) => `${n.kind}:${n.state}`)])).toEqual([[7, ["request:done", "spec:yourTurn", "plan:next"]]]);
+    }
+    expect(calls()).toBe(polled);
+    // Unknown API routes and methods.
+    expect((await get(port, "/api/nope", t)).status).toBe(404);
+    expect((await get(port, "/api/state", t, "DELETE")).status).toBe(405);
+  });
+});

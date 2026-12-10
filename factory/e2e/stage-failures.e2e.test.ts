@@ -16,7 +16,7 @@ describe("a failed stage is blocked, and runs again once a collaborator removes 
   beforeEach(() => {
     h = createHarness();
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `pollIntervalSeconds: 0.2\nconcurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`pollIntervalSeconds: 0.2\nconcurrency: 3\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
   });
   afterEach(() => h.cleanup());
 

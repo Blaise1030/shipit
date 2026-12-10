@@ -20,7 +20,7 @@ function config(concurrency: number): FactoryConfig {
     logDir: "/logs",
     models: {},
     labels: LABELS,
-    allowedTools: ["Read"],
+    allowedTools: ["Read"], ui: { port: 0 },
     repos: [{ github: "acme/alpha", path: "/src/alpha" }, { github: "acme/beta", path: "/src/beta" }],
   };
 }

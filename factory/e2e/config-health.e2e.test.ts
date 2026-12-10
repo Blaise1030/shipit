@@ -24,7 +24,7 @@ describe("config validation and repo health", () => {
 
   function writeConfig(body: string) {
     mkdirSync(join(h.home, ".shipit"), { recursive: true });
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), body);
+    h.writeConfig(body);
   }
 
   it("refuses a bad shipit.yml: exits non-zero, names each bad field by its path, starts nothing", () => {

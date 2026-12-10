@@ -158,7 +158,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     warn: (line) => logs.push(`warn: ${line}`),
   };
   const config = {
-    pollIntervalSeconds: 60, concurrency: 5, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/l", models: {}, labels: LABELS, allowedTools: [],
+    pollIntervalSeconds: 60, concurrency: 5, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/l", models: {}, labels: LABELS, allowedTools: [], ui: { port: 0 },
     repos: [REPO, { github: "acme/gadget", path: "/src/gadget" }],
   } satisfies FactoryConfig;
   return { factory: createFactory(config, deps), issues, seen, logs, files, finish: (r: RunResult) => finishRun(r) };

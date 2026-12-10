@@ -19,9 +19,7 @@ describe("only collaborators steer the factory", () => {
 
   it("claims only issues a write-access user readied; the others get one marked comment across polls and a restart", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(
-      join(h.home, ".shipit", "shipit.yml"),
-      `pollIntervalSeconds: 0.2
+    h.writeConfig(`pollIntervalSeconds: 0.2
 concurrency: 6
 repos:
   - github: acme/widget
@@ -117,7 +115,7 @@ repos:
 
   it("on start, doesn't resume an issue a read-only user labelled building; one comment across restarts; resumes the owner's", () => {
     mkdirSync(join(h.home, ".shipit"));
-    writeFileSync(join(h.home, ".shipit", "shipit.yml"), `concurrency: 2\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
+    h.writeConfig(`concurrency: 2\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
     h.setPermissions("acme/widget", { owner: "admin", mallory: "read" });
     h.setIssues([
       { repo: "acme/widget", number: 13, title: "planted", labels: ["factory:building"], labelEvents: [{ event: "labeled", label: "factory:building", actor: "mallory" }] },
