@@ -73,8 +73,10 @@ async function start(args: string[]): Promise<number> {
   };
   process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
   try {
+    const github = createGitHub();
     const factory = createFactory(loaded.config, {
-      github: createGitHub(),
+      github,
+      catalog: github,
       startRun,
       fetchDefaultTip,
       readAtCommit,

@@ -1,0 +1,230 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
+import type { GitHub, RepoCatalog } from "./github.ts";
+import { createFactory, type Factory } from "./poll.ts";
+import { addRepo, cloneOrigin, listGithubRepos, parseOrigin, watchedRepos } from "./repos.ts";
+
+let dir: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "repos-")); });
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** A git repo in a new folder of `<dir>` (named for `name`) with `origin` set to `url` (no origin when null). */
+let cloneCount = 0;
+function clone(name: string, url: string | null): string {
+  const path = join(dir, `${name}-${++cloneCount}`);
+  mkdirSync(path);
+  execFileSync("git", ["init", "-q", path]);
+  if (url !== null) execFileSync("git", ["-C", path, "remote", "add", "origin", url]);
+  return path;
+}
+
+describe("F2.3: the origin of a clone", () => {
+  it.each([
+    ["https://github.com/Acme/Widget.git", "acme/widget"],
+    ["https://github.com/acme/widget", "acme/widget"],
+    ["git@github.com:acme/widget.git", "acme/widget"],
+    ["git@github.com:ACME/Widget", "acme/widget"],
+    ["ssh://git@github.com/acme/widget.git", "acme/widget"],
+    ["https://github.com/acme/widget.git/", "acme/widget"],
+    ["https://github.com/a.b/c_d-e.git", "a.b/c_d-e"],
+  ])("%s is %s", (url, repo) => {
+    expect(parseOrigin(url)).toBe(repo);
+  });
+
+  it.each(["", "/some/local/path.git", "https://example.com/acme/widget.git", "https://github.com/acme", "https://github.com/acme/widget/extra", "git@github.com:acme/wid get.git"])(
+    "%j names no GitHub repo",
+    (url) => expect(parseOrigin(url)).toBeNull(),
+  );
+
+  it("reads the raw origin setting of the folder, not a rewrite of it", async () => {
+    const path = clone("a", "https://github.com/acme/widget.git");
+    execFileSync("git", ["-C", path, "config", "url.https://mirror.test/.insteadOf", "https://github.com/"]);
+    expect(await cloneOrigin(path)).toBe("acme/widget");
+  });
+
+  it("is null for a folder with no origin, one that isn't a git repo, and one that doesn't exist", async () => {
+    expect(await cloneOrigin(clone("b", null))).toBeNull();
+    mkdirSync(join(dir, "plain"));
+    expect(await cloneOrigin(join(dir, "plain"))).toBeNull();
+    expect(await cloneOrigin(join(dir, "missing"))).toBeNull();
+  });
+});
+
+/** A GitHub whose list calls answer from `owners` (login first, then organisations) and `lists`. */
+function listingGitHub(owners: string[], lists: Record<string, { github: string; pushedAt: string; archived?: boolean }[]>): Pick<RepoCatalog, "listOwners" | "listRepos"> {
+  return {
+    listOwners: async () => owners,
+    listRepos: async (owner) => (lists[owner] ?? []).map((r) => ({ archived: false, ...r })),
+  };
+}
+
+describe("F1.2, F1.4: your repositories", () => {
+  it("lists each owner's unwatched, unarchived repos, most recently pushed first", async () => {
+    const github = listingGitHub(["me", "org"], {
+      me: [{ github: "me/old", pushedAt: "2026-01-01T00:00:00Z" }, { github: "me/watched", pushedAt: "2026-12-09T00:00:00Z" }, { github: "me/gone", pushedAt: "2026-12-08T00:00:00Z", archived: true }],
+      org: [{ github: "org/new", pushedAt: "2026-12-05T00:00:00Z" }],
+    });
+    const out = await listGithubRepos(github, ["ME/Watched"]);
+    expect(out.repos).toEqual([
+      { github: "org/new", pushedAt: "2026-12-05T00:00:00Z" },
+      { github: "me/old", pushedAt: "2026-01-01T00:00:00Z" },
+    ]);
+    expect(out.truncated).toBe(false);
+  });
+
+  it("says so when an owner's list was cut at 1,000", async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => ({ github: `me/r${i}`, pushedAt: "2026-01-01T00:00:00Z" }));
+    expect((await listGithubRepos(listingGitHub(["me"], { me: many }), [])).truncated).toBe(true);
+    expect((await listGithubRepos(listingGitHub(["me"], { me: many.slice(1) }), [])).truncated).toBe(false);
+  });
+
+  it("fails with gh's own message when a list call fails", async () => {
+    const github: Pick<RepoCatalog, "listOwners" | "listRepos"> = { listOwners: async () => ["me"], listRepos: async () => { throw new Error("HTTP 502: bad gateway"); } };
+    await expect(listGithubRepos(github, [])).rejects.toThrow("HTTP 502: bad gateway");
+  });
+});
+
+const YAML = (path: string) => `# Queue
+concurrency: 2   # keep it low
+pollIntervalSeconds: 600
+repos:
+  - github: zeta/last   # kept
+    path: ${path}
+  - github: acme/first
+    path: ~/src/first
+`;
+
+/** A factory reading `<dir>/shipit.yml`, with a GitHub that finds `exists` repos and a health check that says needs /shipkit init. */
+function setup(exists: string[] = ["acme/gadget"], failView = false) {
+  const file = join(dir, "shipit.yml");
+  writeFileSync(file, YAML(join(dir, "zeta")));
+  const viewed: string[] = [];
+  const catalog: RepoCatalog = {
+    listOwners: async () => [],
+    listRepos: async () => [],
+    repoExists: async (repo: string) => {
+      viewed.push(repo);
+      if (failView) throw new Error("HTTP 502: gh is down");
+      return exists.includes(repo);
+    },
+  };
+  const github = { missingLabels: async () => [] } as unknown as GitHub;
+  const config: FactoryConfig = {
+    pollIntervalSeconds: 600, concurrency: 2, runTimeoutMinutes: 90, worktreeRoot: "/wt", logDir: "/logs", models: {}, labels: DEFAULT_LABELS, allowedTools: ["Read"], ui: { port: 0 },
+    repos: [{ github: "zeta/last", path: join(dir, "zeta") }],
+  };
+  const f: Factory = createFactory(config, {
+    github, catalog, startRun: () => { throw new Error("no runs"); }, fetchDefaultTip: async () => "abc", readAtCommit: async () => null,
+    ensureWorktree: async () => "created", log: () => {}, warn: () => {},
+  });
+  f.configPath = file;
+  return { f, file, viewed };
+}
+
+describe("F1.1: the watched repos", () => {
+  it("lists each repo in shipit.yml sorted by owner/name, with waiting for the next poll as the state before any check", () => {
+    const { f } = setup();
+    expect(watchedRepos(f)).toEqual([
+      { github: "acme/first", path: "~/src/first", state: null },
+      { github: "zeta/last", path: join(dir, "zeta"), state: null },
+    ]);
+  });
+});
+
+describe("F2.4: what POST /api/repos checks", () => {
+  const gadget = () => clone("gadget", "git@github.com:Acme/Gadget.git");
+
+  it("refuses a malformed github with 400 naming it, and asks gh nothing", async () => {
+    const { f, file, viewed } = setup();
+    const before = readFileSync(file, "utf8");
+    for (const github of ["--help", "-x/y", "acme", "a/b/c", "a b/c", "", 7, null, undefined]) {
+      expect(await addRepo(f, { github, path: gadget() })).toMatchObject({ status: 400, body: { field: "github" } });
+    }
+    expect(viewed).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("refuses a repo gh can't find with 400 on github", async () => {
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    expect(await addRepo(f, { github: "acme/nope", path: gadget() })).toMatchObject({ status: 400, body: { field: "github" } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("answers 502 with gh's message when gh itself fails", async () => {
+    const { f, file } = setup(["acme/gadget"], true);
+    const before = readFileSync(file, "utf8");
+    expect(await addRepo(f, { github: "acme/gadget", path: gadget() })).toEqual({ status: 502, body: { error: "HTTP 502: gh is down" } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("refuses a repo that is already watched, whatever its case", async () => {
+    const { f } = setup(["acme/gadget", "zeta/last"]);
+    expect(await addRepo(f, { github: "Zeta/Last", path: gadget() })).toMatchObject({ status: 400, body: { field: "github" } });
+  });
+
+  it("refuses a folder that is not absolute, missing, not a folder, or not a string, naming path", async () => {
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    writeFileSync(join(dir, "afile"), "");
+    for (const path of ["relative/gadget", "~/gadget", join(dir, "missing"), join(dir, "afile"), "", 7, null, undefined]) {
+      expect(await addRepo(f, { github: "acme/gadget", path }), String(path)).toMatchObject({ status: 400, body: { field: "path" } });
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("refuses a folder whose origin is another repo, or none, naming path", async () => {
+    const { f, file } = setup();
+    const before = readFileSync(file, "utf8");
+    expect(await addRepo(f, { github: "acme/gadget", path: clone("other", "https://github.com/acme/other.git") })).toMatchObject({ status: 400, body: { field: "path" } });
+    expect(await addRepo(f, { github: "acme/gadget", path: clone("bare", null) })).toMatchObject({ status: 400, body: { field: "path" } });
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
+  it("checks in order: the shape, then gh, then already watched, then the folder", async () => {
+    const { f } = setup(["zeta/last"]);
+    // Not found on gh beats a bad folder; already watched beats a bad folder.
+    expect(await addRepo(f, { github: "acme/nope", path: "relative" })).toMatchObject({ body: { field: "github" } });
+    expect(await addRepo(f, { github: "zeta/last", path: "relative" })).toMatchObject({ body: { field: "github" } });
+    expect(await addRepo(f, { github: "zeta/last", path: join(dir, "missing") })).toMatchObject({ body: { field: "github" } });
+  });
+});
+
+describe("F2.5, F2.5a, F2.5b: a passing add", () => {
+  it("writes the repo into shipit.yml with its comments kept and answers 201", async () => {
+    const { f, file } = setup();
+    const path = clone("gadget", "https://github.com/acme/gadget.git");
+    const reply = await addRepo(f, { github: "acme/gadget", path });
+    expect(reply.status).toBe(201);
+    const text = readFileSync(file, "utf8");
+    for (const kept of ["# Queue", "# keep it low", "# kept"]) expect(text).toContain(kept);
+    expect(text).toContain("github: acme/gadget");
+    expect(text).toContain(`path: ${path}`);
+    expect(watchedRepos(f).map((r) => r.github)).toEqual(["acme/first", "acme/gadget", "zeta/last"]);
+  });
+
+  it("runs the health check at once and keeps its state for the repo's row", async () => {
+    const { f } = setup();
+    const reply = await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") });
+    // readAtCommit finds no agent instructions: the state is `needs /shipkit init`.
+    expect(reply.body).toMatchObject({ github: "acme/gadget", state: "needs /shipkit init" });
+    expect(watchedRepos(f).find((r) => r.github === "acme/gadget")?.state).toBe("needs /shipkit init");
+    expect(watchedRepos(f).find((r) => r.github === "zeta/last")?.state).toBeNull();
+  });
+
+  it("does not touch the running config: the repo is live from the next poll", async () => {
+    const { f } = setup();
+    await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") });
+    expect(f.config.repos.map((r) => r.github)).toEqual(["zeta/last"]);
+  });
+
+  it("answers 404 when the factory has no shipit.yml", async () => {
+    const { f } = setup();
+    delete f.configPath;
+    expect(await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") })).toMatchObject({ status: 404 });
+  });
+});

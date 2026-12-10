@@ -1,10 +1,12 @@
 // The UI's JSON API (part 3, docs/specs/2026-12-10-factory-ui.md § Approach). server.ts has already
-// checked the Host, Origin and token. Reads answer from memory: no read runs gh (F6.1). Writes go
-// through actions.ts, and settings through settings.ts.
+// checked the Host, Origin and token. Reads answer from memory: no read runs gh (F6.1). The routes that
+// do run gh are the writes, GET /api/github/repos and POST /api/repos (the Repos tab: repos spec F4.3).
+// Writes go through actions.ts, settings through settings.ts and the repo list through repos.ts.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
+import { addRepo, catalogOf, listGithubRepos, watchedRepos } from "./repos.ts";
 import { createRequest } from "./requests.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
@@ -127,6 +129,32 @@ async function postRequest(f: Factory, req: IncomingMessage, res: ServerResponse
   json(res, reply.status, reply.body);
 }
 
+/** GET /api/repos (repos F1.1, F1.5): the watched repos and their state, from shipit.yml and the last checks; no gh. */
+function getRepos(f: Factory, res: ServerResponse): void {
+  if (configFile(f, res) !== null) json(res, 200, watchedRepos(f));
+}
+
+/** GET /api/github/repos (repos F1.2, F1.4): your other GitHub repos, or 502 with gh's message word for word. */
+async function getGithubRepos(f: Factory, res: ServerResponse): Promise<void> {
+  const file = configFile(f, res);
+  if (file === null) return;
+  try {
+    json(res, 200, await listGithubRepos(catalogOf(f), readSettings(file).repos.map((r) => r.github)));
+  } catch (err) {
+    const why = (err as Error).message;
+    f.warn(`UI: listing GitHub repos failed: ${why}`);
+    json(res, 502, { error: why });
+  }
+}
+
+/** POST /api/repos (repos F2.4, F2.5): 201 with the repo and its state, 400 naming the field, or 502. */
+async function postRepo(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const got = await bodyOf(req, res);
+  if (got === null) return;
+  const reply = await addRepo(f, got.body);
+  json(res, reply.status, reply.body);
+}
+
 /** GET /api/terminal: what the Terminal tab shows (F2.1a, F2.7). */
 async function getTerminal(t: Terminals, res: ServerResponse): Promise<void> {
   json(res, 200, await t.info());
@@ -146,6 +174,8 @@ const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
   "/api/state": { GET: getState },
   "/api/requests": { POST: postRequest },
   "/api/actions": { POST: postAction },
+  "/api/repos": { GET: (f, _req, res) => getRepos(f, res), POST: postRepo },
+  "/api/github/repos": { GET: (f, _req, res) => getGithubRepos(f, res) },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };
 

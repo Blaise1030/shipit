@@ -3,7 +3,7 @@
 import { join } from "node:path";
 import { cleanup } from "./cleanup.ts";
 import { applySettings, configStamp, loadConfig, type FactoryConfig, type Models } from "./config.ts";
-import type { GitHub } from "./github.ts";
+import type { GitHub, RepoCatalog } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, isReport, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
@@ -19,6 +19,8 @@ import { NotAWorktreeError } from "./worktree.ts";
 
 export interface PollDeps {
   github: GitHub;
+  /** The UI's repo list and adds (Repos tab); the poll never uses it. Absent where a test makes no such call. */
+  catalog?: RepoCatalog;
   startRun(req: RunRequest, cfg: FactoryConfig): Run;
   fetchDefaultTip(clone: string): Promise<string>;
   /** A file's text at `commit` in `clone`, or null when it isn't there. */
