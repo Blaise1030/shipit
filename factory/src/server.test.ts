@@ -9,6 +9,7 @@ import type { GitHub } from "./github.ts";
 import type { State } from "./graph.ts";
 import { createFactory, type Factory } from "./poll.ts";
 import { newToken, startServer, uiLine, uiUrl } from "./server.ts";
+import { noteLabelled } from "./settings.ts";
 import { attachStatus, claimStatus, writeStatus } from "./status.ts";
 
 const TOKEN = "ab".repeat(32);
@@ -433,6 +434,41 @@ describe("the UI server", () => {
     const bad = await get(port, path, j, "POST", JSON.stringify({ github: "--help" }));
     expect(bad.status).toBe(400);
     expect(JSON.parse(bad.body)).toMatchObject({ field: "github" });
+    expect(calls()).toBe(0);
+  });
+
+  it("F4.1b: DELETE /api/repos/<owner>/<name> needs the token and passes the Host and Origin checks, then removes the repo; malformed answers 400, work in flight 409", async () => {
+    const { github, calls } = countingGitHub();
+    const f = factory(github);
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, `# keep\nrepos:\n  - github: acme/widget\n    path: ${dir}\n  - github: acme/gadget\n    path: ${dir}\n`);
+    f.configPath = file;
+    const port = await serve(f);
+    const t = { "X-Shipit-Token": TOKEN };
+    const before = readFileSync(file, "utf8");
+    const path = "/api/repos/acme/widget";
+
+    expect((await get(port, path, {}, "DELETE")).status).toBe(401);
+    expect((await get(port, path, { "X-Shipit-Token": "00".repeat(32) }, "DELETE")).status).toBe(401);
+    expect((await get(port, path, { ...t, Origin: "http://evil.test" }, "DELETE")).status).toBe(403);
+    expect((await get(port, path, { ...t, Host: "evil.test" }, "DELETE")).status).toBe(403);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    expect((await get(port, "/api/repos/acme", t, "DELETE")).status).toBe(400);
+    expect((await get(port, "/api/repos/acme/widget/extra", t, "DELETE")).status).toBe(400);
+    expect((await get(port, "/api/repos/acme/%E0%A4%A", t, "DELETE")).status).toBe(400);
+    expect((await get(port, "/api/repos/acme/widget", t, "GET")).status).toBe(405);
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    noteLabelled(f, "acme/gadget", "inReview", true);
+    const busy = await get(port, "/api/repos/acme/gadget", t, "DELETE");
+    expect(busy.status).toBe(409);
+    expect(JSON.parse(busy.body).error).toContain("acme/gadget has running or in-review issues");
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const ok = await get(port, path, t, "DELETE");
+    expect(ok.status).toBe(200);
+    expect(readFileSync(file, "utf8")).toBe(before.replace("  - github: acme/widget\n    path: " + dir + "\n", ""));
     expect(calls()).toBe(0);
   });
 });

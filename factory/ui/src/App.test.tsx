@@ -148,3 +148,29 @@ describe("F6.7: no refresh while the tab is hidden", () => {
     expect(screen.getByText("#8 First title")).toBeTruthy();
   });
 });
+
+describe("F3.3: the Settings tab reads again each time it opens", () => {
+  it("opening Settings, leaving and opening it again sends GET /api/settings twice, and shows the repos of the second read", async () => {
+    const settings = (repos: string[]) => ({ concurrency: 2, pollIntervalSeconds: 600, runTimeoutMinutes: 45, models: {}, repos: repos.map((github) => ({ github, path: `/src/${github}` })) });
+    const replies = [settings(["acme/widget"]), settings(["acme/widget", "acme/added"])];
+    const fetch = vi.fn(async (path: string) => {
+      if (path === "/api/settings") return new Response(JSON.stringify(replies.shift()), { status: 200 });
+      if (path === "/api/repos") return new Response("[]", { status: 200 });
+      if (path === "/api/github/repos") return new Response(JSON.stringify({ repos: [], truncated: false }), { status: 200 });
+      return new Response(JSON.stringify(state("x")), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await act(async () => {});
+    await selectTab("Settings");
+    await act(async () => {});
+    expect(screen.queryByDisplayValue("acme/added")).toBeNull();
+    await selectTab("Repos");
+    await act(async () => {});
+    await selectTab("Settings");
+    await act(async () => {});
+    const reads = (fetch.mock.calls as unknown as [string][]).filter(([p]) => p === "/api/settings");
+    expect(reads).toHaveLength(2);
+    expect(screen.getByDisplayValue("acme/added")).toBeTruthy();
+  });
+});

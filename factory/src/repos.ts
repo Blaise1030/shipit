@@ -191,3 +191,23 @@ export async function createLabelsFor(f: Factory, body: unknown): Promise<Reply>
   if (failure !== null) return { status: 502, body: { error: failure, created, state: describeState(after) } };
   return { status: 200, body: { github: repo.github, created, state: describeState(after) } };
 }
+
+/**
+ * F3.1, F3.2: DELETE /api/repos/<owner>/<name>. A malformed name answers 400, a repo that isn't watched 404, one
+ * with a building or in-review issue or a claimed or active run as of the last poll 409 with the reason; each
+ * leaves shipit.yml alone. Otherwise the repo is removed through the same synchronous read and write as an add
+ * (no await between them) and the answer is 200. The running config is not touched: the next poll skips the repo.
+ * Its issues, labels and worktrees are left as they are.
+ */
+export function removeRepo(f: Factory, github: string): Reply {
+  if (!REPO_NAME.test(github) || github.startsWith("-")) return bad("github", "must be owner/name");
+  if (f.configPath === undefined) return { status: 404, body: { error: "no shipit.yml" } };
+  const settings = readSettings(f.configPath);
+  if (!settings.repos.some((r) => lower(r.github) === lower(github))) return { status: 404, body: { error: `${github} isn't watched` } };
+  const busy = busyRepos(f).find((r) => lower(r) === lower(github));
+  if (busy !== undefined) return { status: 409, body: { error: `${busy} has running or in-review issues; stop watching it when they're done` } };
+  const saved = writeSettings(f.configPath, { ...settings, repos: settings.repos.filter((r) => lower(r.github) !== lower(github)) }, []);
+  if (!saved.ok) return { status: 400, body: { error: saved.errors[0]!.message } };
+  f.log(`Repos: stopped watching ${github} in ${f.configPath}`);
+  return { status: 200, body: { github } };
+}

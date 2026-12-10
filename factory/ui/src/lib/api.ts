@@ -194,3 +194,15 @@ export async function postCreateLabels(token: string, github: string): Promise<{
   if (res.ok && Array.isArray(reply.created) && typeof reply.state === "string") return { created: reply.created, state: reply.state };
   return { error: reply.error ?? `POST /api/repos/labels: ${res.status}`, created: reply.created ?? [], state: reply.state ?? null };
 }
+
+/**
+ * DELETE /api/repos/<owner>/<name> with the token (repos F3.1, F3.2): null once it is no longer watched, or the API's own reason word for word
+ * (a 409 when work is in flight). Throws TokenRejected on 401.
+ */
+export async function deleteRepo(token: string, repo: string): Promise<string | null> {
+  const res = await fetch(`/api/repos/${repo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE", headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (res.ok) return null;
+  const reply = (await res.json().catch(() => ({}))) as { error?: string };
+  return reply.error ?? `DELETE /api/repos: ${res.status}`;
+}
