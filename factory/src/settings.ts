@@ -82,7 +82,23 @@ function shapeErrors(next: unknown): SettingsError[] {
 }
 
 /** The edits a save makes: spliced into the source when every one replaces a plain value, else the Document's output. */
-interface Edits { doc: Document; splices: { from: number; to: number; text: string }[]; structural: boolean }
+interface Edits { doc: Document; splices: { from: number; to: number; text: string }[]; structural: boolean; errors: SettingsError[] }
+
+/** Changing an anchored value would change every alias of it too, which may be a field Settings doesn't edit (F5.7). */
+const ANCHORED = "has a YAML anchor that other fields use: edit shipit.yml by hand";
+
+/** Removes `key` from `map`. The comment above it moves to the key after it, or to the end of the map. */
+function remove(ed: Edits, map: YAMLMap, key: string): void {
+  const i = map.items.findIndex((pair) => (isScalar(pair.key) ? pair.key.value : pair.key) === key);
+  if (i < 0) return;
+  const [pair] = map.items.splice(i, 1);
+  ed.structural = true;
+  const comment = isScalar(pair!.key) ? pair!.key.commentBefore : undefined;
+  if (!comment) return;
+  const after = map.items[i]?.key;
+  if (isScalar(after)) after.commentBefore = after.commentBefore ? `${comment}\n${after.commentBefore}` : comment;
+  else map.comment = map.comment ? `${map.comment}\n${comment}` : comment;
+}
 
 /** `value` as one line of YAML, or null when it isn't a single-line scalar. */
 function inline(value: unknown): string | null {
@@ -91,37 +107,36 @@ function inline(value: unknown): string | null {
   return text.includes("\n") ? null : text;
 }
 
-/** Sets `key` in `map` to `want` (undefined: removes it) unless it already has that value, `have`. */
-function put(ed: Edits, map: YAMLMap, key: string, want: unknown, have: unknown): void {
+/** Sets `key` in `map` to `want` (undefined: removes it) unless it already has that value, `have`. `at` is its field path. */
+function put(ed: Edits, map: YAMLMap, key: string, want: unknown, have: unknown, at: string): void {
   if (want === have) return;
-  if (want === undefined) {
-    map.delete(key);
-    ed.structural = true;
-    return;
-  }
   const node = map.get(key, true);
-  const text = isScalar(node) && node.range && !node.anchor && node.type !== Scalar.BLOCK_LITERAL && node.type !== Scalar.BLOCK_FOLDED ? inline(want) : null;
+  if (isScalar(node) && node.anchor) return void ed.errors.push({ path: at, message: ANCHORED });
+  if (want === undefined) return remove(ed, map, key);
+  // A blank value (`review:`) has no text to replace: the Document writes it instead.
+  const plain = isScalar(node) && node.range && node.range[0] < node.range[1] && node.value !== null && node.type !== Scalar.BLOCK_LITERAL && node.type !== Scalar.BLOCK_FOLDED;
+  const text = plain ? inline(want) : null;
   if (isScalar(node) && node.range && text !== null) ed.splices.push({ from: node.range[0], to: node.range[1], text });
   else ed.structural = true;
   map.set(key, want);
 }
 
-/** Sets a `models` mapping's roles; removes the mapping once no role is set. */
-function putModels(ed: Edits, parent: YAMLMap, next: unknown, have: Models): void {
+/** Sets a `models` mapping's roles at field path `at`; removes the mapping once no role is set. */
+function putModels(ed: Edits, parent: YAMLMap, next: unknown, have: Models, at: string): void {
   const want = modelsOf(next);
   if (MODEL_ROLES.every((role) => want[role] === have[role])) return;
-  if (Object.keys(want).length === 0) {
-    parent.delete("models");
-    ed.structural = true;
-    return;
-  }
   let models: unknown = parent.get("models", true);
+  if ((isYamlMap(models) || isScalar(models)) && models.anchor) return void ed.errors.push({ path: at, message: ANCHORED });
+  if (Object.keys(want).length === 0) return remove(ed, parent, "models");
   if (!isYamlMap(models)) {
-    models = ed.doc.createNode({});
-    parent.set("models", models);
+    const fresh = ed.doc.createNode({}) as YAMLMap;
+    // A blank mapping's commented-out lines (`# build: sonnet`) are its comment: keep them above the new roles.
+    if (isScalar(models) && models.comment) fresh.commentBefore = models.comment;
+    parent.set("models", fresh);
+    models = fresh;
     ed.structural = true;
   }
-  for (const role of MODEL_ROLES) put(ed, models as YAMLMap, role, want[role], have[role]);
+  for (const role of MODEL_ROLES) put(ed, models as YAMLMap, role, want[role], have[role], `${at}.${role}`);
 }
 
 const lower = (v: unknown) => (typeof v === "string" ? v.toLowerCase() : null);
@@ -149,11 +164,15 @@ function putRepos(ed: Edits, root: YAMLMap, next: Raw[]): number[] {
     }
     used.add(j);
     const item = old[j] as YAMLMap;
+    if (item.anchor) {
+      ed.errors.push({ path: `repos[${i}]`, message: ANCHORED });
+      return item;
+    }
     const have = repoOf(item.toJSON() as Raw);
     if (repo.path !== have.path) changedPaths.push(i);
-    put(ed, item, "github", repo.github, have.github);
-    put(ed, item, "path", repo.path, have.path);
-    putModels(ed, item, repo.models, have.models ?? {});
+    put(ed, item, "github", repo.github, have.github, `repos[${i}].github`);
+    put(ed, item, "path", repo.path, have.path, `repos[${i}].path`);
+    putModels(ed, item, repo.models, have.models ?? {}, `repos[${i}].models`);
     return item;
   });
   if (!isSeq(seq)) {
@@ -218,12 +237,13 @@ export function writeSettings(path: string, next: Settings, _busyRepos: string[]
   if (!isYamlMap(doc.contents)) return { ok: false, errors: [{ path: "(top level)", message: "must be a mapping" }] };
   const root = doc.contents;
   const have = settingsOf(doc.toJS() as Raw);
-  const ed: Edits = { doc, splices: [], structural: false };
-  for (const key of QUEUE_KEYS) put(ed, root, key, next[key], have[key]);
-  put(ed, root, "budgetUsd", next.budgetUsd ?? undefined, have.budgetUsd);
-  putModels(ed, root, next.models, have.models);
+  const ed: Edits = { doc, splices: [], structural: false, errors: [] };
+  for (const key of QUEUE_KEYS) put(ed, root, key, next[key], have[key], key);
+  put(ed, root, "budgetUsd", next.budgetUsd ?? undefined, have.budgetUsd, "budgetUsd");
+  putModels(ed, root, next.models, have.models, "models");
   const repos = next.repos as unknown as Raw[];
   const changedPaths = putRepos(ed, root, repos);
+  if (ed.errors.length) return { ok: false, errors: ed.errors };
   if (!ed.structural && ed.splices.length === 0) return { ok: true };
 
   const raw = doc.toJS() as Raw;
@@ -235,7 +255,13 @@ export function writeSettings(path: string, next: Settings, _busyRepos: string[]
   if (!ed.structural) {
     const spliced = [...ed.splices].sort((a, b) => b.from - a.from).reduce((s, e) => s.slice(0, e.from) + e.text + s.slice(e.to), source);
     // The splice must mean what the Document means; if not, the Document's own output is used.
-    if (JSON.stringify(parse(spliced)) === JSON.stringify(raw)) text = spliced;
+    let same = false;
+    try {
+      same = JSON.stringify(parse(spliced)) === JSON.stringify(raw);
+    } catch {
+      // Not valid YAML after all: the Document's output is used.
+    }
+    if (same) text = spliced;
   }
   replaceFile(file, text);
   return { ok: true };

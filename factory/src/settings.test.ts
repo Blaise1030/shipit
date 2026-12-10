@@ -205,4 +205,46 @@ budgetUsd: 4
     }
     expect(readFileSync(file, "utf8")).toBe(YAML(clone));
   });
+
+  /** The minimal file around `body`: one repo, so validate passes. */
+  const small = (body: string) => `${body}repos:\n  - github: acme/widget\n    path: ${clone}\n`;
+  const base = (): Settings => ({ concurrency: 3, pollIntervalSeconds: 60, runTimeoutMinutes: 90, models: {}, repos: [{ github: "acme/widget", path: clone }] });
+
+  it("F5.2: sets a model role the file leaves blank (`review:` with no value)", () => {
+    writeFileSync(file, small("models:\n  build: sonnet\n  review:\n"));
+    expect(writeSettings(file, { ...base(), models: { build: "sonnet", review: "opus" } }, [])).toEqual({ ok: true });
+    expect(readFileSync(file, "utf8")).toBe(small("models:\n  build: sonnet\n  review: opus\n"));
+  });
+
+  it("F5.2: a removed key's comment stays in the file, as does a blank mapping's commented-out lines", () => {
+    writeFileSync(file, small("# Default models\nmodels:\n  build: sonnet\n# Spend cap\nbudgetUsd: 10\n"));
+    expect(writeSettings(file, base(), [])).toEqual({ ok: true });
+    const cleared = readFileSync(file, "utf8");
+    expect(cleared).toContain("# Default models\n");
+    expect(cleared).toContain("# Spend cap\n");
+    expect(readSettings(file)).toEqual(base());
+
+    writeFileSync(file, small("models:\n  # build: sonnet\n  # review: opus\n"));
+    expect(writeSettings(file, { ...base(), models: { build: "opus" } }, [])).toEqual({ ok: true });
+    const set = readFileSync(file, "utf8");
+    expect(set).toContain("# build: sonnet");
+    expect(set).toContain("# review: opus");
+    expect(readSettings(file).models).toEqual({ build: "opus" });
+  });
+
+  it("F5.3, F5.7: refuses to change a value with a YAML anchor, which would change its aliases too, and the file is unchanged", () => {
+    const yaml = small("concurrency: &c 3\nrunTimeoutMinutes: *c\nworktreeRoot: /wt\n").replace(`path: ${clone}`, `path: &p ${clone}`) + "logDir: *p\n";
+    writeFileSync(file, yaml);
+    const next = base();
+    next.concurrency = 2;
+    next.repos[0]!.path = dir;
+    expect(writeSettings(file, next, [])).toEqual({
+      ok: false,
+      errors: [
+        { path: "concurrency", message: "has a YAML anchor that other fields use: edit shipit.yml by hand" },
+        { path: "repos[0].path", message: "has a YAML anchor that other fields use: edit shipit.yml by hand" },
+      ],
+    });
+    expect(readFileSync(file, "utf8")).toBe(yaml);
+  });
 });
