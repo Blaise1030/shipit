@@ -1,5 +1,5 @@
-import { request as httpRequest } from "node:http";
-import { connect } from "node:net";
+import { createServer, request as httpRequest } from "node:http";
+import { connect, type AddressInfo } from "node:net";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,7 +8,7 @@ import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import type { State } from "./graph.ts";
 import { createFactory, type Factory } from "./poll.ts";
-import { newToken, startServer, uiUrl } from "./server.ts";
+import { newToken, startServer, uiLine, uiUrl } from "./server.ts";
 import { attachStatus, claimStatus, writeStatus } from "./status.ts";
 
 const TOKEN = "ab".repeat(32);
@@ -134,6 +134,30 @@ describe("the UI server", () => {
     chmodSync(join(uiDir, "assets", "app.js"), 0o000);
     await get(port, "/assets/app.js").catch(() => null);
     expect((await get(port, "/")).status).toBe(200);
+  });
+
+  it("F1.5: on a port already in use, fails with what to do and leaves the other server alone", async () => {
+    const other = createServer((_req, res) => res.end("other")).listen(0, "127.0.0.1");
+    await new Promise((r) => other.once("listening", r));
+    const port = (other.address() as AddressInfo).port;
+    try {
+      await expect(startServer(factory(countingGitHub().github), { port, token: TOKEN, uiDir })).rejects.toThrow(
+        new Error(`UI port ${port} is in use; set ui.port in shipit.yml`),
+      );
+      expect((await get(port, "/")).body).toBe("other");
+    } finally {
+      await new Promise((r) => other.close(r));
+    }
+  });
+
+  it("F1.8: without a built UI, start's line says how to build it; the API still answers and there is no page", async () => {
+    expect(uiLine(4870, TOKEN, uiDir)).toBe(`UI: http://127.0.0.1:4870/#token=${TOKEN}`);
+    rmSync(uiDir, { recursive: true });
+    expect(uiLine(4870, TOKEN, uiDir)).toBe("UI not built: run npm install in factory/");
+
+    const port = await serve(factory(countingGitHub().github));
+    expect((await get(port, "/api/state", { "X-Shipit-Token": TOKEN })).status).toBe(200);
+    expect((await get(port, "/")).status).toBe(404);
   });
 
   it("F1.3: answers 401 to an /api/ request without the token or with another one, and does nothing", async () => {

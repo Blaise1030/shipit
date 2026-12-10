@@ -5,7 +5,7 @@
 import { useState } from "react";
 import type { GraphNode, GraphRow, State } from "../../src/graph.ts";
 import { Badge } from "@/components/ui/badge.tsx";
-import { postAction, type ActionBody } from "./lib/api.ts";
+import { postAction, TokenRejected, type ActionBody } from "./lib/api.ts";
 
 /** What a pending node shows: the action taken (F3.1, F3.10). */
 const DONE_TEXT: Record<string, string> = { approve: "Approved", requestChanges: "Changes requested" };
@@ -25,7 +25,7 @@ export function inboxItems(state: State): Item[] {
   return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-function DocActions({ row, node, token, onActed }: { row: GraphRow; node: GraphNode; token: string; onActed: () => void }) {
+function DocActions({ row, node, token, onActed, onRejected }: { row: GraphRow; node: GraphNode; token: string; onActed: () => void; onRejected: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +37,8 @@ function DocActions({ row, node, token, onActed }: { row: GraphRow; node: GraphN
       if (failed === null) onActed();
       else setError(failed);
     } catch (err) {
+      // F1.7: the factory restarted; the page shows that instead of this item's error.
+      if (err instanceof TokenRejected) return onRejected();
       setError(`Can't reach the factory: ${(err as Error).message}`);
     } finally {
       setBusy(false);
@@ -71,7 +73,7 @@ function DocActions({ row, node, token, onActed }: { row: GraphRow; node: GraphN
   );
 }
 
-function InboxItem({ row, node, token, onActed }: { row: GraphRow; node: GraphNode; token: string; onActed: () => void }) {
+function InboxItem({ row, node, token, onActed, onRejected }: { row: GraphRow; node: GraphNode; token: string; onActed: () => void; onRejected: () => void }) {
   const status = node.state === "pending" ? DONE_TEXT[node.pending ?? ""] ?? "Pending"
     : node.state === "blocked" ? "Blocked" : "Your turn";
   return (
@@ -86,17 +88,17 @@ function InboxItem({ row, node, token, onActed }: { row: GraphRow; node: GraphNo
           </a>
         )}
       </div>
-      {node.state === "yourTurn" && node.doc !== undefined && node.issue !== null && <DocActions row={row} node={node} token={token} onActed={onActed} />}
+      {node.state === "yourTurn" && node.doc !== undefined && node.issue !== null && <DocActions row={row} node={node} token={token} onActed={onActed} onRejected={onRejected} />}
     </li>
   );
 }
 
-export function Inbox({ state, token, onActed }: { state: State; token: string; onActed: () => void }) {
+export function Inbox({ state, token, onActed, onRejected }: { state: State; token: string; onActed: () => void; onRejected: () => void }) {
   const items = inboxItems(state);
   if (items.length === 0) return <p className="text-sm text-slate-500">Nothing waits for you.</p>;
   return (
     <ul className="flex flex-col gap-3">
-      {items.map(({ row, node }) => <InboxItem key={node.id} row={row} node={node} token={token} onActed={onActed} />)}
+      {items.map(({ row, node }) => <InboxItem key={node.id} row={row} node={node} token={token} onActed={onActed} onRejected={onRejected} />)}
     </ul>
   );
 }

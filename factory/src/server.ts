@@ -3,7 +3,7 @@
 // Host and, if it has an Origin, come from this server's page (F1.4); every /api/ request must carry
 // the start token (F1.3). It serves the built UI from `uiDir` and the API from api.ts.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -20,6 +20,14 @@ export function newToken(): string {
 /** F1.1: the URL `start` prints; the token rides in the fragment, which browsers never send. */
 export function uiUrl(port: number, token: string): string {
   return `http://127.0.0.1:${port}/#token=${token}`;
+}
+
+/**
+ * The line `start` prints about the UI: its URL (F1.1), or, with no built UI in `uiDir`, how to
+ * build it (F1.8). The server serves the API either way.
+ */
+export function uiLine(port: number, token: string, uiDir: string): string {
+  return existsSync(join(uiDir, "index.html")) ? `UI: ${uiUrl(port, token)}` : "UI not built: run npm install in factory/";
 }
 
 const TYPES: Record<string, string> = {
@@ -104,9 +112,12 @@ export async function startServer(f: Factory, opts: { port: number; token: strin
     });
   });
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
+    // F1.5: say what to do, not Node's EADDRINUSE.
+    const failed = (err: NodeJS.ErrnoException) =>
+      reject(err.code === "EADDRINUSE" ? new Error(`UI port ${opts.port} is in use; set ui.port in shipit.yml`) : err);
+    server.once("error", failed);
     server.listen(opts.port, "127.0.0.1", () => {
-      server.off("error", reject);
+      server.off("error", failed);
       resolve();
     });
   });

@@ -2,9 +2,9 @@
 // fake `gh` and `claude` first on PATH, and `shipit-factory` linked the way
 // `npm link` would. Every fake records each call to <root>/calls/<name>.jsonl.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PACKAGE_DIR = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -25,6 +25,13 @@ export interface Started extends Promise<RunOutput> {
   ui: Promise<string>;
   /** Sends SIGTERM unless it has ended, then waits for its output. */
   stop(): Promise<RunOutput>;
+  /** Resolves once its stdout has a line matching `line` (with its first group, if any); rejects if it ends first. */
+  waitFor(line: RegExp): Promise<string>;
+}
+
+export interface HarnessOptions {
+  /** false: `shipit-factory` is a copy of this package without `ui/dist`, as an install whose UI build never ran (F1.8). */
+  uiBuilt?: boolean;
 }
 
 export interface Harness {
@@ -40,8 +47,11 @@ export interface Harness {
   run(args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Starts `shipit-factory <args>` without waiting: for tests that act while it runs. Killed after `timeoutMs` (default 20 s). */
   start(args: string[], opts?: { timeoutMs?: number }): Started;
-  /** Writes `~/.shipit/shipit.yml` as `yaml` with `ui: { port: 0 }` first, so each factory's UI takes a free port (F1.9). */
-  writeConfig(yaml: string): void;
+  /**
+   * Writes `~/.shipit/shipit.yml` as `yaml` with `ui: { port: 0 }` first, so each factory's UI takes a free port (F1.9).
+   * `uiPort` names a port instead, for a test that needs a known one (a port in use, a restart on the same port).
+   */
+  writeConfig(yaml: string, opts?: { uiPort?: number }): void;
   /** Runs any command with the harness PATH and HOME, from the temp repo. */
   exec(cmd: string, args: string[], opts?: { timeoutMs?: number }): RunOutput;
   /** Calls the fake `name` received, in order. */
@@ -361,7 +371,20 @@ function git(cwd: string, args: string[]): string {
   });
 }
 
-export function createHarness(): Harness {
+/**
+ * A copy of this package's sources at `dir`, with its node_modules linked, and no `ui/`: a CLI
+ * that finds no built UI beside it. Node resolves the linked bin to its real path, so the copy's
+ * `ui/dist` is the one it looks for.
+ */
+function packageWithoutUi(dir: string): string {
+  mkdirSync(dir);
+  cpSync(join(PACKAGE_DIR, "src"), join(dir, "src"), { recursive: true });
+  cpSync(join(PACKAGE_DIR, "package.json"), join(dir, "package.json"));
+  symlinkSync(join(PACKAGE_DIR, "node_modules"), join(dir, "node_modules"));
+  return join(dir, relative(PACKAGE_DIR, cliFromPackageBin()));
+}
+
+export function createHarness(opts: HarnessOptions = {}): Harness {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "shipit-factory-e2e-")));
   const origin = join(root, "repo.git");
   const repo = join(root, "repo");
@@ -406,7 +429,7 @@ export function createHarness(): Harness {
     writeFileSync(path, script);
     chmodSync(path, 0o755);
   }
-  symlinkSync(cliFromPackageBin(), join(binDir, "shipit-factory"));
+  symlinkSync(opts.uiBuilt === false ? packageWithoutUi(join(root, "factory")) : cliFromPackageBin(), join(binDir, "shipit-factory"));
 
   // The isolated environment, with the fakes first on PATH and a throwaway HOME.
   const env: NodeJS.ProcessEnv = {
@@ -441,25 +464,32 @@ export function createHarness(): Harness {
         child.on("error", (err) => { clearTimeout(timer); resolve({ code: null, stdout, stderr: `${stderr}${String(err)}` }); });
         child.on("close", (code) => { clearTimeout(timer); resolve({ code, stdout, stderr }); });
       });
-      const ui = new Promise<string>((resolve, reject) => {
-        child.stdout.on("data", () => {
-          const url = /^UI: (\S+)$/m.exec(stdout)?.[1];
-          if (url !== undefined) resolve(url);
+      const waitFor = (line: RegExp): Promise<string> => {
+        const re = new RegExp(line.source, line.flags.includes("m") ? line.flags : `${line.flags}m`);
+        return new Promise<string>((resolve, reject) => {
+          const check = () => {
+            const m = re.exec(stdout);
+            if (m) resolve(m[1] ?? m[0]);
+          };
+          check();
+          child.stdout.on("data", check);
+          void done.then((out) => reject(new Error(`shipit-factory ended without a line matching ${line}:\n${out.stdout}${out.stderr}`)));
         });
-        void done.then((out) => reject(new Error(`shipit-factory ended without a UI line:\n${out.stdout}${out.stderr}`)));
-      });
+      };
+      const ui = waitFor(/^UI: (\S+)$/);
       ui.catch(() => {}); // a test that never asks for the URL doesn't fail on it
       return Object.assign(done, {
         ui,
+        waitFor,
         stop() {
           if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
           return done;
         },
       });
     },
-    writeConfig(yaml) {
+    writeConfig(yaml, opts = {}) {
       mkdirSync(join(home, ".shipit"), { recursive: true });
-      writeFileSync(join(home, ".shipit", "shipit.yml"), `ui:\n  port: 0\n${yaml}`);
+      writeFileSync(join(home, ".shipit", "shipit.yml"), `ui:\n  port: ${opts.uiPort ?? 0}\n${yaml}`);
     },
     exec,
     calls(name) {

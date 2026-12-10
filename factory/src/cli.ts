@@ -8,7 +8,7 @@ import { createFactory, runLoop, startupReport } from "./poll.ts";
 import { submitRequest } from "./intake.ts";
 import { checkRepos, createMissingLabels } from "./repoHealth.ts";
 import { startRun } from "./runner.ts";
-import { newToken, startServer, uiUrl } from "./server.ts";
+import { newToken, startServer, uiLine } from "./server.ts";
 import { attachStatus, claimStatus, releaseStatus, statusCommand, statusPath } from "./status.ts";
 import { ensureWorktree, fetchDefaultTip, readAtCommit } from "./worktree.ts";
 
@@ -79,10 +79,18 @@ async function start(args: string[]): Promise<number> {
     });
     attachStatus(factory, claim.holder);
     // F1.1: the UI and its API, before the first poll; the token is new on every start.
+    // F1.5: a port that can't be used stops start here, before any repo is checked or issue claimed.
     const token = newToken();
-    const ui = await startServer(factory, { port: loaded.config.ui.port, token, uiDir: UI_DIR });
+    let ui: Awaited<ReturnType<typeof startServer>>;
     try {
-      process.stdout.write(`UI: ${uiUrl(ui.port, token)}\n`);
+      ui = await startServer(factory, { port: loaded.config.ui.port, token, uiDir: UI_DIR });
+    } catch (err) {
+      process.stderr.write(`${(err as Error).message}\n`);
+      return 1;
+    }
+    try {
+      // F1.8: without a built UI, how to build it instead of the URL; the API is served either way.
+      process.stdout.write(`${uiLine(ui.port, token, UI_DIR)}\n`);
       process.stdout.write(`${startupReport(loaded.config, await checkRepos(factory))}\n`);
       await runLoop(factory, { maxPolls, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) });
     } finally {

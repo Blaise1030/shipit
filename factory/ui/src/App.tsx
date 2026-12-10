@@ -1,15 +1,16 @@
-// The page: the token (F1.6), the tab shell, and the plain 5-second refresh (F6.3).
+// The page: the token (F1.6, F1.7), the tab shell, and the plain 5-second refresh (F6.3).
 import { useCallback, useEffect, useState } from "react";
 import type { State } from "../../src/graph.ts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
 import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
-import { fetchState, takeToken } from "./lib/api.ts";
+import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 
 /** F6.3: how often the page reads the state again. */
 export const REFRESH_MS = 5_000;
 
-function useFactoryState(token: string | null): { state: State | null; error: string | null; reload: () => void } {
+/** Reads the state now and every REFRESH_MS; on a 401 (F1.7) it stops and calls `onRejected`. */
+function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; error: string | null; reload: () => void } {
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped after an action, so the page reads the state again at once (F3.10).
@@ -20,26 +21,48 @@ function useFactoryState(token: string | null): { state: State | null; error: st
     const load = () =>
       fetchState(token).then(
         (s) => { if (live) { setState(s); setError(null); } },
-        (err: Error) => { if (live) setError(err.message); },
+        (err: Error) => {
+          if (!live) return;
+          if (err instanceof TokenRejected) {
+            live = false;
+            clearInterval(timer);
+            onRejected();
+          } else setError(err.message);
+        },
       );
-    void load();
     const timer = setInterval(load, REFRESH_MS);
+    void load();
     return () => { live = false; clearInterval(timer); };
-  }, [token, tick]);
+  }, [token, tick, onRejected]);
   return { state, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 export default function App() {
-  const [token] = useState(takeToken);
-  const { state, error, reload } = useFactoryState(token);
+  const [token, setToken] = useState(takeToken);
+  const [restarted, setRestarted] = useState(false);
+  // One function for the page's life, so the refresh effect doesn't restart on every render.
+  const [onRejected] = useState(() => () => { setToken(null); setRestarted(true); });
+  // Opening the newly printed URL in this tab changes only the fragment, so the page doesn't reload: take its token here.
+  useEffect(() => {
+    const onHash = () => {
+      if (!window.location.hash.startsWith("#token=")) return;
+      setToken(takeToken());
+      setRestarted(false);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const { state, error, reload } = useFactoryState(token, onRejected);
   return (
     <main className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
       <header className="flex items-baseline justify-between">
         <h1 className="text-xl font-semibold">shipit factory</h1>
-        {state?.lastPollAt && <span className="text-xs text-slate-500">Last poll {new Date(state.lastPollAt).toLocaleTimeString()}</span>}
+        {token !== null && state?.lastPollAt && <span className="text-xs text-slate-500">Last poll {new Date(state.lastPollAt).toLocaleTimeString()}</span>}
       </header>
       {token === null ? (
-        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4">Open the URL that shipit-factory start printed</p>
+        <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+          {restarted ? "The factory restarted: open the URL it printed" : "Open the URL that shipit-factory start printed"}
+        </p>
       ) : (
         <Tabs defaultValue="graph">
           <TabsList>
@@ -51,7 +74,7 @@ export default function App() {
             {state ? <Graph state={state} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
           <TabsContent value="inbox">
-            {state ? <Inbox state={state} token={token} onActed={reload} /> : <p className="text-sm text-slate-500">Loading…</p>}
+            {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
           </TabsContent>
         </Tabs>
       )}
