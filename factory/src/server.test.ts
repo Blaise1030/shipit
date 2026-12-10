@@ -316,6 +316,12 @@ describe("the UI server", () => {
     expect(refused.status).toBe(400);
     expect(JSON.parse(refused.body)).toEqual({ error: expect.stringMatching(/^buildModel: /) });
     expect(calls()).toBe(0);
+    // An empty title is a 400 naming title, and a repo submitRequest refuses is a 422 with its reason; neither reaches gh.
+    const noTitle = await post(t, JSON.stringify({ repo: "acme/widget", title: " ", text: "x" }));
+    expect([noTitle.status, JSON.parse(noTitle.body)]).toEqual([400, { error: expect.stringMatching(/^title: /) }]);
+    const unknown = await post(t, JSON.stringify({ repo: "acme/other", title: "T", text: "x" }));
+    expect([unknown.status, JSON.parse(unknown.body)]).toEqual([422, { error: "acme/other isn't in shipit.yml" }]);
+    expect(calls()).toBe(0);
   });
 
   it("GET and PUT /api/settings: read shipit.yml's settings and nothing else (F5.1, F5.7), save them (F5.2), refuse invalid ones by field path (F5.3), behind every check, with no gh", async () => {
