@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
+import { createRequest } from "./requests.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
 
@@ -117,8 +118,17 @@ async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse)
   json(res, reply.status, reply.body);
 }
 
+/** POST /api/requests (F4, terminal F1): 201 with the new issue's number and link, 400, 422 or 502. */
+async function postRequest(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const got = await bodyOf(req, res);
+  if (got === null) return;
+  const reply = await createRequest(f, got.body);
+  json(res, reply.status, reply.body);
+}
+
 const ROUTES: Record<string, Partial<Record<string, (f: Factory, req: IncomingMessage, res: ServerResponse) => void | Promise<void>>>> = {
   "/api/state": { GET: getState },
+  "/api/requests": { POST: postRequest },
   "/api/actions": { POST: postAction },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };

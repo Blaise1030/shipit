@@ -10,6 +10,13 @@ const MODEL_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
 export const INVALID_ISSUE_BUILD_MODEL = "invalid build model in Models line";
 
+/** The build models the New request form offers: the names buildkit accepts. The form and POST /api/requests both read this one list. */
+export const BUILD_MODELS = ["haiku", "sonnet", "opus", "fable"] as const;
+
+export function isBuildModel(name: unknown): name is (typeof BUILD_MODELS)[number] {
+  return typeof name === "string" && (BUILD_MODELS as readonly string[]).includes(name);
+}
+
 export function isModelName(name: string): boolean {
   return MODEL_NAME.test(name);
 }
