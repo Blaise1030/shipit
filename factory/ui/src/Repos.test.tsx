@@ -24,11 +24,15 @@ const OTHERS: ListedRepo[] = [
   { github: "me/Notes", pushedAt: daysAgo(30) },
 ];
 
-interface Api { watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown } }
+interface Api { watched?: WatchedRepo[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown }; labels?: { status: number; body: unknown } }
 
 /** GET /api/repos, GET /api/github/repos and POST /api/repos answer from `api`; every call is recorded. */
 function stub(api: Api = {}) {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === "/api/repos/labels" && init?.method === "POST") {
+      const reply = api.labels ?? { status: 200, body: { created: [], state: "watching" } };
+      return new Response(JSON.stringify(reply.body), { status: reply.status });
+    }
     if (path === "/api/repos" && init?.method === "POST") {
       const reply = api.post ?? { status: 201, body: { ...JSON.parse(init.body as string), state: "watching" } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
@@ -177,6 +181,42 @@ describe("Add (F2.1)", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
     expect(calls(fetch)).toHaveLength(before);
     expect(within(others()).getByRole("alert").textContent).toContain("folder");
+  });
+});
+
+describe("Create labels (F2.6)", () => {
+  const MISSING: WatchedRepo[] = [
+    { github: "acme/first", path: "/src/first", state: "missing labels: q:review, q:question" },
+    { github: "acme/second", path: "/src/second", state: "missing labels: q:spec" },
+    { github: "acme/third", path: "/src/third", state: "watching" },
+  ];
+  const row = (name: string) => within(watching()).getByText(name).closest("li")!;
+
+  it("shows Create labels on a row whose state is missing labels, and on no other row", async () => {
+    await open({ watched: MISSING }, ["acme/first", "acme/second", "acme/third"]);
+    expect(within(row("acme/first")).getByRole("button", { name: "Create labels" })).toBeTruthy();
+    expect(within(row("acme/second")).getByRole("button", { name: "Create labels" })).toBeTruthy();
+    expect(within(row("acme/third")).queryByRole("button", { name: "Create labels" })).toBeNull();
+  });
+
+  it("sends only that repo, shows each name created and the row's new state", async () => {
+    const fetch = await open({ watched: MISSING, labels: { status: 200, body: { github: "acme/first", created: ["q:review", "q:question"], state: "watching" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    const post = (fetch.mock.calls as unknown as [string, RequestInit][]).find(([path]) => path === "/api/repos/labels")!;
+    expect(JSON.parse(post[1].body as string)).toEqual({ github: "acme/first" });
+    expect(row("acme/first").textContent).toContain("created q:review, q:question");
+    expect(row("acme/first").textContent).toContain("watching");
+    expect(row("acme/first").textContent).not.toContain("missing labels");
+    expect(within(row("acme/first")).queryByRole("button", { name: "Create labels" })).toBeNull();
+    // The other row is untouched.
+    expect(row("acme/second").textContent).toContain("missing labels: q:spec");
+  });
+
+  it("shows the server's reason in the row when it refuses or gh fails, and keeps the button", async () => {
+    await open({ watched: MISSING, labels: { status: 502, body: { error: "HTTP 403: no admin rights" } } });
+    await act(async () => { fireEvent.click(within(row("acme/first")).getByRole("button", { name: "Create labels" })); });
+    expect(within(row("acme/first")).getByRole("alert").textContent).toContain("HTTP 403: no admin rights");
+    expect(within(row("acme/first")).getByRole("button", { name: "Create labels" })).toBeTruthy();
   });
 });
 

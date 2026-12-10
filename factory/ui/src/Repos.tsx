@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { fetchGithubRepos, fetchRepos, postRepo, TokenRejected } from "./lib/api.ts";
+import { fetchGithubRepos, fetchRepos, postCreateLabels, postRepo, TokenRejected } from "./lib/api.ts";
 
 /** How often the tab reads the watched repos again, so a poll's new state shows (no gh behind it). */
 const REFRESH_MS = 5_000;
@@ -76,6 +76,9 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
   const [others, setOthers] = useState<Others>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
+  // F2.6: per repo, what Create labels last did: the names it created, or why it didn't.
+  const [labelNotes, setLabelNotes] = useState<Record<string, { text: string; error: boolean }>>({});
+  const [creating, setCreating] = useState<string | null>(null);
   const watchingId = useId();
   const othersId = useId();
   const live = new Set(liveRepos.map((r) => r.toLowerCase()));
@@ -116,6 +119,22 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
     setAdding(null);
   };
 
+  const createLabels = async (repo: string) => {
+    setCreating(repo);
+    const note = (text: string, error: boolean) => setLabelNotes((n) => ({ ...n, [repo]: { text, error } }));
+    try {
+      const out = await postCreateLabels(token, repo);
+      if ("error" in out) return note(out.error, true);
+      note(`created ${out.created.join(", ")}`, false);
+      setWatched((list) => (list ?? []).map((r) => (r.github === repo ? { ...r, state: out.state } : r)));
+    } catch (err) {
+      if (err instanceof TokenRejected) return onRejected();
+      note(`Can't reach the factory: ${(err as Error).message}`, true);
+    } finally {
+      setCreating(null);
+    }
+  };
+
   const needle = query.trim().toLowerCase();
   const shown = others !== null && "repos" in others ? others.repos.filter((r) => r.github.toLowerCase().includes(needle)) : [];
 
@@ -137,7 +156,13 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
                       <span className="ml-auto flex gap-2">
                         {r.state !== null && <Badge variant="outline">{r.state}</Badge>}
                         {(r.state === null || !live.has(r.github.toLowerCase())) && <Badge variant="secondary">{WAITING}</Badge>}
+                        {r.state?.startsWith("missing labels") && (
+                          <Button type="button" variant="outline" disabled={creating === r.github} onClick={() => void createLabels(r.github)}>Create labels</Button>
+                        )}
                       </span>
+                      {labelNotes[r.github] !== undefined && (
+                        <p role={labelNotes[r.github]!.error ? "alert" : "status"} className={`w-full text-sm ${labelNotes[r.github]!.error ? "text-destructive" : "text-muted-foreground"}`}>{labelNotes[r.github]!.text}</p>
+                      )}
                     </li>
                   ))}
                 </ul>
