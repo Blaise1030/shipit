@@ -84,6 +84,12 @@ function featureRow(repo: string, r: CollectedRequest): GraphRow {
   return { ...row, fingerprint: hash(row).slice(0, 16) };
 }
 
+/** The state before the first poll: no rows yet. */
+export function emptyState(repos: string[]): State {
+  const content = { lastPollAt: null, repos, rows: [] };
+  return { etag: hash(content).slice(0, 32), ...content };
+}
+
 /** The state from one poll's reads: one row per request, oldest first within each repo, in config order. */
 export function buildState(collected: CollectedRepo[], previous: State | null, now: Date): State {
   void previous; // closed rows stay from the previous state: slice 3
