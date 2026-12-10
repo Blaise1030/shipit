@@ -24,7 +24,11 @@ class FakePty implements Pty {
   ignoreKill = false;
   onData(cb: (d: string) => void) { this.dataCb = cb; }
   onExit(cb: (e: { exitCode: number }) => void) { this.exitCb = cb; }
-  write(d: string) { this.written.push(d); }
+  write(d: string) {
+    if (this.throwOnWrite) throw new Error("write EBADF");
+    this.written.push(d);
+  }
+  throwOnWrite = false;
   resize(c: number, r: number) { this.size = [c, r]; }
   kill(signal?: string) {
     this.kills.push(signal);
@@ -170,6 +174,33 @@ describe("F2.2: Start runs claude in a PTY", () => {
     pty.emit("hello é");
     await until(() => c.messages.some((m) => m.binary), "the output");
     expect(c.messages.filter((m) => m.binary).map((m) => m.data).join("")).toBe("hello é");
+  });
+});
+
+describe("sessions that can't run", () => {
+  it("tells the page and closes the socket when claude has left PATH since the POST", async () => {
+    const s = await serve();
+    const id = await session(s);
+    rmSync(join(root, "bin", "claude"));
+    const c = connect(s.port, id);
+    await c.opened;
+    c.ws.send(auth());
+    await until(() => c.state.closed !== null, "the close");
+    expect(c.state.closed!.code).toBe(4500);
+    expect(c.messages.filter((m) => !m.binary).map((m) => JSON.parse(m.data).type)).toContain("error");
+    expect(spawned).toHaveLength(0);
+  });
+
+  it("keeps the factory and the session alive when writing to a dying PTY throws", async () => {
+    const s = await serve();
+    const c = connect(s.port, await session(s));
+    await c.opened;
+    c.ws.send(auth());
+    await until(() => spawned.length === 1, "the PTY");
+    spawned[0]!.pty.throwOnWrite = true;
+    c.ws.send(Buffer.from("x"), { binary: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } })).status).toBe(200);
   });
 });
 

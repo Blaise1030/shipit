@@ -68,6 +68,7 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
       const ws = new WebSocket(`${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/api/terminal/${made.id}`);
       ws.binaryType = "arraybuffer";
       let exited = false;
+      let failed = false;
       let closing = false;
       const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refit);
       observer?.observe(container.current);
@@ -90,12 +91,13 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
           exited = true;
           setMessage(`Session ended (exit ${msg.code})`);
         } else if (msg.type === "error") {
+          failed = true;
           setMessage(msg.message ?? "The session failed to start");
         }
       };
       ws.onclose = (e: CloseEvent) => {
         if (closing || !alive.current) return;
-        if (!exited) setMessage(closeMessage(e.code));
+        if (!exited && !failed) setMessage(closeMessage(e.code));
         setBusy(false);
       };
       const encoder = new TextEncoder();

@@ -167,6 +167,15 @@ describe("F2.4: the session ends", () => {
 });
 
 describe("F3.4: the factory restarts", () => {
+  it("keeps the server's reason when claude didn't start, instead of a generic close message", async () => {
+    stubFetch(AVAILABLE);
+    const ws = await started();
+    ws.open();
+    ws.say({ type: "error", message: "claude didn't start: posix_spawnp failed" });
+    ws.drop(4500);
+    expect((await screen.findByRole("status")).textContent).toBe("claude didn't start: posix_spawnp failed");
+  });
+
   it("tells the page the factory restarted when the server closes the socket with 1012", async () => {
     stubFetch(AVAILABLE);
     const ws = await started();

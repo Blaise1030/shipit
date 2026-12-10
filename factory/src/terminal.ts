@@ -173,7 +173,12 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   async function start(s: Session, ws: WebSocket, first: Record<string, unknown>): Promise<void> {
     const { spawn } = await loaded;
     const claude = findOnPath(COMMAND, env().PATH);
-    if (spawn === null || claude === null || ws.readyState !== WebSocket.OPEN) return end(s);
+    if (spawn === null || ws.readyState !== WebSocket.OPEN) return end(s);
+    if (claude === null) {
+      send(ws, JSON.stringify({ type: "error", message: `${COMMAND} is not on PATH` }), false);
+      ws.close(4500, "start failed");
+      return end(s);
+    }
     let pty: Pty;
     try {
       // F2.2: the program, its argv and its folder are fixed here; no shell, no command string.
@@ -219,7 +224,15 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
         return;
       }
       if (s.pty === null || s.exited) return;
-      if (isBinary) return s.pty.write(data.toString("utf8"));
+      if (isBinary) {
+        // A write to a PTY whose child just died may throw; that must not take the factory down.
+        try {
+          s.pty.write(data.toString("utf8"));
+        } catch {
+          // its onExit follows
+        }
+        return;
+      }
       try {
         const m = JSON.parse(data.toString("utf8")) as { type?: unknown; cols?: unknown; rows?: unknown };
         if (m.type === "resize") s.pty.resize(clamp(m.cols, 80), clamp(m.rows, 24));
