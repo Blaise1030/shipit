@@ -1,4 +1,5 @@
-// shipit.yml: the factory's settings, read once at start (restart to change them).
+// shipit.yml: the factory's settings, read once at start (restart to change them). settings.ts edits
+// the UI's part of it, checked with validate and duplicateLabels.
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -37,6 +38,9 @@ export type LoadResult = { ok: true; config: FactoryConfig } | { ok: false; erro
 
 export const DEFAULT_CONFIG_PATH = "~/.shipit/shipit.yml";
 
+/** The queue's values when shipit.yml leaves them out. */
+export const DEFAULT_QUEUE = { pollIntervalSeconds: 60, concurrency: 3, runTimeoutMinutes: 90 };
+
 /** Where `start` serves the UI unless `ui.port` says otherwise (F1.1). */
 export const DEFAULT_UI_PORT = 4870;
 
@@ -66,9 +70,9 @@ export function expandHome(path: string): string {
   return path;
 }
 
-type Raw = Record<string, unknown>;
+export type Raw = Record<string, unknown>;
 
-const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
+export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v);
 const isPositive = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
 
 /** Reports any key of `obj` not in `known`, as `<prefix><key>: unknown key`. */
@@ -143,7 +147,7 @@ function checkUi(v: unknown, errors: string[]): void {
 }
 
 /** Every problem in a parsed shipit.yml, each as `<field path>: <what's wrong>`, in the order the README lists the fields. */
-function validate(raw: Raw): string[] {
+export function validate(raw: Raw): string[] {
   const errors: string[] = [];
   for (const key of ["pollIntervalSeconds", "concurrency", "runTimeoutMinutes", "budgetUsd"]) {
     if (raw[key] === undefined || isPositive(raw[key]) && (key !== "concurrency" || Number.isInteger(raw[key]))) continue;
@@ -165,7 +169,7 @@ function validate(raw: Raw): string[] {
 }
 
 /** Two roles sharing one name would make the factory read its own writes as another state. */
-function duplicateLabels(labels: Labels): string[] {
+export function duplicateLabels(labels: Labels): string[] {
   const errors: string[] = [];
   LABEL_ROLES.forEach((role, i) => {
     const first = LABEL_ROLES.slice(0, i).find((other) => labels[other].toLowerCase() === labels[role].toLowerCase());
@@ -188,9 +192,9 @@ export function loadConfig(path: string): LoadResult {
   if (errors.length) return { ok: false, errors };
   const repos = raw.repos as RepoConfig[];
   const config: FactoryConfig = {
-    pollIntervalSeconds: (raw.pollIntervalSeconds as number | undefined) ?? 60,
-    concurrency: (raw.concurrency as number | undefined) ?? 3,
-    runTimeoutMinutes: (raw.runTimeoutMinutes as number | undefined) ?? 90,
+    pollIntervalSeconds: (raw.pollIntervalSeconds as number | undefined) ?? DEFAULT_QUEUE.pollIntervalSeconds,
+    concurrency: (raw.concurrency as number | undefined) ?? DEFAULT_QUEUE.concurrency,
+    runTimeoutMinutes: (raw.runTimeoutMinutes as number | undefined) ?? DEFAULT_QUEUE.runTimeoutMinutes,
     worktreeRoot: expandHome((raw.worktreeRoot as string | undefined) ?? "~/.shipit/worktrees"),
     logDir: expandHome((raw.logDir as string | undefined) ?? "~/.shipit/logs"),
     models: (raw.models as Models | undefined) ?? {},
