@@ -10,10 +10,18 @@ import type { Factory } from "./poll.ts";
 import { oldestFirst } from "./queue.ts";
 import { lastState } from "./repoHealth.ts";
 import type { Run } from "./runner.ts";
+import { conflicting, stageOf, type Stage } from "./stages.ts";
+import { questionsOf } from "./questions.ts";
 
 export interface IssueRef { number: number; title: string }
 /** `startedAt` and `logFile` are null for an issue labelled building with no run in this factory. */
 export interface RunningIssue extends IssueRef { startedAt: string | null; logFile: string | null }
+/**
+ * F12.1: a request or feature, its stage, and its wait as printed: `running`, `blocked`, or `waits for `
+ * `a free slot`, `questions #a, #b`, `your approval (spec|plan)`, `slices #a, #b (<closed> of <all> closed)`
+ * or `slices: none yet`; `conflicting labels …` (rule 4); `can't tell: <why>` when its sub-issues couldn't be read.
+ */
+export interface StageIssue extends IssueRef { stage: Stage; wait: string }
 export interface RepoStatus {
   github: string;
   state: string;
@@ -21,6 +29,8 @@ export interface RepoStatus {
   queued: IssueRef[];
   blocked: IssueRef[];
   inReview: IssueRef[];
+  /** Each issue labelled request, spec, plan or tracking, oldest first (F12.1). Missing in a file written before them. */
+  stages?: StageIssue[];
   /** Set when the repo's issues couldn't be listed this poll; its lists are then empty. */
   error?: string;
 }
@@ -152,9 +162,18 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<Re
     (await github.issuesWithLabel(repo.github, label)).map((i): IssueRef => ({ number: i.number, title: i.title }));
   try {
     const mine = [...f.claimed, ...f.active].filter((c) => c.repo === repo.github).map((c) => c.issue);
-    const queued = (await oldestFirst({ ...f, github, config: { ...f.config, repos: [repo] } }, ready))
+    const one: Factory = { ...f, github, config: { ...f.config, repos: [repo] } };
+    const queued = (await oldestFirst(one, ready))
       .filter((w) => !mine.includes(w.issue))
       .map((w): IssueRef => ({ number: w.issue, title: titles.get(w.issue) ?? "" }));
+    const { request, spec, plan, tracking } = f.config.labels;
+    const stages: StageIssue[] = [];
+    for (const w of await oldestFirst(one, request, spec, plan, tracking)) {
+      const stage = stageOf(w.labels, f.config)!;
+      // One feature whose sub-issues can't be read doesn't hide the rest of the repo.
+      const wait = await waitOf(f, repo.github, w.issue, stage, w.labels, mine).catch((err: Error) => `can't tell: ${err.message.split("\n")[0]}`);
+      stages.push({ number: w.issue, title: titles.get(w.issue) ?? "", stage, wait });
+    }
     const runs = f.active.filter((a) => a.repo === repo.github);
     const labelled = await list(building);
     const running = [...labelled, ...runs.filter((a) => !labelled.some((i) => i.number === a.issue)).map((a) => ({ number: a.issue, title: titles.get(a.issue) ?? "" }))]
@@ -166,10 +185,37 @@ async function repoStatus(f: Factory, repo: RepoConfig, now: string): Promise<Re
       });
     // Blocked and ready again is waiting for a retry: it shows as queued only.
     const blockedOnly = (await list(blocked)).filter((i) => !queued.some((q) => q.number === i.number));
-    return { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview) };
+    return { github: repo.github, state, running, queued, blocked: blockedOnly, inReview: await list(inReview), stages };
   } catch (err) {
     return { github: repo.github, state, running: [], queued: [], blocked: [], inReview: [], error: (err as Error).message.split("\n")[0]! };
   }
+}
+
+const nums = (ns: number[]) => ns.map((n) => `#${n}`).join(", ");
+
+/**
+ * F12.1: the stage's issue's wait, as printed. Running, conflicting, blocked and awaiting approval
+ * come from the labels the list already read. A tracking feature costs one sub-issue list; any other
+ * stage costs one, plus one events read per closed question with answered (`questionsOf`'s trust check).
+ */
+async function waitOf(f: Factory, repo: string, issue: number, stage: Stage, labels: string[], mine: number[]): Promise<string> {
+  const { building, blocked, awaitingApproval, changesRequested, question } = f.config.labels;
+  if (labels.includes(building) || mine.includes(issue)) return "running";
+  // Rule 4: the queue never claims it, and has commented which labels to remove.
+  const conflict = conflicting(labels, f.config);
+  if (conflict.length) return `conflicting labels ${conflict.join(", ")}: remove all but one`;
+  if (labels.includes(blocked)) return "blocked";
+  if (stage === "tracking") {
+    const slices = (await f.github.subIssues(repo, issue)).filter((s) => !s.labels.includes(question));
+    if (!slices.length) return "waits for slices: none yet";
+    const open = slices.filter((s) => s.state === "OPEN").map((s) => s.number).sort((a, b) => a - b);
+    return `waits for slices ${open.length ? `${nums(open)} ` : ""}(${slices.length - open.length} of ${slices.length} closed)`;
+  }
+  // Rule 2: changes requested makes it runnable again, so it waits for a slot like any other.
+  if (labels.includes(awaitingApproval) && !labels.includes(changesRequested)) return `waits for your approval (${stage})`;
+  const q = await questionsOf(f.github, repo, issue, f.config.labels);
+  const holding = [...q.open, ...q.unanswered].sort((a, b) => a - b);
+  return holding.length ? `waits for questions ${nums(holding)}` : "waits for a free slot";
 }
 
 /** A poll step: writes the status file, whole, by renaming a finished temp file over it. */
@@ -217,6 +263,8 @@ export function renderStatus(s: StatusFile, now: Date): string {
       ...section("Queued", r.queued.map((i) => `#${i.number} ${i.title}`)),
       ...section("Blocked", r.blocked.map((i) => `#${i.number} ${i.title}`)),
       ...section("In review", r.inReview.map((i) => `#${i.number} ${i.title}`)),
+      ...section("Stages", (r.stages ?? []).map((i) =>
+        `#${i.number} ${i.title} (${i.stage}): ${i.wait}`)),
     );
   }
   return `${lines.join("\n")}\n`;

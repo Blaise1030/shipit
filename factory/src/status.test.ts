@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
-import type { GitHub, Issue } from "./github.ts";
+import type { GitHub, Issue, SubIssue } from "./github.ts";
 import { createFactory, poll, type PollDeps } from "./poll.ts";
 import type { RunResult } from "./runner.ts";
 import { attachStatus, claimStatus, releaseStatus, renderStatus, statusCommand, type StatusFile } from "./status.ts";
@@ -29,8 +29,8 @@ function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
   };
 }
 
-/** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. */
-function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
+/** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. `subs`: each `repo#n`'s sub-issues. */
+function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<string, SubIssue[]> = {}): GitHub {
   return {
     async issuesWithLabel(repo, label) {
       if (failing.includes(`${repo} ${label}`)) throw new Error(`gh: can't reach ${repo}`);
@@ -41,7 +41,7 @@ function memoryGitHub(issues: Fixture[], failing: string[] = []): GitHub {
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add];
     },
     linkedPr: async () => null, comment: async () => {}, hasCommentWithMarker: async () => false,
-    missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
+    missingLabels: async () => [], createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async (repo, n) => subs[`${repo}#${n}`] ?? [], closeIssue: async () => {}, addSubIssue: async () => {},
     labelActor: async () => "owner", permission: async () => "admin", viewer: async () => "owner",
   };
 }
@@ -160,7 +160,7 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
     expect(beta!.error).toMatch(/can't reach acme\/beta/);
   });
 
-  it("prints each repo's state and its issues under Running (elapsed, log), Queued, Blocked and In review", () => {
+  it("prints each repo's state and its issues under Running (elapsed, log), Queued, Blocked, In review and Stages", () => {
     const file: StatusFile = {
       pid: 77, startedAt: "2026-12-10T09:00:00.000Z", lastPollAt: "2026-12-10T09:59:50.000Z",
       repos: [
@@ -191,6 +191,7 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
         "  Blocked:",
         "    #5 Stuck",
         "  In review: none",
+        "  Stages: none",
         "",
         "acme/beta  can't check: fetch failed",
         "  can't list issues: gh: down",
@@ -198,6 +199,7 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
         "  Queued: none",
         "  Blocked: none",
         "  In review: none",
+        "  Stages: none",
         "",
       ].join("\n"),
     );
@@ -208,6 +210,151 @@ describe("F6.1: each poll writes what the factory is doing, and status prints it
     expect(renderStatus(file, new Date("2026-12-10T10:00:00.000Z"))).toBe(
       "shipit-factory running (pid 77) since 2026-12-10T09:59:58.000Z; no poll yet\n",
     );
+  });
+});
+
+describe("F12.1: status lists each request and feature with its stage and what it waits for", () => {
+  const sub = (number: number, state: SubIssue["state"], labels: string[] = []): SubIssue => ({ number, state, labels, body: "" });
+
+  /** One poll of acme/alpha holding `issues` (with `subs` as sub-issues), then the stage lines it wrote. */
+  async function stagesAfterPoll(issues: Fixture[], subs: Record<string, SubIssue[]> = {}, concurrency = 1) {
+    const f = createFactory(config({ concurrency, repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(memoryGitHub(issues, [], subs)));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await poll(f);
+    return read().repos[0]!.stages!;
+  }
+
+  it("says running for each stage's issue the factory is running", async () => {
+    const stages = await stagesAfterPoll([
+      issue("acme/alpha", 1, "Export", "2026-12-01T00:00:00Z", [LABELS.request]),
+      issue("acme/alpha", 2, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
+    ], {}, 2);
+    expect(stages).toEqual([
+      { number: 1, title: "Export", stage: "request", wait: "running" },
+      { number: 2, title: "Dark mode", stage: "spec", wait: "running" },
+    ]);
+  });
+
+  it("says a free slot for a runnable request or spec while every slot is taken", async () => {
+    const stages = await stagesAfterPoll([
+      issue("acme/alpha", 1, "Older ready", "2026-12-01T00:00:00Z", [LABELS.ready]),
+      issue("acme/alpha", 2, "Import", "2026-12-02T00:00:00Z", [LABELS.request]),
+      issue("acme/alpha", 3, "Dark mode", "2026-12-03T00:00:00Z", [LABELS.spec]),
+    ]);
+    expect(stages).toEqual([
+      { number: 2, title: "Import", stage: "request", wait: "waits for a free slot" },
+      { number: 3, title: "Dark mode", stage: "spec", wait: "waits for a free slot" },
+    ]);
+  });
+
+  it("says questions, naming the open question and the closed one nobody marked answered", async () => {
+    const stages = await stagesAfterPoll(
+      [
+        issue("acme/alpha", 2, "Export", "2026-12-01T00:00:00Z", [LABELS.request]),
+        issue("acme/alpha", 3, "Dark mode", "2026-12-02T00:00:00Z", [LABELS.spec]),
+      ],
+      {
+        "acme/alpha#2": [sub(4, "OPEN", [LABELS.question])],
+        "acme/alpha#3": [sub(9, "CLOSED", [LABELS.question]), sub(8, "OPEN", [LABELS.question]), sub(7, "CLOSED", [LABELS.question, LABELS.answered])],
+      },
+    );
+    expect(stages).toEqual([
+      { number: 2, title: "Export", stage: "request", wait: "waits for questions #4" },
+      { number: 3, title: "Dark mode", stage: "spec", wait: "waits for questions #8, #9" },
+    ]);
+  });
+
+  it("says blocked for a blocked stage, even with an open question", async () => {
+    const stages = await stagesAfterPoll(
+      [issue("acme/alpha", 4, "Sync", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.blocked])],
+      { "acme/alpha#4": [sub(8, "OPEN", [LABELS.question])] },
+    );
+    expect(stages).toEqual([{ number: 4, title: "Sync", stage: "spec", wait: "blocked" }]);
+  });
+
+  it("says your approval, naming the document, for a spec or plan awaiting approval", async () => {
+    const stages = await stagesAfterPoll([
+      issue("acme/alpha", 5, "Themes", "2026-12-01T00:00:00Z", [LABELS.spec, LABELS.awaitingApproval]),
+      issue("acme/alpha", 6, "Search", "2026-12-02T00:00:00Z", [LABELS.plan, LABELS.awaitingApproval]),
+    ]);
+    expect(stages).toEqual([
+      { number: 5, title: "Themes", stage: "spec", wait: "waits for your approval (spec)" },
+      { number: 6, title: "Search", stage: "plan", wait: "waits for your approval (plan)" },
+    ]);
+  });
+
+  it("says which slices a tracking feature waits for and how many are closed, leaving its questions out", async () => {
+    const stages = await stagesAfterPoll(
+      [issue("acme/alpha", 5, "Search", "2026-12-01T00:00:00Z", [LABELS.tracking])],
+      { "acme/alpha#5": [sub(13, "OPEN"), sub(10, "CLOSED"), sub(9, "CLOSED", [LABELS.question]), sub(11, "CLOSED"), sub(12, "OPEN", [LABELS.ready])] },
+    );
+    expect(stages).toEqual([{ number: 5, title: "Search", stage: "tracking", wait: "waits for slices #12, #13 (2 of 4 closed)" }]);
+  });
+
+  it("says no slices yet for a tracking feature with no slice sub-issues", async () => {
+    const stages = await stagesAfterPoll(
+      [issue("acme/alpha", 5, "Search", "2026-12-01T00:00:00Z", [LABELS.tracking])],
+      { "acme/alpha#5": [sub(9, "CLOSED", [LABELS.question])] },
+    );
+    expect(stages).toEqual([{ number: 5, title: "Search", stage: "tracking", wait: "waits for slices: none yet" }]);
+  });
+
+  it("says which labels conflict for an issue the queue won't claim for having more than one (rule 4)", async () => {
+    const stages = await stagesAfterPoll([issue("acme/alpha", 2, "Both", "2026-12-01T00:00:00Z", [LABELS.request, LABELS.spec])]);
+    expect(stages).toEqual([{ number: 2, title: "Both", stage: "request", wait: `conflicting labels ${LABELS.request}, ${LABELS.spec}: remove all but one` }]);
+  });
+
+  it("says it can't tell for one feature whose sub-issues can't be listed, and still lists the rest", async () => {
+    const github = memoryGitHub([
+      issue("acme/alpha", 4, "Has a PR", "2026-12-01T00:00:00Z", [LABELS.inReview]),
+      issue("acme/alpha", 5, "Search", "2026-12-02T00:00:00Z", [LABELS.tracking]),
+      issue("acme/alpha", 6, "Sync", "2026-12-03T00:00:00Z", [LABELS.spec, LABELS.blocked]),
+    ]);
+    github.subIssues = async (_repo, n) => { if (n === 5) throw new Error("gh: down\nmore detail"); return []; };
+    const f = createFactory(config({ repos: [{ github: "acme/alpha", path: "/src/alpha" }] }), deps(github));
+    const claim = claimStatus(path, { pid: 1, now: new Date(), alive: alive([]) });
+    if (!claim.ok) throw new Error("claim failed");
+    attachStatus(f, claim.holder);
+    await poll(f);
+    const [alpha] = read().repos;
+    expect(alpha!.error).toBeUndefined();
+    expect(alpha!.inReview).toEqual([{ number: 4, title: "Has a PR" }]);
+    expect(alpha!.stages).toEqual([
+      { number: 5, title: "Search", stage: "tracking", wait: "can't tell: gh: down" },
+      { number: 6, title: "Sync", stage: "spec", wait: "blocked" },
+    ]);
+  });
+
+  it("prints the stage lines under Stages, each with its stage and wait", () => {
+    const file: StatusFile = {
+      pid: 77, startedAt: "2026-12-10T09:00:00.000Z", lastPollAt: "2026-12-10T09:59:50.000Z",
+      repos: [{
+        github: "acme/alpha", state: "watching", running: [], queued: [], blocked: [], inReview: [],
+        stages: [
+          { number: 1, title: "Export", stage: "request", wait: "running" },
+          { number: 3, title: "Dark mode", stage: "spec", wait: "waits for questions #8" },
+          { number: 4, title: "Sync", stage: "spec", wait: "blocked" },
+          { number: 5, title: "Search", stage: "tracking", wait: "waits for slices #12 (2 of 3 closed)" },
+          { number: 6, title: "Themes", stage: "spec", wait: "can't tell: gh: down" },
+          { number: 7, title: "Import", stage: "request", wait: "waits for a free slot" },
+          { number: 8, title: "Search plan", stage: "plan", wait: "waits for your approval (plan)" },
+        ],
+      }],
+    };
+    const out = renderStatus(file, new Date("2026-12-10T10:00:00.000Z")).split("\n");
+    const at = out.indexOf("  Stages:");
+    expect(out.slice(at, at + 8)).toEqual([
+      "  Stages:",
+      "    #1 Export (request): running",
+      "    #3 Dark mode (spec): waits for questions #8",
+      "    #4 Sync (spec): blocked",
+      "    #5 Search (tracking): waits for slices #12 (2 of 3 closed)",
+      "    #6 Themes (spec): can't tell: gh: down",
+      "    #7 Import (request): waits for a free slot",
+      "    #8 Search plan (plan): waits for your approval (plan)",
+    ]);
   });
 });
 
