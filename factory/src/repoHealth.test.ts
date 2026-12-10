@@ -213,8 +213,8 @@ describe("poll with repo health", () => {
     await poll(t.factory);
     expect(t.issues[1]!.labels).toEqual([LABELS.blocked]);
     expect(t.seen.filter((l) => l.startsWith("factory:"))).toEqual([]);
-    for (const label of t.seen) expect(Object.values(LABELS)).toContain(label);
-    for (const label of [LABELS.ready, LABELS.building, LABELS.blocked, LABELS.inReview]) expect(t.seen).toContain(label);
+    // A poll lists ready and request, claims, and relabels; the other intake roles aren't used yet.
+    expect(new Set(t.seen)).toEqual(new Set([LABELS.ready, LABELS.request, LABELS.building, LABELS.blocked, LABELS.inReview]));
   });
 });
 

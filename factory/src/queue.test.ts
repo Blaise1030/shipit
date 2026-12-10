@@ -341,6 +341,11 @@ describe("queue: requests", () => {
     expect(gh.edits).toEqual(["acme/alpha#3"]);
     expect(gh.comments.map((c) => c.key)).toEqual(["acme/alpha#2"]);
     expect(gh.comments[0]!.body).toContain(`\`${LABELS.request}\``);
+    // A request labelled building after the start-up scan (not a leftover to resume) isn't claimed either.
+    gh.issues.push({ ...request("acme/alpha", 4, "2026-11-30T00:00:00Z"), labels: [LABELS.request, LABELS.building] });
+    await poll(factory);
+    expect(q.started).toEqual(["acme/alpha#3"]);
+    expect(gh.edits).toEqual(["acme/alpha#3"]);
   });
 
   it("F7.4: doesn't claim an issue with more than one of ready, request, spec, plan, tracking; one marked comment naming them, across polls", async () => {

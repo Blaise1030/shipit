@@ -62,6 +62,21 @@ describe("submitRequest", () => {
     expect(created).toEqual([]);
   });
 
+  it("F1.3: refuses a repo whose SDLC doc is missing or names other labels, and creates nothing", async () => {
+    const { d, created } = deps();
+    d.readAtCommit = async () => null;
+    expect(await submitRequest(cfg, { repo: "acme/widget", title: "T", text: "x" }, d))
+      .toEqual({ ok: false, reason: "acme/widget isn't watching: needs /shipkit init" });
+    d.readAtCommit = async (_clone, _commit, path) => ({
+      "AGENTS.md": "[rules](docs/conventions/ai-sdlc.md)",
+      "docs/conventions/ai-sdlc.md": "| Labels | ready: `other` · blocked: `q:blocked` |",
+    } as Record<string, string>)[path] ?? null;
+    const out = await submitRequest(cfg, { repo: "acme/widget", title: "T", text: "x" }, d);
+    expect(out.ok).toBe(false);
+    expect(!out.ok && out.reason).toMatch(/^acme\/widget isn't watching: label mismatch/);
+    expect(created).toEqual([]);
+  });
+
   it("F1.3: matches the repo name ignoring case, and creates the issue under the configured name", async () => {
     const { d, created } = deps();
     await submitRequest(cfg, { repo: "Acme/Widget", title: "T", text: "x" }, d);
