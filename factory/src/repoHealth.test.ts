@@ -136,7 +136,7 @@ function factoryWith(gadget: { files?: Record<string, string>; missing?: readonl
     },
     async missingLabels(repo, names) { return repo === "acme/gadget" ? names.filter((n) => gadget.missing?.includes(n)) : []; },
     async createLabels(_repo, names) { seen.push(...names); },
-    createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
+    createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     async comment() {},
     // No linked PRs, so cleanup leaves every issue alone.
     linkedPr: async () => null,

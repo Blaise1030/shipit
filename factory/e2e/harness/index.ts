@@ -83,6 +83,8 @@ export interface FakeIssue {
   labelEvents?: { event: "labeled" | "unlabeled"; label: string; actor: string | null }[];
   /** The issue this is a sub-issue of, in the same repo: what `gh api …/sub_issues` lists and links. */
   parent?: number;
+  /** Who opened it, as `gh issue list --json author` answers: default `owner`; `gh issue create` makes `factory-bot`'s. */
+  author?: string;
 }
 
 /**
@@ -135,7 +137,7 @@ if (args[0] === "issue" && args[1] === "list") {
   const wantedState = (values("--state")[0] ?? "open").toUpperCase();
   const hits = state.issues.filter((i) => (!repo || i.repo === repo) && wanted.every((l) => i.labels.includes(l)) && (wantedState === "ALL" || (i.state ?? "OPEN") === wantedState));
   if (fields.length) {
-    const pick = (i) => Object.fromEntries(fields.map((f) => [f, f === "labels" ? i.labels.map((name) => ({ name })) : i[f] ?? ""]));
+    const pick = (i) => Object.fromEntries(fields.map((f) => [f, f === "labels" ? i.labels.map((name) => ({ name })) : f === "author" ? { login: i.author ?? "owner" } : i[f] ?? ""]));
     process.stdout.write(JSON.stringify(hits.map(pick)) + "\\n");
   }
 } else if (args[0] === "label" && (args[1] === "list" || args[1] === "create")) {
@@ -165,7 +167,7 @@ if (args[0] === "issue" && args[1] === "list") {
   const body = flag("--body");
   if (title === undefined || body === undefined) { process.stderr.write("fake gh: issue create needs --title and --body\\n"); process.exit(1); }
   const number = Math.max(0, ...state.issues.filter((i) => i.repo === repo).map((i) => i.number)) + 1;
-  state.issues.push({ repo, number, title, body, createdAt: new Date().toISOString(), labels: list("--label") });
+  state.issues.push({ repo, number, title, body, createdAt: new Date().toISOString(), labels: list("--label"), author: "factory-bot" });
   fs.writeFileSync(${state}, JSON.stringify(state));
   process.stdout.write("https://github.com/" + repo + "/issues/" + number + "\\n");
 } else if (args[0] === "issue" && args[1] === "comment") {

@@ -36,7 +36,7 @@ function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
     },
     ...noPrs,
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -191,7 +191,7 @@ describe("poll", () => {
       async setLabels() {},
       ...noPrs,
       missingLabels: async () => [],
-      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",

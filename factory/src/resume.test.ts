@@ -40,7 +40,7 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     hasCommentWithMarker: async () => false,
     missingLabels: async () => [],
-    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
+    createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
     // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
     labelActor: async () => "owner",
     viewer: async () => "owner",
@@ -111,7 +111,7 @@ describe("resume after a restart (F3.4)", () => {
       linkedPr: async () => null,
       hasCommentWithMarker: async () => false,
       missingLabels: async () => [],
-      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {},
+      createLabels: async () => {}, createIssue: async () => { throw new Error("no issues created here"); }, subIssues: async () => [], closeIssue: async () => {}, addSubIssue: async () => {},
       // Every label was added by an admin, so the trust check (trust.ts) lets each one through.
       labelActor: async () => "owner",
       viewer: async () => "owner",

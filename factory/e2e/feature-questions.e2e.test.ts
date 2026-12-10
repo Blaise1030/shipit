@@ -80,7 +80,7 @@ repos:
     expect(prompts()[2]).toMatch(/^Answers: #8, #9$/m);
 
     // F2.3: a restart with #7 left building in spec resumes it with the spec prompt and its answers.
-    h.setIssues(h.issues().map((i) => (i.number === 12 ? { ...i, state: "CLOSED" as const } : i.number === 7 ? { ...i, labels: [SPEC, BUILDING] } : i)));
+    h.setIssues(h.issues().map((i) => (i.number === 12 ? { ...i, state: "CLOSED" as const, labels: [...i.labels, ANSWERED] } : i.number === 7 ? { ...i, labels: [SPEC, BUILDING] } : i)));
     h.setClaude({ result: "QUESTIONS: #13", creates: [question(13)] }, 7);
     start(1);
     expect(prompts()).toHaveLength(4);
@@ -103,7 +103,7 @@ repos:
     expect(marked()[0]!.body).toMatch(/confirm or correct/i);
     expect(issue(10).labels).toEqual([REQUEST]);
 
-    // A crash after the question was created left #10 building: the resumed run reuses the question.
+    // A crash after the question was created left #10 building: the run starts again, and its ending reuses the question.
     h.setIssues(h.issues().map((i) => (i.number === 10 ? { ...i, labels: [REQUEST, BUILDING] } : i)));
     start(1);
     expect(prompts()).toHaveLength(2);

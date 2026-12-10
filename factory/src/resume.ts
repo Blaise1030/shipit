@@ -28,7 +28,7 @@ export async function resumeLeftovers(f: Factory): Promise<void> {
     // A repo that isn't watching (repo health) keeps its leftovers until it is.
     if (!isWatching(f, w.repo)) continue;
     if (!left.has(key(w))) continue;
-    // A stage this factory has no run for yet (spec, plan, tracking), or conflicting stage labels
+    // A stage this factory has no run for yet (plan, tracking), or conflicting stage labels
     // (rule 4; the claim step comments), is left as it is.
     const stage = stageOf(w.labels, f.config);
     if (!hasRun(stage) || conflicting(w.labels, f.config).length) { left.delete(key(w)); continue; }

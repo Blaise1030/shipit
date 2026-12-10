@@ -93,7 +93,8 @@ async function unblockTrusted(f: Factory, w: Waiting): Promise<"yes" | "no" | "u
  */
 async function openQuestions(f: Factory, repo: string, issue: number, question: string): Promise<"none" | "some" | "unknown"> {
   try {
-    return (await questionsOf(f.github, repo, issue, question)).open.length ? "some" : "none";
+    const q = await questionsOf(f.github, repo, issue, f.config.labels);
+    return q.open.length || q.unanswered.length ? "some" : "none";
   } catch (err) {
     f.warn(`${repo}#${issue} skipped: listing its questions failed, retrying next poll: ${(err as Error).message}`);
     return "unknown";

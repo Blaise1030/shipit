@@ -7,7 +7,8 @@ import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
 import { blockUnstartable, reportLine, settleUnexpected, settleUnfinished } from "./blocked.ts";
-import { askCriteria, closeAnswered, namesOpenQuestions, questionsOf } from "./questions.ts";
+import { askCriteria, closeAnswered, notQuestionsOf, questionsOf } from "./questions.ts";
+import { noteOwnLabel } from "./trust.ts";
 import { healthyOnly } from "./repoHealth.ts";
 import { repoSlug, type Run, type RunRequest, type RunResult } from "./runner.ts";
 import { onReport, promptFor, type Stage } from "./stages.ts";
@@ -65,29 +66,49 @@ export function worktreePath(config: FactoryConfig, repo: string, issue: number)
 
 const PENDING = Symbol("pending");
 
-/** Labels each ended run's issue by its result, and frees its slot. */
+/**
+ * Labels each ended run's issue by its result, and frees its slot. A gh failure on one run only warns:
+ * that run stays active, so the next poll tries again, and the others are still finished.
+ */
 async function finish(f: Factory): Promise<void> {
   for (const a of [...f.active]) {
     // An already-settled result wins the race against the sentinel.
     const result: RunResult | typeof PENDING = await Promise.race([a.run.result, Promise.resolve(PENDING)]);
     if (result === PENDING) continue;
-    let relabel = onReport(a.stage, result, f.config);
-    // F3.4: QUESTIONS must name open question sub-issues; else nothing holds the spec, and it would run every poll.
-    if (relabel !== null && result.kind === "questions" && !(await namesOpenQuestions(f, a, result.issues))) relabel = null;
-    if (relabel !== null) {
-      // Rule 7: the question comes before the relabel, so a retry after a crash finds it.
-      if (relabel.createQuestion !== undefined) await askCriteria(f, a.repo, a.issue, relabel.createQuestion);
-      // Relabel first: if gh fails, the run stays active and the next poll tries again.
-      await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
-      f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
-    } else if (result.kind === "done" || result.kind === "questions" || (result.kind === "blocked" && a.stage !== null)) {
-      // A report this stage doesn't expect, or a skill's BLOCKED that only buildkit comments on itself:
-      // blocked with a comment quoting it, as part 1 blocks a failed run.
-      await settleUnexpected(f, a, reportLine(result));
-    } else {
-      await settleUnfinished(f, a, result);
+    try {
+      await settle(f, a, result);
+    } catch (err) {
+      f.warn(`${a.repo}#${a.issue} couldn't be finished, retrying next poll: ${(err as Error).message}`);
+      continue;
     }
     f.active.splice(f.active.indexOf(a), 1);
+  }
+}
+
+/** What the factory writes for one ended run (the stage table, else blocked.ts). Throws on a gh failure. */
+async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void> {
+  const relabel = onReport(a.stage, result, f.config);
+  // F3.4: QUESTIONS must name question sub-issues of the issue; else nothing holds the spec, and it would run every poll.
+  if (relabel !== null && result.kind === "questions") {
+    const strays = await notQuestionsOf(f, a, result.issues);
+    if (strays.length) {
+      const list = strays.map((n) => `#${n}`).join(", ");
+      return settleUnexpected(f, a, reportLine(result), `${list} ${strays.length === 1 ? "isn't a question sub-issue" : "aren't question sub-issues"} of #${a.issue}`);
+    }
+  }
+  if (relabel !== null) {
+    // Rule 7: the question comes before the relabel, so a retry after a crash finds it.
+    if (relabel.createQuestion !== undefined) await askCriteria(f, a.repo, a.issue, relabel.createQuestion);
+    await f.github.setLabels(a.repo, a.issue, relabel.add, relabel.remove);
+    for (const label of relabel.add) noteOwnLabel(f, a.repo, a.issue, label);
+    f.log(`${a.repo}#${a.issue} ${result.kind === "done" || result.kind === "questions" || result.kind === "blocked" ? reportLine(result) : result.kind}`);
+  } else if (result.kind === "done" || result.kind === "questions") {
+    await settleUnexpected(f, a, reportLine(result), "this stage doesn't expect that report");
+  } else if (result.kind === "blocked" && a.stage !== null) {
+    // Shipkit, unlike buildkit, doesn't comment on its own BLOCKED, so the factory quotes it.
+    await settleUnexpected(f, a, reportLine(result), "the run is blocked");
+  } else {
+    await settleUnfinished(f, a, result);
   }
 }
 
@@ -109,7 +130,7 @@ async function run(f: Factory): Promise<void> {
       const worktree = worktreePath(f.config, c.repo, c.issue);
       await f.ensureWorktree(c.clone, worktree, tip);
       // F4.2, F2.3: a stage's run, claimed or resumed, names the closed questions that answer it.
-      const answers = c.stage === null ? [] : (await questionsOf(f.github, c.repo, c.issue, f.config.labels.question)).answered;
+      const answers = c.stage === null ? [] : (await questionsOf(f.github, c.repo, c.issue, f.config.labels)).answered;
       const run = f.startRun({ repo: c.repo, issue: c.issue, worktree, prompt: promptFor(c.stage, c.issue, { models: c.models, answers }, f.config) }, f.config);
       f.claimed.splice(f.claimed.indexOf(c), 1);
       f.active.push({ ...c, run });

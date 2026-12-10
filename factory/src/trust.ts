@@ -57,11 +57,26 @@ export async function noteUntrusted(gh: GitHub, repo: string, issue: number, lab
   return true;
 }
 
+/** Per GitHub client (one per factory; a poll's Factory copies share it): `<repo>#<issue> <label>` the factory added itself and hasn't acted on yet. */
+const ownLabels = new WeakMap<GitHub, Set<string>>();
+
+/**
+ * Records that the factory added `label` to `issue` itself (moving a request to spec, say). GitHub's
+ * events feed can lag behind the relabel, so a claim in the same poll would read no actor and call
+ * the label untrusted; mayActOn trusts it once instead.
+ */
+export function noteOwnLabel(f: Factory, repo: string, issue: number, label: string): void {
+  let own = ownLabels.get(f.github);
+  if (own === undefined) ownLabels.set(f.github, (own = new Set()));
+  own.add(`${repo}#${issue} ${label}`);
+}
+
 /**
  * Whether the factory may act on `label` on `issue`: "yes", "no" (it got its comment once), or
  * "unknown" when GitHub can't answer, with a warning, so one issue can't stop the others.
  */
 export async function mayActOn(f: Factory, repo: string, issue: number, label: string): Promise<"yes" | "no" | "unknown"> {
+  if (ownLabels.get(f.github)?.delete(`${repo}#${issue} ${label}`)) return "yes";
   try {
     if (await trusted(f.github, repo, issue, label)) return "yes";
     if (await noteUntrusted(f.github, repo, issue, label)) f.log(`${repo}#${issue} ignored: ${label} added without write access`);

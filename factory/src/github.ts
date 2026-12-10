@@ -4,7 +4,8 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-export interface Issue { number: number; title: string; body: string; createdAt: string; labels: string[] }
+/** `author`: the login that opened it, when listed (a deleted account has none). */
+export interface Issue { number: number; title: string; body: string; createdAt: string; labels: string[]; author?: string }
 
 export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 
@@ -20,6 +21,8 @@ export interface GitHub {
    * then links it as a sub-issue of `parent` (two `gh api` calls). intake.ts and the question step call this.
    */
   createIssue(repo: string, title: string, body: string, labels: string[], parent?: number): Promise<{ number: number; url: string }>;
+  /** Links `child` as a sub-issue of `parent`: two `gh api` calls (its id, then the link). */
+  addSubIssue(repo: string, parent: number, child: number): Promise<void>;
   /** `parent`'s sub-issues, open and closed: one `gh api` call per 100. */
   subIssues(repo: string, parent: number): Promise<SubIssue[]>;
   /** Closes `issue`, with `comment` posted on it if given: one `gh issue close` call. */
@@ -63,12 +66,18 @@ async function gh(args: string[]): Promise<string> {
   return stdout;
 }
 
+async function addSubIssue(repo: string, parent: number, child: number): Promise<void> {
+  // The sub-issue API takes the child's REST id, not its number; -F sends it as an integer.
+  const { id } = JSON.parse(await gh(["api", `repos/${repo}/issues/${child}`])) as { id: number };
+  await gh(["api", `repos/${repo}/issues/${parent}/sub_issues`, "-X", "POST", "-F", `sub_issue_id=${id}`]);
+}
+
 export function createGitHub(): GitHub {
   return {
     async issuesWithLabel(repo, label, state = "open") {
-      const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt,labels", "--limit", "1000"]);
-      type Listed = Omit<Issue, "labels"> & { labels: { name: string }[] };
-      return (JSON.parse(out) as Listed[]).map((i) => ({ ...i, labels: i.labels.map((l) => l.name) }));
+      const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt,labels,author", "--limit", "1000"]);
+      type Listed = Omit<Issue, "labels" | "author"> & { labels: { name: string }[]; author?: { login: string } | null };
+      return (JSON.parse(out) as Listed[]).map(({ author, ...i }) => ({ ...i, labels: i.labels.map((l) => l.name), ...(author?.login ? { author: author.login } : {}) }));
     },
     async createIssue(repo, title, body, labels, parent) {
       // `--flag=value` keeps a title or body that starts with "-" from being read as a flag.
@@ -77,13 +86,10 @@ export function createGitHub(): GitHub {
       const url = (await gh(args)).trim().split("\n").at(-1)!;
       const number = /\/issues\/(\d+)$/.exec(url)?.[1];
       if (number === undefined) throw new Error(`gh issue create printed no issue URL: ${url}`);
-      if (parent !== undefined) {
-        // The sub-issue API takes the child's REST id, not its number; -F sends it as an integer.
-        const { id } = JSON.parse(await gh(["api", `repos/${repo}/issues/${number}`])) as { id: number };
-        await gh(["api", `repos/${repo}/issues/${parent}/sub_issues`, "-X", "POST", "-F", `sub_issue_id=${id}`]);
-      }
+      if (parent !== undefined) await addSubIssue(repo, parent, Number(number));
       return { number: Number(number), url };
     },
+    addSubIssue,
     async subIssues(repo, parent) {
       type Listed = { number: number; state: string; labels: { name: string }[]; body: string | null };
       const subs: SubIssue[] = [];

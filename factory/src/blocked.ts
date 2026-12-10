@@ -23,22 +23,24 @@ function retryHow(f: Factory, stage: Stage | null): string {
 }
 
 /**
- * A run that ended with a report its stage doesn't expect (a ready issue or request ending
- * QUESTIONS, a spec ending DONE): blocked with one comment quoting the line, the same order as below.
+ * A run that ended with a report line the factory won't act on, for the reason `why`: one its stage
+ * doesn't expect (a ready issue or request ending QUESTIONS, a spec ending DONE or BLOCKED), or a
+ * QUESTIONS line naming issues that aren't questions. Blocked with one comment quoting the line and
+ * saying why, in the same order as below.
  */
-export async function settleUnexpected(f: Factory, a: EndedRun, line: string): Promise<void> {
+export async function settleUnexpected(f: Factory, a: EndedRun, line: string, why: string): Promise<void> {
   const { blocked, building } = f.config.labels;
   await f.github.setLabels(a.repo, a.issue, [blocked], [building]);
   try {
-    await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with a report this stage doesn't expect:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage)}.\n\nLog: \`${a.run.logFile}\``);
+    await f.github.comment(a.repo, a.issue, `shipit-factory: the run ended with this report, and ${why}:\n\n${fenced(line)}\n\nTo retry, ${retryHow(f, a.stage)}.\n\nLog: \`${a.run.logFile}\``);
   } catch (err) {
     f.warn(`${a.repo}#${a.issue} couldn't comment why it's blocked: ${(err as Error).message}`);
   }
-  f.warn(`${a.repo}#${a.issue} ended with an unexpected report (${line}); marked ${blocked}; log ${a.run.logFile}`);
+  f.warn(`${a.repo}#${a.issue} ended with ${line} (${why}); marked ${blocked}; log ${a.run.logFile}`);
 }
 
 /** `text` in a fence longer than any backtick run in it, so the text can't close it. */
-function fenced(text: string): string {
+export function fenced(text: string): string {
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(4, longest + 1));
   return `${fence}\n${text}\n${fence}`;

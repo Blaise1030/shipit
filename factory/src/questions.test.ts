@@ -8,7 +8,7 @@ import { UNTRUSTED_MARKER } from "./trust.ts";
 const LABELS = { ...DEFAULT_LABELS, request: "q:request", spec: "q:spec", building: "q:building", blocked: "q:blocked", question: "q:question", answered: "q:answered" };
 const MARKER = "<!-- shipit-factory:question -->";
 
-type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: string[]; actors: Record<string, string> };
+type FakeIssue = Issue & { state: "OPEN" | "CLOSED"; parent?: number; comments: string[]; actors: Record<string, string | null> };
 
 const issue = (number: number, labels: string[], over: Partial<FakeIssue> = {}): FakeIssue =>
   ({ number, title: `#${number}`, body: "", createdAt: `2026-12-0${number % 9 + 1}T00:00:00Z`, labels, state: "OPEN", comments: [], actors: {}, ...over });
@@ -20,10 +20,14 @@ function config(concurrency = 2): FactoryConfig {
   };
 }
 
-/** One repo's issues in memory, with sub-issues, closing and creating; who added each label is `actors` (default `owner`, an admin). */
+/**
+ * One repo's issues in memory, with sub-issues, closing and creating; who added each label is `actors`
+ * (default `owner`, an admin; null: the events feed doesn't show it yet). `fail` makes the named calls throw.
+ */
 function memoryGitHub(issues: FakeIssue[]) {
   const created: { title: string; body: string; labels: string[]; parent?: number }[] = [];
   const closed: number[] = [];
+  const fail = new Set<string>();
   const find = (n: number) => issues.find((i) => i.number === n)!;
   const github: GitHub = {
     async issuesWithLabel(_repo, label) {
@@ -36,10 +40,16 @@ function memoryGitHub(issues: FakeIssue[]) {
     async createIssue(_repo, title, body, labels, parent) {
       const number = Math.max(...issues.map((i) => i.number)) + 1;
       created.push({ title, body, labels, parent });
-      issues.push(issue(number, labels, { title, body, parent }));
+      issues.push(issue(number, labels, { title, body, author: "factory-bot" }));
+      if (parent !== undefined) await github.addSubIssue("acme/widget", parent, number);
       return { number, url: `https://github.com/acme/widget/issues/${number}` };
     },
+    async addSubIssue(_repo, parent, child) {
+      if (fail.has("addSubIssue")) throw new Error("HTTP 502");
+      find(child).parent = parent;
+    },
     async subIssues(_repo, parent) {
+      if (fail.has(`subIssues ${parent}`)) throw new Error("HTTP 502");
       return issues.filter((i) => i.parent === parent).map((i) => ({ number: i.number, state: i.state, labels: i.labels, body: i.body }));
     },
     async closeIssue(_repo, n, comment) {
@@ -52,11 +62,11 @@ function memoryGitHub(issues: FakeIssue[]) {
     linkedPr: async () => null,
     missingLabels: async () => [],
     createLabels: async () => {},
-    labelActor: async (_repo, n, label) => find(n).actors[label] ?? "owner",
+    labelActor: async (_repo, n, label) => (label in find(n).actors ? find(n).actors[label]! : "owner"),
     viewer: async () => "factory-bot",
     permission: async (_repo, user) => (user === "mallory" ? "read" : "admin"),
   };
-  return { github, issues, created, closed, find };
+  return { github, issues, created, closed, find, fail };
 }
 
 /** Deps with no git or claude; each run ends when the test calls `end(<n>, result)`. */
@@ -172,11 +182,25 @@ describe("open questions hold a stage; answers move it on", () => {
     expect(requests.filter((r) => r.issue === 7)).toHaveLength(0);
   });
 
-  it("F4.2: runs a spec again once its questions are closed, with Answers: naming every closed question", async () => {
+  it("F9: a question closed without answered from a collaborator still holds its stage and isn't named in Answers", async () => {
+    const gh = memoryGitHub([
+      // Closed by someone, never answered.
+      issue(7, [LABELS.spec]), issue(8, [LABELS.question], { parent: 7, state: "CLOSED" }),
+      // Answered by a read-only user, then closed.
+      issue(10, [LABELS.request]), issue(11, [LABELS.question, LABELS.answered], { parent: 10, state: "CLOSED", actors: { [LABELS.answered]: "mallory" } }),
+      // Answered by a collaborator and closed: runs, naming only that one.
+      issue(12, [LABELS.spec]), issue(13, [LABELS.question, LABELS.answered], { parent: 12, state: "CLOSED" }),
+    ]);
+    const { d, requests } = deps(gh.github);
+    await poll(createFactory(config(3), d));
+    expect(requests.map((r) => [r.issue, r.prompt.split("\n").at(-1)])).toEqual([[12, "Answers: #13"]]);
+  });
+
+  it("F4.2: runs a spec again once its questions are closed, with Answers: naming every answered question", async () => {
     const gh = memoryGitHub([
       issue(7, [LABELS.spec]),
       issue(8, [LABELS.question, LABELS.answered], { parent: 7 }),
-      issue(9, [LABELS.question], { parent: 7, state: "CLOSED" }),
+      issue(9, [LABELS.question, LABELS.answered], { parent: 7, state: "CLOSED" }),
       // A closed sub-issue that isn't a question isn't an answer.
       issue(12, ["bug"], { parent: 7, state: "CLOSED" }),
     ]);
@@ -221,20 +245,38 @@ describe("a spec run (F3.3, F3.4)", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("blocks a spec run whose QUESTIONS line names an issue that isn't an open question sub-issue, so it can't rerun every poll", async () => {
+  it("blocks a spec run whose QUESTIONS line names an issue that isn't a question sub-issue, so it can't rerun every poll; says which", async () => {
     const gh = memoryGitHub([issue(7, [LABELS.spec]), issue(8, [LABELS.question], { parent: 7 }), issue(9, ["bug"], { parent: 7 })]);
     const { d, requests, end } = deps(gh.github);
     d.warn = () => {};
     const factory = createFactory(config(), d);
-    // #8 starts closed, so #7 runs; the run then reopens nothing and names #8, #9 and #30.
+    // #8 starts closed and answered, so #7 runs; the run then names #8, #9 (not a question) and #30 (not a sub-issue).
     gh.find(8).state = "CLOSED";
+    gh.find(8).labels.push(LABELS.answered);
     await poll(factory);
     end(7, { kind: "questions", issues: [8, 9, 30] });
     await poll(factory);
     await poll(factory);
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.blocked]);
-    expect(gh.find(7).comments.join("\n")).toContain("QUESTIONS: #8, #9, #30");
+    expect(gh.find(7).comments).toHaveLength(1);
+    expect(gh.find(7).comments[0]).toContain("QUESTIONS: #8, #9, #30");
+    expect(gh.find(7).comments[0]).toMatch(/#9, #30 .*n't question sub-issues of #7/);
     expect(requests).toHaveLength(1);
+  });
+
+  it("a question the owner answered while the spec run was still going doesn't block it: the next run gets its answer", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.spec])]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    // shipkit opens #8; the owner answers it before the run ends, and a poll closes it.
+    gh.issues.push(issue(8, [LABELS.question, LABELS.answered], { parent: 7 }));
+    await poll(factory);
+    expect(gh.find(8).state).toBe("CLOSED");
+    end(7, { kind: "questions", issues: [8] });
+    await poll(factory);
+    expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
+    expect(requests.map((r) => r.prompt.split("\n").at(-1))).toEqual([expect.stringMatching(/^Labels:/), "Answers: #8"]);
   });
 
   it("F3.1: a request ending too big becomes a spec, and the next poll runs /shipkit spec on it", async () => {
@@ -281,7 +323,7 @@ describe("a spec run (F3.3, F3.4)", () => {
 
 describe("resume a stage (F2.3)", () => {
   it("F2.3: runs a spec left building again on the first poll with its stage's prompt and Answers line, labels unchanged", async () => {
-    const gh = memoryGitHub([issue(7, [LABELS.spec, LABELS.building]), issue(8, [LABELS.question], { parent: 7, state: "CLOSED" })]);
+    const gh = memoryGitHub([issue(7, [LABELS.spec, LABELS.building]), issue(8, [LABELS.question, LABELS.answered], { parent: 7, state: "CLOSED" })]);
     const { d, requests } = deps(gh.github);
     await poll(createFactory(config(), d));
     expect(requests).toHaveLength(1);
@@ -289,5 +331,63 @@ describe("resume a stage (F2.3)", () => {
       `/shipkit spec #7\n\n${ORCHESTRATOR_SENTENCE} ${SHIPKIT_LINE}\nLabels: ready=${LABELS.ready} question=${LABELS.question}\nAnswers: #8`,
     );
     expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
+  });
+});
+
+describe("when GitHub fails or lags", () => {
+  it("rule 7: a question whose sub-issue link failed is found and linked on the retry, not created again", async () => {
+    const gh = memoryGitHub([issue(10, [LABELS.request])]);
+    const { d, end } = deps(gh.github);
+    const warnings: string[] = [];
+    d.warn = (line) => { warnings.push(line); };
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    end(10, unclear("Given a, when b, then c"));
+    gh.fail.add("addSubIssue");
+    await poll(factory);
+    expect(gh.created).toHaveLength(1);
+    expect(gh.find(10).labels).toEqual([LABELS.request, LABELS.building]);
+    expect(warnings.join("\n")).toMatch(/#10/);
+    gh.fail.delete("addSubIssue");
+    await poll(factory);
+    expect(gh.created).toHaveLength(1);
+    expect(gh.issues.filter((i) => i.parent === 10).map((i) => i.number)).toEqual([11]);
+    expect(gh.find(10).labels).toEqual([LABELS.request]);
+  });
+
+  it("one ended run's GitHub failure doesn't stop the others being finished, or the poll's claims", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.spec]), issue(8, [LABELS.ready]), issue(9, [LABELS.ready], { createdAt: "2026-12-10T00:00:00Z" })]);
+    const { d, requests, end } = deps(gh.github);
+    d.warn = () => {};
+    const factory = createFactory(config(2), d);
+    await poll(factory);
+    end(7, { kind: "questions", issues: [20] });
+    end(8, { kind: "done", prUrl: "https://github.com/acme/widget/pull/8" });
+    gh.fail.add("subIssues 7");
+    await poll(factory);
+    expect(gh.find(8).labels).toEqual([LABELS.inReview]);
+    expect(gh.find(7).labels).toEqual([LABELS.spec, LABELS.building]);
+    // #8's slot went to #9 in the same poll; #7 keeps its slot until it can be finished.
+    expect(requests.map((r) => r.issue)).toEqual([7, 8, 9]);
+  });
+
+  it("claims a spec the factory just labelled even when the events feed doesn't show that label yet, without an untrusted comment", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.request])]);
+    const { d, requests, end } = deps(gh.github);
+    const factory = createFactory(config(), d);
+    await poll(factory);
+    gh.find(7).actors[LABELS.spec] = null;
+    end(7, { kind: "blocked", line: "BLOCKED: too big, 2 outcomes (a, b); run /shipkit #7" });
+    await poll(factory);
+    expect(requests.map((r) => r.prompt.split("\n")[0])).toEqual(["/buildkit #7", "/shipkit spec #7"]);
+    expect(gh.find(7).comments).toEqual([]);
+  });
+
+  it("F9: a spec label nobody visible added (not the factory this run) still gets the untrusted comment", async () => {
+    const gh = memoryGitHub([issue(7, [LABELS.spec], { actors: { [LABELS.spec]: null } })]);
+    const { d, requests } = deps(gh.github);
+    await poll(createFactory(config(), d));
+    expect(requests).toEqual([]);
+    expect(gh.find(7).comments.filter((c) => c.includes(UNTRUSTED_MARKER))).toHaveLength(1);
   });
 });

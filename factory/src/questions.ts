@@ -1,10 +1,14 @@
-// Questions (intake spec § The stages, rules 1, 2 and 7; F3.2, F3.5, F4.1, F4.2). A question is an
-// open sub-issue with the question label, and nothing else (rule 1): while a request or spec has one,
-// it isn't claimed. The owner answers in a comment and adds answered; the factory closes the question
-// once a collaborator added that label (F9), and the stage's next run names every closed question.
+// Questions (intake spec § The stages, rules 1, 2 and 7; F3.2, F3.5, F4.1, F4.2). A question is a
+// sub-issue with the question label: while a request or spec has an open one, it isn't claimed. The
+// owner answers in a comment and adds answered; the factory closes the question once a collaborator
+// added that label (F9), and the stage's next run names every answered question. Anyone with triage
+// access can close an issue, so a closed question counts as answered only with a trusted answered
+// label; until then it holds its stage like an open one.
+import { fenced } from "./blocked.ts";
+import type { Labels } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import type { Factory } from "./poll.ts";
-import { mayActOn } from "./trust.ts";
+import { mayActOn, trusted } from "./trust.ts";
 
 /** Marks the question the factory opens for a request's unclear criteria (F3.2): how a retry finds it. */
 export const QUESTION_MARKER = "<!-- shipit-factory:question -->";
@@ -12,19 +16,35 @@ export const QUESTION_MARKER = "<!-- shipit-factory:question -->";
 /** GitHub refuses an issue body over 65,536 characters; this leaves room for the rest of it. */
 const MAX_PROPOSAL_CHARS = 60_000;
 
-/** `issue`'s question sub-issues: the open ones it waits on, and the closed ones that answer it. */
-export async function questionsOf(gh: GitHub, repo: string, issue: number, question: string): Promise<{ open: number[]; answered: number[] }> {
-  const questions = (await gh.subIssues(repo, issue)).filter((s) => s.labels.includes(question));
-  return {
-    open: questions.filter((s) => s.state === "OPEN").map((s) => s.number),
-    answered: questions.filter((s) => s.state === "CLOSED").map((s) => s.number).sort((a, b) => a - b),
-  };
+export interface Questions {
+  /** Open question sub-issues. */
+  open: number[];
+  /** Closed ones without answered from a collaborator or the factory: they hold the stage like open ones. */
+  unanswered: number[];
+  /** Closed ones a collaborator (or the factory) marked answered: the run's `Answers:` line. */
+  answered: number[];
 }
 
-/** Whether every issue a QUESTIONS report names is an open question sub-issue of the run's issue. A gh failure throws: the run stays active and the next poll tries again. */
-export async function namesOpenQuestions(f: Factory, a: { repo: string; issue: number }, named: number[]): Promise<boolean> {
-  const { open } = await questionsOf(f.github, a.repo, a.issue, f.config.labels.question);
-  return named.every((n) => open.includes(n));
+/** `issue`'s question sub-issues. Reads who added answered on each closed one (trust.ts); a gh failure throws. */
+export async function questionsOf(gh: GitHub, repo: string, issue: number, labels: Pick<Labels, "question" | "answered">): Promise<Questions> {
+  const out: Questions = { open: [], unanswered: [], answered: [] };
+  const subs = (await gh.subIssues(repo, issue)).filter((s) => s.labels.includes(labels.question)).sort((a, b) => a.number - b.number);
+  for (const s of subs) {
+    if (s.state === "OPEN") out.open.push(s.number);
+    else if (s.labels.includes(labels.answered) && (await trusted(gh, repo, s.number, labels.answered))) out.answered.push(s.number);
+    else out.unanswered.push(s.number);
+  }
+  return out;
+}
+
+/**
+ * The issues a QUESTIONS report names that aren't question sub-issues of the run's issue, open or
+ * closed (an owner may answer one before the run ends). A gh failure throws: the run stays active.
+ */
+export async function notQuestionsOf(f: Factory, a: { repo: string; issue: number }, named: number[]): Promise<number[]> {
+  const { question } = f.config.labels;
+  const questions = new Set((await f.github.subIssues(a.repo, a.issue)).filter((s) => s.labels.includes(question)).map((s) => s.number));
+  return named.filter((n) => !questions.has(n));
 }
 
 /**
@@ -54,23 +74,32 @@ export async function closeAnswered(f: Factory): Promise<void> {
   }
 }
 
+/** Marks which issue a factory question is for, so a question whose sub-issue link failed can be found. */
+const questionFor = (issue: number) => `<!-- shipit-factory:question-for #${issue} -->`;
+
 /**
  * F3.2: makes sure `issue` has one open question holding `proposal`, for the owner to confirm or
- * correct. Rule 7: an open sub-issue that already carries the marker (a retry after a crash) is
- * reused, so creating comes before relabelling and a retry never opens a second one.
+ * correct. Rule 7: an open marked sub-issue (a retry after a crash) is reused, so creating comes
+ * before relabelling and a retry never opens a second one. One the factory created but couldn't link
+ * (the link is a second call) is found by its markers and linked now; only the factory's own counts,
+ * so nobody can plant a question for it to adopt.
  */
 export async function askCriteria(f: Factory, repo: string, issue: number, proposal: string): Promise<number> {
   const { question, answered } = f.config.labels;
   const existing = (await f.github.subIssues(repo, issue)).find((s) => s.state === "OPEN" && s.labels.includes(question) && s.body.includes(QUESTION_MARKER));
   if (existing !== undefined) return existing.number;
+  const me = (await f.github.viewer()).toLowerCase();
+  const orphan = (await f.github.issuesWithLabel(repo, question))
+    .find((i) => i.body.includes(questionFor(issue)) && i.author?.toLowerCase() === me);
+  if (orphan !== undefined) {
+    await f.github.addSubIssue(repo, issue, orphan.number);
+    return orphan.number;
+  }
   const text = proposal.length > MAX_PROPOSAL_CHARS ? `${proposal.slice(0, MAX_PROPOSAL_CHARS)}…` : proposal;
-  // A fence longer than any backtick run in the text, so the text can't close it.
-  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = "`".repeat(Math.max(3, longest + 1));
   const body = [
-    QUESTION_MARKER,
+    `${QUESTION_MARKER}\n${questionFor(issue)}`,
     `#${issue} isn't clear enough to build yet. Its build proposed these acceptance criteria:`,
-    `${fence}\n${text}\n${fence}`,
+    fenced(text),
     `Confirm or correct them in a comment, then add the \`${answered}\` label. The factory then builds #${issue} with your answer.`,
   ].join("\n\n");
   const created = await f.github.createIssue(repo, `Confirm the acceptance criteria for #${issue}`, body, [question], issue);
