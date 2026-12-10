@@ -118,6 +118,7 @@ export async function claimOldest(f: Factory): Promise<void> {
   const taken = new Set([...f.claimed, ...f.active].map((c) => `${c.repo}#${c.issue}`));
   for (const w of await oldestFirst(f, ready, request, spec, plan, tracking)) {
     if (taken.has(`${w.repo}#${w.issue}`)) continue;
+    if (f.held?.(w.repo, w.issue)) continue; // F2.8: a Terminal session is in its worktree
     const conflict = conflicting(w.labels, f.config);
     if (conflict.length) { await noteConflict(f, w, conflict); continue; }
     const stage: Stage | null = stageOf(w.labels, f.config);

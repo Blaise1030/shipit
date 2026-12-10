@@ -4,6 +4,9 @@
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field.tsx";
+import { Input } from "@/components/ui/input.tsx";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select.tsx";
 import { fetchTerminal, postTerminal, TokenRejected, type TerminalInfo } from "./lib/api.ts";
 
 /** What a closed websocket means when `claude` didn't say it exited (F3.4: 1012 is the server stopping). */
@@ -14,14 +17,18 @@ function closeMessage(code: number): string {
   return "The connection to the session closed";
 }
 
+/** The model list's first entry is the default (no flag); `Other…` is a full ID typed in (F2.1b). */
+const OTHER = "Other…";
+
 interface Live { close(): void }
 
 export default function TerminalTab({ token, onRejected }: { token: string; onRejected: () => void }) {
-  const folderId = useId();
-  const modelId = useId();
+  const idLabel = useId();
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [folder, setFolder] = useState("");
+  const [model, setModel] = useState("");
+  const [otherId, setOtherId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
@@ -36,6 +43,7 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
         if (!alive.current) return;
         setInfo(got);
         setFolder(got.folders[0] ?? "");
+        setModel(got.models[0] ?? "");
       },
       (err: Error) => {
         if (!alive.current) return;
@@ -47,13 +55,17 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
     return () => { alive.current = false; live.current?.close(); };
   }, [token, onRejected]);
 
+  const isDefault = info !== null && model === info.models[0];
+  /** What the server is asked to pass as `--model`: nothing for the default, the typed ID for Other…. */
+  const chosenModel = isDefault ? null : model === OTHER ? otherId.trim() : model;
+
   async function start() {
     live.current?.close();
     live.current = null;
     setBusy(true);
     setMessage(null);
     try {
-      const made = await postTerminal(token, folder);
+      const made = await postTerminal(token, folder, chosenModel);
       if (!alive.current) return;
       if ("error" in made) return void setMessage(made.error);
       const [{ Terminal }, { FitAddon }] = await Promise.all([import("@xterm/xterm"), import("@xterm/addon-fit")]);
@@ -90,6 +102,9 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
         } else if (msg.type === "exit") {
           exited = true;
           setMessage(`Session ended (exit ${msg.code})`);
+        } else if (msg.type === "idle") {
+          exited = true; // the server's reason, so the generic close message doesn't replace it (F2.6b)
+          setMessage("Session ended: no input or output for 30 minutes");
         } else if (msg.type === "error") {
           failed = true;
           setMessage(msg.message ?? "The session failed to start");
@@ -115,26 +130,36 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
   if (loadError !== null) return <p role="alert" className="text-sm text-red-700">Can't read the terminal's settings: {loadError}</p>;
   if (info === null) return <p className="text-sm text-slate-500">Loading…</p>;
 
-  const field = "rounded-md border border-slate-300 bg-white px-2 py-1 text-sm";
+  const shown_command = chosenModel === null ? info.command : `${info.command} --model ${model === OTHER && chosenModel === "" ? "<model ID>" : chosenModel}`;
   return (
     <div className="flex flex-col gap-3">
       {!info.available && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3">Terminal unavailable: {info.reason}</p>}
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={folderId} className="text-sm font-medium text-slate-700">Folder</label>
-          <select id={folderId} value={folder} onChange={(e) => setFolder(e.target.value)} className={field} disabled={busy}>
-            {info.folders.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={modelId} className="text-sm font-medium text-slate-700">Model</label>
-          <select id={modelId} defaultValue={info.models[0]} className={field} disabled={busy}>
-            {info.models.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </div>
-        <Button onClick={() => void start()} disabled={!info.available || folder === "" || busy}>Start</Button>
+        <FieldGroup className="flex-row flex-wrap items-end">
+          <Field className="w-auto">
+            <FieldLabel id={`${idLabel}-folder`}>Folder</FieldLabel>
+            <Select items={info.folders} value={folder} onValueChange={(v) => setFolder(v as string)} disabled={busy}>
+              <SelectTrigger aria-labelledby={`${idLabel}-folder`}><SelectValue /></SelectTrigger>
+              <SelectContent>{info.folders.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          <Field className="w-auto">
+            <FieldLabel id={`${idLabel}-model`}>Model</FieldLabel>
+            <Select items={info.models} value={model} onValueChange={(v) => setModel(v as string)} disabled={busy}>
+              <SelectTrigger aria-labelledby={`${idLabel}-model`}><SelectValue /></SelectTrigger>
+              <SelectContent>{info.models.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+          {model === OTHER && (
+            <Field className="w-auto">
+              <FieldLabel htmlFor={`${idLabel}-id`}>Model ID</FieldLabel>
+              <Input id={`${idLabel}-id`} value={otherId} onChange={(e) => setOtherId(e.target.value)} placeholder="claude-opus-5-5" disabled={busy} />
+            </Field>
+          )}
+        </FieldGroup>
+        <Button onClick={() => void start()} disabled={!info.available || folder === "" || busy || (model === OTHER && chosenModel === "")}>Start</Button>
       </div>
-      <p className="text-sm text-slate-600">Runs <code className="rounded bg-slate-100 px-1">{info.command}</code> in the folder.</p>
+      <p className="text-sm text-slate-600">Runs <code className="rounded bg-slate-100 px-1">{shown_command}</code> in the folder.</p>
       {message !== null && <p role="status" className="text-sm text-slate-800">{message}</p>}
       <div ref={container} hidden={!shown} className="h-[28rem] w-full overflow-hidden rounded-lg bg-black p-2" data-testid="terminal" />
     </div>

@@ -64,8 +64,8 @@ test("a session runs claude in the watched repo, and ends with the page; a fourt
     const blocked: string[] = [];
     page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) blocked.push(m.text().slice(0, 120)); });
     await openTerminalTab(page, url);
-    await expect(page.getByLabel("Folder")).toHaveValue(h.repo);
-    await expect(page.getByLabel("Model")).toHaveValue("Default");
+    await expect(page.getByRole("combobox", { name: "Folder" })).toHaveText(h.repo);
+    await expect(page.getByRole("combobox", { name: "Model" })).toHaveText("Default");
     await expect(page.getByText("claude", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Start" }).click();
     const screen = page.getByTestId("terminal");

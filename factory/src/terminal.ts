@@ -3,13 +3,14 @@
 // with write tools on the owner's machine, so every way in is checked (F3) and nothing the client sends
 // picks what runs: the program, its argv and its environment are fixed here, the folder comes from a list.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, statSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import type { Factory } from "./poll.ts";
+import { worktreePath, type Factory } from "./poll.ts";
+import { repoSlug } from "./runner.ts";
 
 export interface Pty {
   pid: number;
@@ -32,7 +33,20 @@ export interface TerminalOptions {
   holdMs?: number;
   authMs?: number;
   killGraceMs?: number;
+  /** F2.6b: how long a session may be idle (30 minutes), and the timers that time it: a test injects a clock it winds by hand. */
+  idleMs?: number;
+  clock?: Clock;
 }
+
+export interface Clock {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+/** The real clock; its timers don't keep the factory alive. */
+const realClock: Clock = {
+  setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); t.unref(); return t; },
+  clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
 
 export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; command: string; models: string[] }
 export interface Reply { status: number; body: unknown }
@@ -52,6 +66,11 @@ const MAX_AUTH_BYTES = 4096;
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 const COMMAND = "claude";
 const DEFAULT_MODEL = "Default";
+/** F2.1b: the models the tab offers; `Other…` is a full ID typed in, and only the ID reaches the server. */
+const MODELS = [DEFAULT_MODEL, "opus", "sonnet", "haiku", "Other…"];
+/** F2.1b: a model name or full ID. It starts with a letter or digit, so it can never read as a flag. */
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const BUILD_RUNNING = "a build is running in this worktree";
 
 /** F2.5: the only variables a session gets. TERM is set, not copied; everything else (cloud keys, TABSH_*) is left out. */
 const ENV_ALLOWED = /^(PATH|HOME|USER|SHELL|LANG|LC_[A-Z_]*|TMPDIR|XDG_[A-Z_]*|GH_TOKEN|GITHUB_TOKEN|ANTHROPIC_[A-Z0-9_]*|CLAUDE_[A-Z0-9_]*)$/;
@@ -120,6 +139,12 @@ interface Session {
   ws: WebSocket | null;
   pty: Pty | null;
   exited: boolean;
+  /** F2.8: the issue whose worktree this session is in; null for a watched repo's own path. */
+  hold: { repo: string; issue: number } | null;
+  /** The model's argv: `--model <name>`, or nothing for the default (F2.2). */
+  args: string[];
+  /** F2.6b: the idle timer, from the injected clock. */
+  idle: unknown;
   /** The hold on the slot while no websocket has come (F3.5), then the time to authenticate (F3.2). */
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -128,6 +153,8 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   const holdMs = opts.holdMs ?? 30_000;
   const authMs = opts.authMs ?? 5_000;
   const killGraceMs = opts.killGraceMs ?? 3_000;
+  const idleMs = opts.idleMs ?? 30 * 60_000;
+  const clock = opts.clock ?? realClock;
   const sessions = new Map<string, Session>();
   let stopped = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
@@ -137,8 +164,40 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     (err: unknown) => ({ spawn: null, reason: ((err as Error)?.message ?? String(err)).split("\n")[0]! }),
   );
   const env = () => opts.env ?? process.env;
-  const folders = () => f.config.repos.map((r) => r.path);
+  /** The factory's worktrees (F2.1b): `<worktreeRoot>/<owner>-<repo>/issue-<n>` folders of a watched repo, oldest issue first. */
+  const worktrees = () => {
+    const found: { path: string; repo: string; issue: number }[] = [];
+    for (const r of f.config.repos) {
+      let names: string[];
+      try {
+        names = readdirSync(join(f.config.worktreeRoot, repoSlug(r.github)), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+      } catch {
+        continue; // no worktrees yet
+      }
+      const issues = names.flatMap((n) => /^issue-([1-9][0-9]*)$/.exec(n)?.[1] ?? []).map(Number).sort((a, b) => a - b);
+      for (const issue of issues) found.push({ path: worktreePath(f.config, r.github, issue), repo: r.github, issue });
+    }
+    return found;
+  };
+  const folders = () => [...f.config.repos.map((r) => r.path), ...worktrees().map((w) => w.path)];
+  // F2.8: the poll and cleanup ask whether a session is open in an issue's worktree.
+  f.held = (repo, issue) => [...sessions.values()].some((s) => s.hold?.repo === repo && s.hold.issue === issue);
 
+  const clearIdle = (s: Session) => {
+    if (s.idle !== null) clock.clearTimeout(s.idle);
+    s.idle = null;
+  };
+  /** F2.6b: input or output restarts the idle time; at the end of it the session is killed and the page told. */
+  const touch = (s: Session, ws: WebSocket) => {
+    if (s.pty === null || s.exited) return;
+    clearIdle(s);
+    s.idle = clock.setTimeout(() => {
+      s.idle = null;
+      send(ws, JSON.stringify({ type: "idle" }), false);
+      ws.close(1000, "idle");
+      end(s);
+    }, idleMs);
+  };
   const clearTimer = (s: Session) => {
     if (s.timer !== null) clearTimeout(s.timer);
     s.timer = null;
@@ -151,6 +210,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   /** Ends a session: frees its slot at once if it never ran, else when its process exits. */
   const end = (s: Session) => {
     clearTimer(s);
+    clearIdle(s);
     if (s.pty === null || s.exited) {
       drop(s);
       return;
@@ -182,7 +242,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     let pty: Pty;
     try {
       // F2.2: the program, its argv and its folder are fixed here; no shell, no command string.
-      pty = spawn(claude, [], { cwd: s.folder, env: terminalEnv(env()), cols: clamp(first.cols, 80), rows: clamp(first.rows, 24) });
+      pty = spawn(claude, s.args, { cwd: s.folder, env: terminalEnv(env()), cols: clamp(first.cols, 80), rows: clamp(first.rows, 24) });
     } catch (err) {
       f.warn(`Terminal: ${COMMAND} didn't start in ${s.folder}: ${(err as Error).message}`);
       send(ws, JSON.stringify({ type: "error", message: `${COMMAND} didn't start: ${(err as Error).message}` }), false);
@@ -190,14 +250,16 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
       return end(s);
     }
     s.pty = pty;
-    pty.onData((data) => send(ws, Buffer.from(data, "utf8"), true));
+    pty.onData((data) => { touch(s, ws); send(ws, Buffer.from(data, "utf8"), true); });
     pty.onExit(({ exitCode }) => {
       s.exited = true;
+      clearIdle(s);
       drop(s);
       send(ws, JSON.stringify({ type: "exit", code: exitCode }), false);
       ws.close(1000, "exited");
     });
     send(ws, JSON.stringify({ type: "ready" }), false);
+    touch(s, ws);
   }
 
   function connection(s: Session, ws: WebSocket): void {
@@ -224,6 +286,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
         return;
       }
       if (s.pty === null || s.exited) return;
+      touch(s, ws);
       if (isBinary) {
         // A write to a PTY whose child just died may throw; that must not take the factory down.
         try {
@@ -251,7 +314,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   return {
     async info() {
       const { spawn, reason } = await loaded;
-      return { available: spawn !== null, ...(reason !== null ? { reason } : {}), folders: folders(), command: COMMAND, models: [DEFAULT_MODEL] };
+      return { available: spawn !== null, ...(reason !== null ? { reason } : {}), folders: folders(), command: COMMAND, models: MODELS };
     },
 
     async create(body) {
@@ -260,11 +323,18 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
       const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
       // F3.3: the browser can't pick a path or a model; both come from the lists.
       if (typeof b.folder !== "string" || !folders().includes(b.folder)) return { status: 400, body: { error: "folder: not one of the watched repos' paths" } };
-      if (b.model !== undefined && b.model !== null && b.model !== "" && b.model !== DEFAULT_MODEL) return { status: 400, body: { error: `model: only ${DEFAULT_MODEL}` } };
+      // F2.1b, F3.3: Default, an alias or a full ID; the pattern keeps it from ever reading as a flag.
+      const model = b.model === undefined || b.model === null || b.model === "" || b.model === DEFAULT_MODEL ? null : b.model;
+      if (model !== null && !(typeof model === "string" && MODEL_NAME.test(model))) {
+        return { status: 400, body: { error: "model: Default, opus, sonnet, haiku, or a model ID of letters, digits, '.', '_' and '-' (at most 64, starting with a letter or digit)" } };
+      }
       if (!statSync(b.folder, { throwIfNoEntry: false })?.isDirectory()) return { status: 400, body: { error: "folder: not a directory" } };
+      // F2.3: two agents in one worktree would collide, so one with a run in the queue's active set is refused.
+      const hold = worktrees().find((w) => w.path === b.folder) ?? null;
+      if (hold !== null && [...f.active, ...f.claimed].some((c) => c.repo === hold.repo && c.issue === hold.issue)) return { status: 422, body: { error: BUILD_RUNNING } };
       if (findOnPath(COMMAND, env().PATH) === null) return { status: 503, body: { error: `Terminal unavailable: ${COMMAND} is not on PATH` } };
       if (sessions.size >= MAX_SESSIONS) return { status: 429, body: { error: `${MAX_SESSIONS} sessions are already open` } };
-      const s: Session = { id: randomBytes(16).toString("hex"), folder: b.folder, ws: null, pty: null, exited: false, timer: null };
+      const s: Session = { id: randomBytes(16).toString("hex"), folder: b.folder, hold: hold === null ? null : { repo: hold.repo, issue: hold.issue }, args: model === null ? [] : ["--model", model], idle: null, ws: null, pty: null, exited: false, timer: null };
       // F3.5: the slot is held 30 seconds for the websocket.
       s.timer = setTimeout(() => end(s), holdMs);
       s.timer.unref();
