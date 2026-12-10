@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { selectTab } from "./selectTab.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { State } from "../../src/graph.ts";
 import App from "./App.tsx";
@@ -68,8 +69,7 @@ describe("F3.10: after an action", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    // Radix tabs switch on mousedown.
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Inbox" }), { button: 0 });
+    await act(async () => { selectTab("Inbox"); await vi.advanceTimersByTimeAsync(50); });
     const inbox = screen.getByRole("tabpanel", { name: "Inbox" });
     await act(async () => { fireEvent.click(within(inbox).getByRole("button", { name: "Approve" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
