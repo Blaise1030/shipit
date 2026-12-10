@@ -4,10 +4,11 @@
 // between a read and its write and no lock is needed. gh runs only through github.ts; `git` runs here, in
 // `cloneOrigin`, with a fixed argv and no shell.
 import { execFile } from "node:child_process";
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { accessSync, constants, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { isMap } from "./config.ts";
+import { expandHome, isMap } from "./config.ts";
 import { REPO_LIST_LIMIT, type RepoCatalog } from "./github.ts";
 import type { Factory } from "./poll.ts";
 import { checkRepo, describeState, keepState, keptState } from "./repoHealth.ts";
@@ -31,6 +32,9 @@ const ORIGIN_URLS = [
   new RegExp(`^https?://(?:[^@/]+@)?github\\.com/(${NAME})/(${NAME}?)(?:\\.git)?/?$`, "i"),
   new RegExp(`^(?:ssh://)?git@github\\.com[:/](${NAME})/(${NAME}?)(?:\\.git)?/?$`, "i"),
 ];
+
+/** Whether `s` has the shape of an `owner/name` (no value matching it can be read by gh as a flag). */
+export const isRepoName = (s: string): boolean => REPO_NAME.test(s) && !s.startsWith("-");
 
 const lower = (s: string) => s.toLowerCase();
 
@@ -107,6 +111,47 @@ export function watchedRepos(f: Factory): WatchedRepo[] {
       return { github: r.github, path: r.path, state: kept === undefined ? null : describeState(kept) };
     })
     .sort((a, b) => (lower(a.github) < lower(b.github) ? -1 : lower(a.github) > lower(b.github) ? 1 : 0));
+}
+
+/** F2.2: the most clone folders a search returns, the most folders it looks at, and the most `git` calls it runs at once. */
+export const MAX_CLONES = 3;
+export const MAX_FOLDERS = 100;
+export const GIT_AT_ONCE = 8;
+
+/** What one folder of a search is asked: the repo (lower case) it is the own top level of a clone of, else null. */
+export type CloneProbe = (folder: string) => Promise<string | null>;
+
+const cloneProbe: CloneProbe = async (folder) => ((await isCloneRoot(folder)) ? cloneOrigin(folder) : null);
+
+/**
+ * F2.2: the folders that are clones of `github`, looked for only one level inside the parent folders of the watched
+ * repos' paths and `<home>/Developer`: at most 100 folders looked at, 8 probed at a time, at most 3 returned. Only
+ * a match is returned, so the browser never learns of any other folder.
+ */
+export async function findClones(f: Pick<Factory, "configPath">, github: string, probe: CloneProbe = cloneProbe, home: string = homedir()): Promise<string[]> {
+  const parents = new Set([join(home, "Developer")]);
+  if (f.configPath !== undefined) for (const r of readSettings(f.configPath).repos) parents.add(dirname(resolve(expandHome(r.path))));
+  const folders: string[] = [];
+  for (const parent of parents) {
+    let names: string[];
+    try {
+      names = readdirSync(parent, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".")).map((e) => e.name).sort();
+    } catch {
+      continue;
+    }
+    for (const name of names) if (!folders.includes(join(parent, name))) folders.push(join(parent, name));
+  }
+  const queue = folders.slice(0, MAX_FOLDERS);
+  const found = new Set<string>();
+  const want = lower(github);
+  const worker = async () => {
+    for (let folder = queue.shift(); folder !== undefined; folder = queue.shift()) {
+      if (found.size >= MAX_CLONES) return;
+      if ((await probe(folder)) === want) found.add(folder);
+    }
+  };
+  await Promise.all(Array.from({ length: GIT_AT_ONCE }, worker));
+  return [...found].sort().slice(0, MAX_CLONES);
 }
 
 const bad = (field: "github" | "path", message: string): Reply => ({ status: 400, body: { field, error: `${field}: ${message}` } });

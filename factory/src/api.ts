@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { act } from "./actions.ts";
 import { emptyState } from "./graph.ts";
 import type { Factory } from "./poll.ts";
-import { addRepo, catalogOf, listGithubRepos, watchedRepos } from "./repos.ts";
+import { addRepo, catalogOf, findClones, isRepoName, listGithubRepos, watchedRepos } from "./repos.ts";
 import { createRequest } from "./requests.ts";
 import { busyRepos, readSettings, writeSettings, type Settings } from "./settings.ts";
 import { currentState } from "./status.ts";
@@ -155,6 +155,13 @@ async function postRepo(f: Factory, req: IncomingMessage, res: ServerResponse): 
   json(res, reply.status, reply.body);
 }
 
+/** GET /api/clones?github=owner/name (repos F2.2): the folders that are clones of that repo, at most 3; 400 for a malformed name. */
+async function getClones(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const github = new URL(req.url ?? "/", "http://localhost").searchParams.get("github");
+  if (github === null || !isRepoName(github)) return json(res, 400, { field: "github", error: "github: must be owner/name" });
+  json(res, 200, { folders: await findClones(f, github) });
+}
+
 /** GET /api/terminal: what the Terminal tab shows (F2.1a, F2.7). */
 async function getTerminal(t: Terminals, res: ServerResponse): Promise<void> {
   json(res, 200, await t.info());
@@ -175,6 +182,7 @@ const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
   "/api/requests": { POST: postRequest },
   "/api/actions": { POST: postAction },
   "/api/repos": { GET: (f, _req, res) => getRepos(f, res), POST: postRepo },
+  "/api/clones": { GET: getClones },
   "/api/github/repos": { GET: (f, _req, res) => getGithubRepos(f, res) },
   "/api/settings": { GET: (f, _req, res) => getSettings(f, res), PUT: putSettings },
 };

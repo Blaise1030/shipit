@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { GitHub, RepoCatalog } from "./github.ts";
 import { createFactory, type Factory } from "./poll.ts";
-import { addRepo, cloneOrigin, listGithubRepos, parseOrigin, watchedRepos } from "./repos.ts";
+import { addRepo, cloneOrigin, findClones, listGithubRepos, parseOrigin, watchedRepos } from "./repos.ts";
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "repos-")); });
@@ -295,5 +295,72 @@ describe("F2.5, F2.5a, F2.5b: a passing add", () => {
     const { f } = setup();
     delete f.configPath;
     expect(await addRepo(f, { github: "acme/gadget", path: clone("gadget", "https://github.com/acme/gadget.git") })).toMatchObject({ status: 404 });
+  });
+});
+
+describe("F2.2: finding the clone of a repo", () => {
+  /** A home folder with `Developer/<names>` and the watched repo's parent `<dir>/work` (zeta's path is `<dir>/work/zeta`). */
+  function layout(developer: string[], work: string[] = []) {
+    const home = join(dir, "home");
+    mkdirSync(home);
+    for (const n of developer) mkdirSync(join(home, "Developer", n), { recursive: true });
+    for (const n of work) mkdirSync(join(dir, "work", n), { recursive: true });
+    mkdirSync(join(dir, "work", "zeta"), { recursive: true });
+    const file = join(dir, "shipit.yml");
+    writeFileSync(file, YAML(join(dir, "work", "zeta")));
+    return { home, file };
+  }
+
+  it("looks only one level inside the watched repos' parent folders and ~/Developer", async () => {
+    const { home, file } = layout(["near"], ["sibling"]);
+    mkdirSync(join(home, "Developer", "near", "deeper"));
+    mkdirSync(join(home, "Elsewhere", "far"), { recursive: true });
+    mkdirSync(join(dir, "other", "far"), { recursive: true });
+    const seen: string[] = [];
+    await findClones({ configPath: file }, "acme/gadget", async (folder) => { seen.push(folder); return null; }, home);
+    expect(seen.sort()).toEqual([join(home, "Developer", "near"), join(dir, "work", "sibling"), join(dir, "work", "zeta")].sort());
+  });
+
+  it("looks at no more than 100 folders", async () => {
+    const { home, file } = layout(Array.from({ length: 80 }, (_, i) => `a${i}`), Array.from({ length: 80 }, (_, i) => `b${i}`));
+    let seen = 0;
+    await findClones({ configPath: file }, "acme/gadget", async () => { seen++; return null; }, home);
+    expect(seen).toBe(100);
+  });
+
+  it("runs at most 8 git calls at a time, and does use all 8", async () => {
+    const { home, file } = layout(Array.from({ length: 40 }, (_, i) => `a${i}`));
+    let live = 0;
+    let peak = 0;
+    await findClones({ configPath: file }, "acme/gadget", async () => {
+      peak = Math.max(peak, ++live);
+      await new Promise((r) => setTimeout(r, 5));
+      live--;
+      return null;
+    }, home);
+    expect(peak).toBe(8);
+  });
+
+  it("returns only the folders of that repo, at most 3, and no other folder", async () => {
+    const { home, file } = layout(["g1", "g2", "g3", "g4", "other"]);
+    const found = await findClones({ configPath: file }, "Acme/Gadget", async (folder) => (/g\d$/.test(folder) ? "acme/gadget" : "acme/other"), home);
+    expect(found).toHaveLength(3);
+    for (const folder of found) expect(folder).toMatch(/Developer\/g\d$/);
+  });
+
+  it("finds a real clone by its origin in a watched repo's parent, and skips a folder inside a clone and a clone of another repo", async () => {
+    const { home, file } = layout([]);
+    const real = join(dir, "work", "gadget");
+    execFileSync("git", ["init", "-q", real]);
+    execFileSync("git", ["-C", real, "remote", "add", "origin", "https://github.com/acme/gadget.git"]);
+    mkdirSync(join(real, "docs"));
+    const other = join(dir, "work", "other");
+    execFileSync("git", ["init", "-q", other]);
+    execFileSync("git", ["-C", other, "remote", "add", "origin", "https://github.com/acme/other.git"]);
+    expect(await findClones({ configPath: file }, "acme/gadget", undefined, home)).toEqual([real]);
+  });
+
+  it("finds nothing when the factory has no shipit.yml and ~/Developer is missing", async () => {
+    expect(await findClones({}, "acme/gadget", undefined, join(dir, "nohome"))).toEqual([]);
   });
 });

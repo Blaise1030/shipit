@@ -7,10 +7,13 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { fetchGithubRepos, fetchRepos, postRepo, TokenRejected } from "./lib/api.ts";
+import { fetchClones, fetchGithubRepos, fetchRepos, postRepo, TokenRejected } from "./lib/api.ts";
 
 /** How often the tab reads the watched repos again, so a poll's new state shows (no gh behind it). */
 const REFRESH_MS = 5_000;
+
+/** The shape of an `owner/name` the server accepts (src/repos.ts): letters, digits, `_`, `.`, `-`, one `/`, no leading `-`. */
+const OWNER_NAME = /^(?!-)[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 const WAITING = "waiting for the next poll";
 
@@ -40,6 +43,15 @@ function AddForm({ repo, onDone, onAdded, token, onRejected }: {
   const [folder, setFolder] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // F2.2: the server looks for the clone; one found fills the folder, unless the owner has typed something meanwhile.
+  useEffect(() => {
+    let current = true;
+    fetchClones(token, repo).then(
+      (folders) => { if (current && folders.length === 1) setFolder((typed) => (typed === "" ? folders[0]! : typed)); },
+      (err: Error) => { if (current && err instanceof TokenRejected) onRejected(); },
+    );
+    return () => { current = false; };
+  }, [token, repo, onRejected]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (folder.trim() === "") return setError("folder: type the folder of your clone");
@@ -117,6 +129,11 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
   };
 
   const needle = query.trim().toLowerCase();
+  // F1.3b: text that is exactly an owner/name nobody lists (not in either list) is offered as an Add of its own.
+  const typed = query.trim();
+  const unlisted = OWNER_NAME.test(typed) && others !== null && "repos" in others
+    && !others.repos.some((r) => r.github.toLowerCase() === typed.toLowerCase())
+    && !(watched ?? []).some((r) => r.github.toLowerCase() === typed.toLowerCase());
   const shown = others !== null && "repos" in others ? others.repos.filter((r) => r.github.toLowerCase().includes(needle)) : [];
 
   return (
@@ -155,6 +172,12 @@ export function Repos({ token, liveRepos, onRejected }: { token: string; liveRep
                 <div className="flex flex-col gap-3">
                   <Input type="search" aria-label="Search your repositories" placeholder="Search your repositories" value={query} onChange={(e) => setQuery(e.target.value)} spellCheck={false} />
                   {others.truncated && <p className="text-sm text-muted-foreground">Showing the 1000 most recently pushed; type owner/name to add another</p>}
+                  {unlisted && (
+                    <div className="py-2">
+                      <Button type="button" variant="outline" onClick={() => setAdding(typed)}>Add {typed}</Button>
+                      {adding === typed && <AddForm repo={typed} token={token} onRejected={onRejected} onDone={() => setAdding(null)} onAdded={added} />}
+                    </div>
+                  )}
                   {shown.length === 0 ? <p className="text-sm text-muted-foreground">{others.repos.length === 0 ? "No other repositories." : "No repository matches."}</p> : (
                     <ul className="flex flex-col divide-y">
                       {shown.map((r) => (

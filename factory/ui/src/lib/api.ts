@@ -178,3 +178,15 @@ export async function postRepo(token: string, body: { github: string; path: stri
   if (res.status === 201 && typeof reply.github === "string" && typeof reply.path === "string") return { repo: { github: reply.github, path: reply.path, state: reply.state ?? null } };
   return { error: reply.error ?? `POST /api/repos: ${res.status}` };
 }
+
+/**
+ * GET /api/clones with the token (repos F2.2): the folders on this machine that are clones of `repo`, at most 3. Any
+ * answer but 200 is no folders (the owner types it instead); throws TokenRejected on 401.
+ */
+export async function fetchClones(token: string, repo: string): Promise<string[]> {
+  const res = await fetch(`/api/clones?github=${encodeURIComponent(repo)}`, { headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (!res.ok) return [];
+  const reply = (await res.json().catch(() => ({}))) as { folders?: unknown };
+  return Array.isArray(reply.folders) ? reply.folders.filter((x): x is string => typeof x === "string") : [];
+}
