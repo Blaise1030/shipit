@@ -28,23 +28,24 @@ export function reportLine(result: Report): string {
 
 /**
  * How the owner retries a blocked issue: a request or other stage keeps its label; a ready issue lost
- * ready at its claim. An approved plan's run lost awaiting approval (freed), so its retry drafts the
- * plan again, and the comment says so.
+ * ready at its claim. An approved plan's run keeps awaiting approval and approved (freed), so its
+ * retry runs the approved plan again to create its sub-issues, not a new draft (F7.5), and the comment says so.
  */
 function retryHow(f: Factory, stage: Stage | null, gate: Gate = null): string {
   if (stage === null) return "add the ready label again";
   const remove = `remove the \`${f.config.labels.blocked}\` label`;
-  return stage === "plan" && gate === "approved" ? `${remove}: the factory drafts the plan again for your approval` : remove;
+  return stage === "plan" && gate === "approved" ? `${remove}: the factory runs the approved plan again to create its sub-issues` : remove;
 }
 
 /**
  * The labels a run's issue loses when it is blocked (rule 6, F7.1): building, and a stage's awaiting
- * approval, so the retry drafts the document again. A revise run keeps awaiting approval (and its
- * changes requested), so its retry revises the same draft (F6.2).
+ * approval, so the retry drafts the document again. A run that answered a gate keeps awaiting approval
+ * and its gate label, so its retry answers the same gate: a revise run revises the same draft (F7.6),
+ * and an approved plan's run tracks the approved plan, reusing any sub-issues it already created (F7.5, rule 7).
  */
 function freed(f: Factory, a: EndedRun): string[] {
   const { building, awaitingApproval } = f.config.labels;
-  return a.stage === null || a.gate === "revise" ? [building] : [building, awaitingApproval];
+  return a.stage === null || a.gate !== null ? [building] : [building, awaitingApproval];
 }
 
 /**

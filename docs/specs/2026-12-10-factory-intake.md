@@ -22,7 +22,7 @@ A request is an issue. Its **stage** is one label (`request`, `spec`, `plan`, `t
 3. **Claim** adds `building` and keeps the stage label. Runnable issues share part 1's queue and concurrency limit, oldest issue first. Only resume (P1-F3.4) claims an issue that already has `building`.
 4. **Conflicting labels:** an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking` isn't runnable and gets one comment marked `<!-- shipit-factory:conflict -->` naming the labels.
 5. **Gates:** on an issue with `awaitingApproval`, `changesRequested` wins over `approved`, and the factory removes `approved` in the same relabel. When the factory adds `awaitingApproval`, it removes any `approved` and `changesRequested` in the same relabel, so only a gate added after the document was posted counts.
-6. **Endings:** each run has a list of expected report lines (the table). Any other ending, including `BLOCKED:`, makes the factory add `blocked`, remove `building` and `awaitingApproval`, and post one comment with the line and how to retry (remove `blocked`). Every ending other than `AWAITING_APPROVAL` removes `awaitingApproval`.
+6. **Endings:** each run has a list of expected report lines (the table). Any other ending, including `BLOCKED:`, makes the factory add `blocked`, remove `building` and `awaitingApproval`, and post one comment with the line and how to retry (remove `blocked`). Every ending other than `AWAITING_APPROVAL` removes `awaitingApproval`. The exception is a run that answered a gate (an approved plan's run, or a revise): it keeps `awaitingApproval` and its gate label when it ends any other way or fails (F7.5, F7.6), and a revise also keeps them when it ends `QUESTIONS:` (F6.5), so the next run answers the same gate.
 7. **No duplicates:** the factory and the skills check for an existing sub-issue before creating one. The factory's own question (F3.2) carries `<!-- shipit-factory:question -->`; shipkit's questions and slices are matched by title. Creating comes before relabelling, so a retry after a crash finds what was already created.
 
 ```mermaid
@@ -49,7 +49,7 @@ flowchart LR
 | `spec` + `awaitingApproval` + `approved` | none, no slot | stage `plan`; removes `awaitingApproval`, `approved` |
 | `plan` | `/shipkit plan #<n>` with `The owner approved the spec.` | `QUESTIONS: …` → nothing more. `AWAITING_APPROVAL: plan …` → `awaitingApproval` |
 | `plan` + `awaitingApproval` + `approved` | `/shipkit plan #<n>` with `The owner approved the plan.` | `TRACKED: …` → stage `tracking`; removes `awaitingApproval`, `approved` |
-| `spec` or `plan` + `awaitingApproval` + `changesRequested` | the stage's run, with the `Revise:` line (F6.1) | removes `changesRequested`, then as for that stage |
+| `spec` or `plan` + `awaitingApproval` + `changesRequested` | the stage's run, with the `Revise:` line (F6.1) | removes `changesRequested`, then as for that stage; but `QUESTIONS: …` → keeps `awaitingApproval` and `changesRequested` (F6.5) |
 
 Every ending not listed for its row follows rule 6.
 
@@ -100,17 +100,20 @@ Answering is a label, not just closing the issue, because the owner asked for ev
 `Owner comments what to change and adds changes-requested → the factory revises the spec or plan and asks for approval again`
 
 - F6.1: Given an issue with `awaitingApproval` and `changesRequested`, when a poll runs with a free slot, then the stage's run starts with the line `Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`.
-- F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage (rules 5 and 6). A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
+- F6.2: Given that run, when it reports, then `changesRequested` is removed and the report is handled as for the stage (rules 5 and 6), except as F6.5 and F7.6 say. A run interrupted before reporting keeps `changesRequested`, so a resume (P1-F3.4) runs it with the `Revise:` line again.
 - F6.3: Given an issue with `awaitingApproval`, `approved` and `changesRequested`, when a poll runs, then `approved` is removed and the issue is revised as in F6.1, not advanced.
 - F6.4 (added 2026-12-10, owner decision): Given `/shipkit spec #<n>` or `/shipkit plan #<n>` under the orchestrator with a `Revise:` line, when it runs, then it edits the existing draft on the same PR to address each of those comments, posts one comment on the PR summarising what changed per comment, and ends `AWAITING_APPROVAL: <spec|plan> <path>; PR <url>`.
+- F6.5 (added 2026-12-10, owner decision): Given a revise run (F6.1) that ends `QUESTIONS: #a, …`, when it finishes, then the issue loses `building` and keeps `awaitingApproval` and `changesRequested`; it isn't claimed while any of those questions is open (rules 1 and 2), and once they are answered the next run carries both the `Revise:` line and `Answers: #a, …`, so the round's review comments aren't lost.
 
 ### F7: A failed stage can be retried
 `A stage run fails → the issue is blocked; the owner removes blocked → the same stage runs again`
 
-- F7.1: Given a `request`, `spec` or `plan` run whose ending isn't listed for its row (including any `BLOCKED:` other than too big and criteria unclear), or that fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps its stage label, loses `building` and `awaitingApproval`, has `blocked`, and gets one comment quoting the ending and saying to remove `blocked` to retry.
+- F7.1: Given a `request`, `spec` or `plan` run whose ending isn't listed for its row (including any `BLOCKED:` other than too big and criteria unclear), or that fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps its stage label, loses `building` and `awaitingApproval` (an approved plan's run and a revise keep it: F7.5, F7.6), has `blocked`, and gets one comment quoting the ending and saying to remove `blocked` to retry.
 - F7.2: Given an issue with a stage label and `blocked`, when a poll runs, then it isn't runnable.
 - F7.3: Given that issue, when a trusted user removes `blocked`, then the next poll with a free slot runs the same stage again.
 - F7.4: Given an issue with more than one of `ready`, `request`, `spec`, `plan`, `tracking`, when a poll runs, then it isn't claimed and gets one comment (rule 4).
+- F7.5 (added 2026-12-10, owner decision): Given a run of `plan` + `awaitingApproval` + `approved` (F5.4) whose ending isn't `TRACKED:`, or that fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps `plan`, `awaitingApproval` and `approved`, loses `building`, has `blocked`, and its comment says the retry runs the approved plan again; once a trusted user removes `blocked`, the next run carries `The owner approved the plan.`, not a redraft. A tracking run that failed partway may already have created slices; a redraft would create renamed duplicates, and the leftovers would stop the parent closing (F8.3). The retry reuses them (rule 7).
+- F7.6 (added 2026-12-10, owner decision): Given a revise run (F6.1) whose ending isn't listed for its stage, or that fails as in P1-F2.2–F2.3, when it finishes, then the issue keeps `awaitingApproval` and `changesRequested`, loses `building` and has `blocked`; once a trusted user removes `blocked`, the next run revises the same draft with the `Revise:` line.
 
 ### F8: Waiting slices start when their blockers close
 `A slice's blockers merge → the slice gets ready and part 1 builds it`

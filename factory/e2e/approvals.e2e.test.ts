@@ -51,7 +51,7 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
   const owner = (labels: (have: string[]) => string[], comment?: string) =>
     h.setIssues(h.issues().map((i) => (i.number === 7 ? { ...i, labels: labels(i.labels), comments: [...(i.comments ?? []), ...(comment ? [comment] : [])] } : i)));
 
-  it("spec awaits approval → approved → plan (questions, answers) → awaits → changes requested → revised → approved → tracking", async () => {
+  it("spec awaits approval → approved → plan (questions, answers) → awaits → changes requested → revise asks (answers) → revised → approved → tracking", async () => {
     h.setIssues([{ repo: "acme/widget", number: 7, title: "Dark mode everywhere", createdAt: "2026-12-01T00:00:00Z", labels: [SPEC] }]);
 
     // F5.1: the spec run ends AWAITING_APPROVAL: #7 awaits approval, with one marked comment linking the PR and the path.
@@ -105,10 +105,11 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     expect((await running).code).toBe(0);
     expect(prompts()).toHaveLength(3);
 
-    // F6.3, F6.1, F6.2: the owner asks for changes and approves at once: approved is removed, and the
-    // plan is revised, not tracked. The revise run reports, and changes-requested is gone.
+    // F6.3, F6.1: the owner asks for changes and approves at once: approved is removed, and the
+    // plan is revised, not tracked. F6.5: the revise run asks two questions first, and keeps its gate.
     owner((l) => [...l, CHANGES, APPROVED], "Split slice 2 in two.");
-    h.setClaude({ result: `AWAITING_APPROVAL: plan docs/plans/x.md; PR ${PR}` }, 7);
+    const asked = [31, 32].map((number) => ({ repo: "acme/widget", number, title: `Question ${number}`, body: "❓", labels: [QUESTION], parent: 7 }));
+    h.setClaude({ result: "QUESTIONS: #31, #32", creates: asked }, 7);
     start(1);
     expect(prompts()).toHaveLength(4);
     const revise = prompts()[3]!;
@@ -116,6 +117,28 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     expect(revise.split("\n")).toContain(REVISE);
     expect(revise.split("\n")).toContain(SPEC_APPROVED);
     expect(revise).not.toContain(PLAN_APPROVED);
+    expect(issue(7).labels).toEqual([PLAN, AWAITING, CHANGES]);
+
+    // Rules 1 and 2: while either question is open, #7 isn't runnable, even once #31 is answered.
+    const answer = (n: number) => h.setIssues(h.issues().map((i) => (i.number === n ? { ...i, labels: [...i.labels, ANSWERED], comments: ["Two slices."] } : i)));
+    start(2);
+    expect(prompts()).toHaveLength(4);
+    answer(31);
+    start(2);
+    expect(issue(31).state).toBe("CLOSED");
+    expect(prompts()).toHaveLength(4);
+
+    // F6.5, F4.2, F6.2: the owner answers #32; the next run still revises, now with the answers, and
+    // reports: changes-requested is gone.
+    answer(32);
+    h.setClaude({ result: `AWAITING_APPROVAL: plan docs/plans/x.md; PR ${PR}` }, 7);
+    start(2);
+    expect(issue(32).state).toBe("CLOSED");
+    expect(prompts()).toHaveLength(5);
+    const revised = prompts()[4]!;
+    expect(revised.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(revised.split("\n")).toContain(REVISE);
+    expect(revised).toMatch(/^Answers: #30, #31, #32$/m);
     expect(issue(7).labels).toEqual([PLAN, AWAITING]);
     expect(marked()).toHaveLength(3);
 
@@ -123,15 +146,15 @@ describe("approvals move a feature to plan and sub-issues; changes revise it", (
     owner((l) => [...l, APPROVED]);
     h.setClaude({ result: "TRACKED: #21, #22" }, 7);
     start(1);
-    expect(prompts()).toHaveLength(5);
-    expect(prompts()[4]!.split("\n")[0]).toBe("/shipkit plan #7");
-    expect(prompts()[4]!.split("\n")).toContain(PLAN_APPROVED);
-    expect(prompts()[4]).not.toContain(SPEC_APPROVED);
-    expect(prompts()[4]).not.toContain("Revise:");
+    expect(prompts()).toHaveLength(6);
+    expect(prompts()[5]!.split("\n")[0]).toBe("/shipkit plan #7");
+    expect(prompts()[5]!.split("\n")).toContain(PLAN_APPROVED);
+    expect(prompts()[5]).not.toContain(SPEC_APPROVED);
+    expect(prompts()[5]).not.toContain("Revise:");
     expect(issue(7).labels).toEqual([TRACKING]);
 
     // A tracking parent has no run.
     start(1);
-    expect(prompts()).toHaveLength(5);
+    expect(prompts()).toHaveLength(6);
   }, 120_000);
 });

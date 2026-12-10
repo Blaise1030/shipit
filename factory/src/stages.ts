@@ -90,8 +90,8 @@ const CRITERIA_UNCLEAR = /^BLOCKED: criteria unclear; proposed: (.*\S.*)$/;
  * and criteria unclear are a request's expected endings: it moves to spec, or waits on its question
  * (rule 2). Any other BLOCKED is rule 6's, as for every stage: blocked.ts blocks it with a comment
  * saying how to retry (F7.1). A spec or plan's report removes changes requested (F6.2) and, unless
- * it awaits approval again, awaiting approval (rule 6); awaiting approval removes any approved and
- * changes requested (rule 5).
+ * it awaits approval again, awaiting approval (rule 6), except a revise run's QUESTIONS, which keeps
+ * both (F6.5); awaiting approval removes any approved and changes requested (rule 5).
  */
 export function onReport(stage: Stage | null, result: RunResult, cfg: FactoryConfig, gate: Gate = null): Relabel | null {
   const { building, blocked, inReview, request, spec, plan, tracking, awaitingApproval, approved, changesRequested } = cfg.labels;
@@ -109,7 +109,9 @@ export function onReport(stage: Stage | null, result: RunResult, cfg: FactoryCon
     return null;
   }
   if (stage === "spec" || stage === "plan") {
-    if (result.kind === "questions") return { add: [], remove: [building, awaitingApproval, changesRequested] };
+    // F6.5: a revise run's questions keep its gate, so once they're answered (rule 2 holds it until
+    // then) the next run still revises with the Revise: line and the round's comments.
+    if (result.kind === "questions") return { add: [], remove: gate === "revise" ? [building] : [building, awaitingApproval, changesRequested] };
     if (result.kind === "awaitingApproval" && result.doc === stage) return { add: [awaitingApproval], remove: [building, approved, changesRequested] };
   }
   return null;

@@ -157,7 +157,7 @@ describe("a failed stage (intake F7)", () => {
   const RETRY = `remove the \`${blocked}\` label`;
   const DONE: RunResult = { kind: "done", prUrl: "https://github.com/acme/widget/pull/30" };
 
-  it("F7.1: a request, spec or plan run with an ending its row doesn't list, or that fails, keeps its stage, has blocked, loses building and awaiting approval, and gets one comment quoting the ending and how to retry", async () => {
+  it("F7.1: a request, spec or plan run with an ending its row doesn't list, or that fails, keeps its stage, has blocked, loses building and awaiting approval (not an approved plan's, F7.5), and gets one comment quoting the ending and how to retry", async () => {
     const cases: { labels: string[]; result: RunResult; quoted: string; after: string[] }[] = [
       { labels: [request], result: { kind: "blocked", line: "BLOCKED: missing rule Tracker" }, quoted: "BLOCKED: missing rule Tracker", after: [request, blocked] },
       // A near miss of the expected "BLOCKED: too big" is a plain BLOCKED.
@@ -169,12 +169,12 @@ describe("a failed stage (intake F7)", () => {
       { labels: [spec], result: { kind: "tracked", issues: [21, 22] }, quoted: "TRACKED: #21, #22", after: [spec, blocked] },
       { labels: [spec], result: { kind: "timedOut", minutes: 5 }, quoted: "timed out after 5 minutes", after: [spec, blocked] },
       // An approved plan's run expects only TRACKED.
-      { labels: [plan, awaitingApproval, approved], result: DONE, quoted: "DONE: PR https://github.com/acme/widget/pull/30", after: [plan, approved, blocked] },
+      { labels: [plan, awaitingApproval, approved], result: DONE, quoted: "DONE: PR https://github.com/acme/widget/pull/30", after: [plan, awaitingApproval, approved, blocked] },
       {
         labels: [plan, awaitingApproval, approved], result: { kind: "awaitingApproval", doc: "plan", path: "docs/plans/x.md", prUrl: "https://github.com/acme/widget/pull/20" },
-        quoted: "AWAITING_APPROVAL: plan docs/plans/x.md; PR https://github.com/acme/widget/pull/20", after: [plan, approved, blocked],
+        quoted: "AWAITING_APPROVAL: plan docs/plans/x.md; PR https://github.com/acme/widget/pull/20", after: [plan, awaitingApproval, approved, blocked],
       },
-      { labels: [plan, awaitingApproval, approved], result: { kind: "failed", exitCode: 1, tail: ["sub-issue create failed"] }, quoted: "sub-issue create failed", after: [plan, approved, blocked] },
+      { labels: [plan, awaitingApproval, approved], result: { kind: "failed", exitCode: 1, tail: ["sub-issue create failed"] }, quoted: "sub-issue create failed", after: [plan, awaitingApproval, approved, blocked] },
     ];
     for (const c of cases) {
       const what = `${c.labels.join("+")} ending ${c.quoted}`;
@@ -187,15 +187,26 @@ describe("a failed stage (intake F7)", () => {
     }
   });
 
-  it("F7.1 (owner decision 2): an approved plan's blocked comment says the retry drafts the plan again for approval", async () => {
-    for (const result of [DONE, { kind: "failed", exitCode: 1, tail: ["x"] }] as RunResult[]) {
-      const { issue } = await endRun(result, undefined, undefined, [plan, awaitingApproval, approved]);
+  it("F7.5 (owner decision): a failed approved plan's run keeps awaiting approval and approved, says the retry tracks the approved plan, and its retry does", async () => {
+    const results: RunResult[] = [DONE, { kind: "blocked", line: "BLOCKED: gh failed" }, { kind: "failed", exitCode: 1, tail: ["x"] }, { kind: "timedOut", minutes: 5 }, { kind: "questions", issues: [30] }];
+    for (const result of results) {
+      let who: string | null = null;
+      const { issue, factory, prompts } = await endRun(result, removedBy(() => who), undefined, [plan, awaitingApproval, approved]);
+      expect(issue.labels, result.kind).toEqual([plan, awaitingApproval, approved, blocked]);
       expect(issue.comments, result.kind).toHaveLength(1);
-      expect(issue.comments[0], result.kind).toMatch(/drafts? the plan again for your approval/);
+      expect(issue.comments[0], result.kind).toContain(RETRY);
+      expect(issue.comments[0], result.kind).toMatch(/runs the approved plan again/);
+      expect(issue.comments[0], result.kind).not.toMatch(/draft/);
+      issue.labels = issue.labels.filter((l) => l !== blocked);
+      who = "owner";
+      await poll(factory);
+      expect(prompts, result.kind).toHaveLength(2);
+      expect(prompts[1]!.split("\n")[0], result.kind).toBe("/shipkit plan #7");
+      expect(prompts[1]!.split("\n"), result.kind).toContain("The owner approved the plan.");
     }
-    // Any other stage's comment doesn't promise a redraft.
+    // Any other stage's comment doesn't promise it.
     const { issue } = await endRun(DONE, undefined, undefined, [spec]);
-    expect(issue.comments[0]).not.toMatch(/again for your approval/);
+    expect(issue.comments[0]).not.toMatch(/approved plan/);
   });
 
   it("F7.2: an issue with a stage label and blocked isn't runnable, whatever its gate", async () => {
@@ -231,10 +242,10 @@ describe("a failed stage (intake F7)", () => {
     }
   });
 
-  it("F6.2 with F7.1 (owner decision): a failed revise run keeps awaiting approval and changes requested, so its retry revises the same draft", async () => {
+  it("F7.6 (owner decision, with F6.2): a failed revise run keeps awaiting approval and changes requested, so its retry revises the same draft", async () => {
     const { changesRequested } = LABELS;
     const PR = "https://github.com/acme/widget/pull/20";
-    for (const stage of [spec, plan]) for (const result of [{ kind: "blocked", line: "BLOCKED: no network" }, { kind: "failed", exitCode: 1, tail: ["x"] }] as RunResult[]) {
+    for (const stage of [spec, plan]) for (const result of [DONE, { kind: "tracked", issues: [21] }, { kind: "blocked", line: "BLOCKED: no network" }, { kind: "failed", exitCode: 1, tail: ["x"] }, { kind: "timedOut", minutes: 5 }] as RunResult[]) {
       const what = `${stage} ${result.kind}`;
       let who: string | null = null;
       const { issue, factory, prompts } = await endRun(result, () => ({
@@ -245,6 +256,7 @@ describe("a failed stage (intake F7)", () => {
       expect(issue.labels, what).toEqual([stage, awaitingApproval, changesRequested, blocked]);
       expect(issue.comments, what).toHaveLength(1);
       expect(issue.comments[0], what).toContain(RETRY);
+      expect(issue.comments[0], what).not.toMatch(/approved plan/);
       issue.labels = issue.labels.filter((l) => l !== blocked);
       who = "owner";
       await poll(factory);
