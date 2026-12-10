@@ -114,8 +114,15 @@ async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void
     // A stage label the factory added is one it acts on next (a request moved to spec).
     const stage = stageOf(relabel.add, f.config);
     if (stage !== null) noteOwnLabel(f, a.repo, a.issue, f.config.labels[stage]);
-    // F5.1: after the relabel, so a failed comment throws and the next poll relabels (a no-op) and posts it, once.
-    if (result.kind === "awaitingApproval") await f.github.comment(a.repo, a.issue, awaitingComment(f, result));
+    // F5.1: after the relabel. Like blocked.ts's comments, one GitHub refuses (a locked issue) only
+    // warns, so one issue can't hold its slot for good; a Revise: then names the PR of an earlier round's comment, or blocks.
+    if (result.kind === "awaitingApproval") {
+      try {
+        await f.github.comment(a.repo, a.issue, awaitingComment(f, result));
+      } catch (err) {
+        f.warn(`${a.repo}#${a.issue} couldn't comment that its ${result.doc} awaits approval: ${(err as Error).message}`);
+      }
+    }
     f.log(`${a.repo}#${a.issue} ${isReport(result) ? reportLine(result) : result.kind}`);
   } else if (isReport(result) && result.kind !== "blocked") {
     await settleUnexpected(f, a, reportLine(result), "this stage doesn't expect that report");

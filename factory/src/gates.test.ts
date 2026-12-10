@@ -102,22 +102,19 @@ describe("F5: approvals", () => {
     }
   });
 
-  it("F5.1: a comment that fails after the relabel is posted on the next poll, once", async () => {
-    const gh = memoryGitHub([feature(7, [spec])]);
+  it("F5.1: an awaiting comment GitHub refuses (a locked issue) only warns: the slot is freed, so one issue can't stop the factory", async () => {
+    const gh = memoryGitHub([feature(7, [spec]), feature(8, [LABELS.ready])]);
+    gh.issues[1]!.createdAt = "2026-12-31T00:00:00Z";
     const q = deps(gh.github);
-    const f = createFactory(config(), q.d);
+    const f = createFactory(config(1), q.d);
     await poll(f);
-    const comment = gh.github.comment;
-    gh.github.comment = async () => { throw new Error("gh: 502"); };
+    gh.github.comment = async () => { throw new Error("gh: issue is locked"); };
     q.end(7, awaiting("spec"));
     await poll(f);
     expect(gh.issues[0]!.labels).toEqual([spec, AWAIT]);
-    expect(gh.issues[0]!.comments).toEqual([]);
-    gh.github.comment = comment;
-    await poll(f);
-    await poll(f);
-    expect(gh.issues[0]!.comments.filter((c) => c.body.includes(MARKER))).toHaveLength(1);
-    expect(q.requests).toHaveLength(1);
+    expect(q.warnings.filter((w) => w.includes("#7"))).toHaveLength(1);
+    // The one slot went to #8.
+    expect(q.requests.map((r) => r.issue)).toEqual([7, 8]);
   });
 
   it("F5.2: a spec awaiting approval and approved moves to plan without any run, even with no free slot", async () => {
@@ -348,6 +345,20 @@ describe("F6: changes requested", () => {
     await poll(f);
     await poll(f);
     expect(q.requests).toEqual([]);
+    // Nothing will run it, so the factory takes its building off: it waits for the owner's gate again.
+    expect(gh.issues[0]!.labels).toEqual([plan, AWAIT, APPROVED]);
+  });
+
+  it("a spec or plan left building awaiting a gate nobody set loses building at start, so a later gate still acts", async () => {
+    const gh = memoryGitHub([feature(7, [spec, AWAIT, building], [awaitingComment("spec")])]);
+    const q = deps(gh.github);
+    const f = createFactory(config(), q.d);
+    await poll(f);
+    expect(gh.issues[0]!.labels).toEqual([spec, AWAIT]);
+    gh.issues[0]!.labels.push(APPROVED);
+    await poll(f);
+    expect(gh.issues[0]!.labels).toEqual([plan, building]);
+    expect(q.requests).toHaveLength(1);
   });
 
   it("F6.3: approved is removed even when no slot is free for the revise run", async () => {
