@@ -2,7 +2,7 @@
 // one line in poll(), so parallel slices touch this file by a line each.
 import { join } from "node:path";
 import { cleanup } from "./cleanup.ts";
-import type { FactoryConfig, Models } from "./config.ts";
+import { applySettings, configStamp, loadConfig, type FactoryConfig, type Models } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { claimOldest } from "./queue.ts";
 import { resumeLeftovers } from "./resume.ts";
@@ -44,6 +44,8 @@ export interface Factory extends PollDeps {
   active: ActiveRun[];
   /** The shipit.yml it was started with: the UI's Settings read and write it (part 3, F5). */
   configPath?: string;
+  /** configStamp of shipit.yml when it was last read: a poll re-reads it only when this changes (F5.6). */
+  configStamp?: string | null;
 }
 
 export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
@@ -51,6 +53,7 @@ export function createFactory(config: FactoryConfig, deps: PollDeps): Factory {
 }
 
 export async function poll(f: Factory): Promise<void> {
+  reloadSettings(f); // part 3, F5.4, F5.6: a changed shipit.yml's Settings fields apply from here
   await finish(f);
   await cleanup(f);
   const watching = await healthyOnly(f); // repo health: only watching repos are resumed or claimed
@@ -61,6 +64,37 @@ export async function poll(f: Factory): Promise<void> {
   await claimOldest(watching);
   await run(f);
   await writeStatus(f); // ~/.shipit/status.json, for `shipit-factory status`
+}
+
+/** Each factory's restart-only fields it has logged, with the value it logged: each change is logged once. */
+const restartLogged = new WeakMap<Factory, Map<string, string>>();
+
+/**
+ * F5.4, F5.6: when shipit.yml changed since it was last read, applies its Settings fields (runs going
+ * keep theirs) and logs once each other field that changed, which needs a restart. An invalid file
+ * changes nothing: each of its errors is logged, once per change of the file.
+ */
+function reloadSettings(f: Factory): void {
+  if (f.configPath === undefined) return;
+  const stamp = configStamp(f.configPath);
+  if (stamp === f.configStamp) return;
+  f.configStamp = stamp;
+  const loaded = loadConfig(f.configPath);
+  if (!loaded.ok) {
+    for (const error of loaded.errors) f.warn(`${f.configPath}: ${error} (kept the running settings)`);
+    return;
+  }
+  const { config, restart } = applySettings(f.config, loaded.config);
+  f.config = config;
+  const logged = restartLogged.get(f) ?? new Map<string, string>();
+  restartLogged.set(f, logged);
+  const now = new Map(restart.map((r) => [r.field, r.value]));
+  for (const field of logged.keys()) if (!now.has(field)) logged.delete(field);
+  for (const { field, value } of restart) {
+    if (logged.get(field) === value) continue;
+    logged.set(field, value);
+    f.log(`${field} changed: restart to apply`);
+  }
 }
 
 /** Waits for every active run to end, then finishes them: what a last poll leaves running. */

@@ -1,6 +1,7 @@
-// shipit.yml: the factory's settings, read once at start (restart to change them). settings.ts edits
-// the UI's part of it, checked with validate and duplicateLabels.
-import { readFileSync } from "node:fs";
+// shipit.yml: the factory's settings, read at start. A poll re-reads it when it changes and applies
+// only the Settings fields (applySettings); every other field needs a restart. settings.ts edits the
+// UI's part of it, checked with validate and duplicateLabels.
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -207,4 +208,34 @@ export function loadConfig(path: string): LoadResult {
   const duplicates = duplicateLabels(config.labels);
   if (duplicates.length) return { ok: false, errors: duplicates };
   return { ok: true, config };
+}
+
+/**
+ * shipit.yml's modification time, size and inode, or null when it can't be read: a poll re-reads the
+ * file only when this changes (part 3, F5.6). A save renames a new file over it, so its inode changes too.
+ */
+export function configStamp(path: string): string | null {
+  const s = statSync(expandHome(path), { throwIfNoEntry: false });
+  return s ? `${s.mtimeMs}:${s.size}:${s.ino}` : null;
+}
+
+/** The fields Settings edits (part 3, F5): the only ones a poll applies from a changed shipit.yml. */
+const SETTINGS_FIELDS = ["concurrency", "pollIntervalSeconds", "runTimeoutMinutes", "budgetUsd", "models", "repos"] as const;
+/** Every other field, which still needs a restart: a renamed label or moved worktreeRoot would orphan work. */
+const RESTART_FIELDS = ["worktreeRoot", "logDir", "labels", "allowedTools", "ui"] as const;
+
+/**
+ * F5.4, F5.6: `running` with `loaded`'s Settings fields, and the names of the other fields whose value
+ * in `loaded` differs from `running`'s, which keep their running value.
+ */
+export function applySettings(running: FactoryConfig, loaded: FactoryConfig): { config: FactoryConfig; restart: { field: string; value: string }[] } {
+  const config: FactoryConfig = { ...running };
+  for (const key of SETTINGS_FIELDS) {
+    if (loaded[key] === undefined) delete config[key];
+    else (config as unknown as Raw)[key] = loaded[key];
+  }
+  const restart = RESTART_FIELDS
+    .map((field) => ({ field, value: JSON.stringify(loaded[field]) }))
+    .filter(({ field, value }) => value !== JSON.stringify(running[field]));
+  return { config, restart };
 }
