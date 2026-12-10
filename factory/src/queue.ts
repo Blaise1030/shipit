@@ -61,7 +61,7 @@ async function noteConflict(f: Factory, w: Waiting, names: string[]): Promise<vo
 const STEERS: readonly string[] = ["write", "maintain", "admin"];
 
 /**
- * F9.1, removal of blocked: a stage (request, spec) keeps its label when blocked, so removing blocked retries it.
+ * F9.1, removal of blocked: a stage (request, spec, plan) keeps its label when blocked, so removing blocked retries it.
  * That counts only from the factory's own user or a collaborator with write access; otherwise the
  * issue gets the untrusted-label comment once. "unknown" when GitHub can't answer (with a warning).
  */

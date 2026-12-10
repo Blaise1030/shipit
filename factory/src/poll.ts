@@ -127,7 +127,9 @@ async function settle(f: Factory, a: ActiveRun, result: RunResult): Promise<void
   } else if (isReport(result) && result.kind !== "blocked") {
     await settleUnexpected(f, a, reportLine(result), "this stage doesn't expect that report");
   } else if (result.kind === "blocked" && a.stage !== null) {
-    // Shipkit, unlike buildkit, doesn't comment on its own BLOCKED, so the factory quotes it.
+    // F7.1: a stage's BLOCKED (a request's other than too big or criteria unclear) is blocked here
+    // with a comment quoting it and saying to remove blocked to retry. A ready issue's BLOCKED
+    // (stage null) falls through to settleUnfinished, which only frees it: buildkit commented.
     await settleUnexpected(f, a, reportLine(result), "the run is blocked");
   } else {
     await settleUnfinished(f, a, result);

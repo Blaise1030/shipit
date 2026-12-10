@@ -119,10 +119,6 @@ describe("onReport", () => {
     expect(onReport(null, done, cfg)).toEqual({ add: [LABELS.inReview], remove: [LABELS.building] });
   });
 
-  it("a request that ends BLOCKED gets blocked, so it keeps request but isn't claimed again", () => {
-    expect(onReport("request", { kind: "blocked", line: "BLOCKED: x" }, cfg)).toEqual({ add: [LABELS.blocked], remove: [LABELS.building] });
-  });
-
   it("F3.1: a request that ends BLOCKED: too big moves to spec, losing request, building and blocked", () => {
     expect(onReport("request", { kind: "blocked", line: "BLOCKED: too big, 3 outcomes (a, b, c); run /shipkit #7" }, cfg))
       .toEqual({ add: [LABELS.spec], remove: [LABELS.building, LABELS.request, LABELS.blocked] });
@@ -137,10 +133,10 @@ describe("onReport", () => {
     expect(onReport("spec", { kind: "questions", issues: [8, 9] }, cfg)).toEqual({ add: [], remove: [LABELS.building, LABELS.awaitingApproval, LABELS.changesRequested] });
   });
 
-  it("a request's other BLOCKED endings add blocked; a report a stage doesn't expect is left to blocked.ts", () => {
+  it("F7.1: a request's other BLOCKED endings, and a report a stage doesn't expect, are left to blocked.ts", () => {
     // Near misses of a request's two expected BLOCKED endings are plain BLOCKED.
-    for (const line of ["BLOCKED: diff too big to post", "BLOCKED: criteria unclear", "BLOCKED: criteria unclear; proposed:   ", "BLOCKED: too bigger"]) {
-      expect(onReport("request", { kind: "blocked", line }, cfg), line).toEqual({ add: [LABELS.blocked], remove: [LABELS.building] });
+    for (const line of ["BLOCKED: x", "BLOCKED: diff too big to post", "BLOCKED: criteria unclear", "BLOCKED: criteria unclear; proposed:   ", "BLOCKED: too bigger"]) {
+      expect(onReport("request", { kind: "blocked", line }, cfg), line).toBeNull();
     }
     expect(onReport("spec", { kind: "blocked", line: "BLOCKED: no network" }, cfg)).toBeNull();
     expect(onReport("spec", done, cfg)).toBeNull();
