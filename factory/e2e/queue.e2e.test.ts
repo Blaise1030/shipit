@@ -65,6 +65,7 @@ repos:
     // No --max-polls: a poll costs about 45 fake gh calls, so a fixed count of them, not the queue,
     // set how long this test took (#61). It runs until the test has seen the queue drain, then is stopped.
     const factory = h.start(["start"], { timeoutMs: 30_000 });
+    let out!: Awaited<ReturnType<typeof factory.stop>>;
     try {
       // The first poll fills both slots with beta's two oldest issues, each in its own worktree.
       await until("two runs", () => started().length === 2);
@@ -101,8 +102,8 @@ repos:
       await until("all five in review", () => h.issues().every((i) => i.labels.join() === "factory:in-review"));
     } finally {
       for (const n of [1, 2, 3, 4, 5]) releaseIssue(n);
+      out = await factory.stop(); // also on a failed assertion, so the factory doesn't poll on to the harness's kill
     }
-    const out = await factory.stop();
     expect(out.stderr).toBe("");
     expect(out.stdout.match(/^\S+ claimed$/gm)).toEqual(["acme/beta#2", "acme/beta#4", "acme/alpha#1", "acme/alpha#5", "acme/alpha#3"].map((k) => `${k} claimed`));
     expect(out.code).toBe(143); // still running until the test's SIGTERM: it hadn't crashed
@@ -124,6 +125,7 @@ repos:
     h.setClaude({ holdUntil: release, result: "DONE: PR https://github.com/acme/x/pull/1; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only" });
 
     const factory = h.start(["start"], { timeoutMs: 30_000 });
+    let out!: Awaited<ReturnType<typeof factory.stop>>;
     try {
       await until("the run", () => h.calls("claude").length === 1);
       h.setIssues(h.issues().map((i) => ({ ...i, labels: [...i.labels, READY] })));
@@ -136,8 +138,8 @@ repos:
       await until("the run in review", () => h.issues()[0]!.labels.join() === "factory:in-review");
     } finally {
       writeFileSync(release, "");
+      out = await factory.stop(); // also on a failed assertion
     }
-    const out = await factory.stop();
     expect(out.stderr).toBe("");
     expect(out.code).toBe(143); // still running until the test's SIGTERM: it hadn't crashed
     expect(h.claudePeak()).toBe(1);
