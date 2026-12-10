@@ -178,3 +178,15 @@ export async function postRepo(token: string, body: { github: string; path: stri
   if (res.status === 201 && typeof reply.github === "string" && typeof reply.path === "string") return { repo: { github: reply.github, path: reply.path, state: reply.state ?? null } };
   return { error: reply.error ?? `POST /api/repos: ${res.status}` };
 }
+
+/**
+ * DELETE /api/repos/<owner>/<name> with the token (repos F3.1, F3.2): null once it is no longer watched, or the API's own reason word for word
+ * (a 409 when work is in flight). Throws TokenRejected on 401.
+ */
+export async function deleteRepo(token: string, repo: string): Promise<string | null> {
+  const res = await fetch(`/api/repos/${repo.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE", headers: { "X-Shipit-Token": token } });
+  checkToken(res, token);
+  if (res.ok) return null;
+  const reply = (await res.json().catch(() => ({}))) as { error?: string };
+  return reply.error ?? `DELETE /api/repos: ${res.status}`;
+}
