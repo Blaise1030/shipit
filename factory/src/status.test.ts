@@ -32,6 +32,7 @@ function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
 /** GitHub as issues in memory across repos; listing `repo label` in `failing` throws. `subs`: each `repo#n`'s sub-issues. `actors`: who added `repo#n label` (default `owner`, an admin; anyone else reads). */
 function memoryGitHub(issues: Fixture[], failing: string[] = [], subs: Record<string, SubIssue[]> = {}, actors: Record<string, string> = {}): GitHub {
   return {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) {
       if (failing.includes(`${repo} ${label}`)) throw new Error(`gh: can't reach ${repo}`);
       return issues.filter((i) => i.repo === repo && i.labels.includes(label));

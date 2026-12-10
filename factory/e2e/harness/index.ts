@@ -90,6 +90,8 @@ export interface FakeIssue {
    * without an entry is `owner`'s; `gh issue comment` and `gh issue close --comment` record `factory-bot`.
    */
   commentAuthors?: string[];
+  /** When each of `comments` was posted, by index, as `gh issue view --json comments` answers: default 2026-01-01; a comment gh posts is now. */
+  commentDates?: string[];
   /**
    * The issue's label events, oldest first, as `gh api repos/<repo>/issues/<n>/events` serves them.
    * Unset: one `labeled` event by `owner` for each label it has, so its labels count as trusted.
@@ -99,6 +101,8 @@ export interface FakeIssue {
   parent?: number;
   /** Who opened it, as `gh issue list --json author` answers: default `owner`; `gh issue create` makes `factory-bot`'s. */
   author?: string;
+  /** How many of the next `gh issue edit` calls on it fail (HTTP 502), leaving its labels as they are. */
+  failEdits?: number;
 }
 
 /**
@@ -146,6 +150,7 @@ const values = (name) => args.flatMap((a, i) => (a === name && i + 1 < args.leng
 const post = (issue, body) => {
   const before = issue.comments ?? [];
   issue.commentAuthors = [...before.map((_, n) => issue.commentAuthors?.[n] ?? "owner"), "factory-bot"];
+  issue.commentDates = [...before.map((_, n) => issue.commentDates?.[n] ?? "2026-01-01T00:00:00Z"), new Date().toISOString()];
   issue.comments = [...before, body];
 };
 const list = (name) => values(name).flatMap((v) => v.split(",")).filter(Boolean);
@@ -177,6 +182,12 @@ if (args[0] === "issue" && args[1] === "list") {
 } else if (args[0] === "issue" && args[1] === "edit") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
+  if (issue.failEdits > 0) {
+    issue.failEdits -= 1;
+    fs.writeFileSync(${state}, JSON.stringify(state));
+    process.stderr.write("HTTP 502: Server Error\\n");
+    process.exit(1);
+  }
   const remove = list("--remove-label");
   issue.labels = [...new Set([...issue.labels.filter((l) => !remove.includes(l)), ...list("--add-label")])];
   fs.writeFileSync(${state}, JSON.stringify(state));
@@ -209,7 +220,14 @@ if (args[0] === "issue" && args[1] === "list") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
   const fields = list("--json");
-  const out = Object.fromEntries(fields.map((f) => [f, f === "comments" ? (issue.comments ?? []).map((body, n) => ({ body, author: { login: issue.commentAuthors?.[n] ?? "owner" } })) : issue[f] ?? ""]));
+  // Like gh: labels as { name }, the author as { login }, the state OPEN unless it was closed.
+  const field = (f) =>
+    f === "comments" ? (issue.comments ?? []).map((body, n) => ({ body, author: { login: issue.commentAuthors?.[n] ?? "owner" }, createdAt: issue.commentDates?.[n] ?? "2026-01-01T00:00:00Z" }))
+    : f === "labels" ? issue.labels.map((name) => ({ name }))
+    : f === "author" ? { login: issue.author ?? "owner" }
+    : f === "state" ? issue.state ?? "OPEN"
+    : issue[f] ?? "";
+  const out = Object.fromEntries(fields.map((f) => [f, field(f)]));
   process.stdout.write(JSON.stringify(out) + "\\n");
 } else if (args[0] === "api" && args[1] !== "graphql") {
   // REST, like GitHub: an issue's events a page at a time (per_page, page), and a user's permission.

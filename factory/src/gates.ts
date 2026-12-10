@@ -39,10 +39,19 @@ export function isRepoPr(repo: string, url: string): boolean {
  * nor does one naming a PR outside `repo`.
  */
 export async function revisePr(gh: GitHub, repo: string, issue: number): Promise<string | null> {
+  return (await awaitingRound(gh, repo, issue))?.prUrl ?? null;
+}
+
+/**
+ * The current review round on `issue`: the PR its latest factory-posted awaiting comment names, as
+ * revisePr reads it, and when that comment was posted (null if gh didn't say). Null with no such PR.
+ */
+export async function awaitingRound(gh: GitHub, repo: string, issue: number): Promise<{ prUrl: string; since: string | null } | null> {
   const me = (await gh.viewer()).toLowerCase();
   const own = (await gh.comments(repo, issue)).filter((c) => c.author?.toLowerCase() === me && c.body.includes(AWAITING_MARKER));
-  const url = PR_LINE.exec(own.at(-1)?.body ?? "")?.[1];
-  return url !== undefined && isRepoPr(repo, url) ? url : null;
+  const latest = own.at(-1);
+  const url = PR_LINE.exec(latest?.body ?? "")?.[1];
+  return url !== undefined && isRepoPr(repo, url) ? { prUrl: url, since: latest!.createdAt ?? null } : null;
 }
 
 /**

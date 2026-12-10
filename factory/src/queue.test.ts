@@ -35,6 +35,7 @@ function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) 
   const actorReads: string[] = [];
   const permissions: Record<string, "admin" | "read"> = { owner: "admin", mallory: "read" };
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) {
       return issues.filter((i) => i.repo === repo && i.labels.includes(label));
     },

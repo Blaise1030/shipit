@@ -31,6 +31,7 @@ type FakeIssue = Issue & { comments: Comment[] };
 function memoryGitHub(issues: FakeIssue[], actors: Record<string, string> = {}) {
   const edits: { issue: number; add: string[]; remove: string[] }[] = [];
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(_repo, label) { return issues.filter((i) => i.labels.includes(label)); },
     async setLabels(_repo, number, add, remove) {
       edits.push({ issue: number, add, remove });

@@ -15,11 +15,14 @@ export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
  */
 export interface SubIssue { repo: string; number: number; state: "OPEN" | "CLOSED"; labels: string[]; body: string; author?: string }
 
-export interface Comment { author: string | null; body: string }
+/** `createdAt`: when it was posted (ISO 8601), when gh says. */
+export interface Comment { author: string | null; body: string; createdAt?: string }
 
 export interface GitHub {
   /** Issues in `repo` carrying `label`, open ones unless `state` is "all": one `gh issue list` call. */
   issuesWithLabel(repo: string, label: string, state?: "open" | "all"): Promise<Issue[]>;
+  /** One issue or PR as it is now, labels and state included (part 3 F3.7): one `gh issue view` call. */
+  issue(repo: string, n: number): Promise<Issue & { state: "OPEN" | "CLOSED" }>;
   /** The PR that closes `issue` when merged: an open one first, then a merged one, then a closed one, else null. */
   linkedPr(repo: string, issue: number): Promise<LinkedPr | null>;
   /**
@@ -34,9 +37,14 @@ export interface GitHub {
   /** Closes `issue`, with `comment` posted on it if given: one `gh issue close` call. */
   closeIssue(repo: string, issue: number, comment?: string): Promise<void>;
   setLabels(repo: string, issue: number, add: string[], remove: string[]): Promise<void>;
+  /**
+   * Posts `body` on `issue`: one `gh issue comment` call. A PR's number works too: gh looks the number
+   * up as an issue or a pull request, and GitHub comments on either the same way.
+   */
   comment(repo: string, issue: number, body: string): Promise<void>;
+  /** Whether any comment on `issue` (or PR) contains `marker`: one `gh issue view` call. */
   hasCommentWithMarker(repo: string, issue: number, marker: string): Promise<boolean>;
-  /** `issue`'s comments, oldest first, with who wrote each (null for a deleted account): one `gh issue view` call. */
+  /** `issue`'s comments, oldest first, with who wrote each (null for a deleted account): one `gh issue view` call. A PR's number works too. */
   comments(repo: string, issue: number): Promise<Comment[]>;
   /** Which of `names` `repo` doesn't have as labels: one `gh label list` call. */
   missingLabels(repo: string, names: string[]): Promise<string[]>;
@@ -86,6 +94,13 @@ export function createGitHub(): GitHub {
       const out = await gh(["issue", "list", "-R", repo, "--label", label, "--state", state, "--json", "number,title,body,createdAt,labels,author", "--limit", "1000"]);
       type Listed = Omit<Issue, "labels" | "author"> & { labels: { name: string }[]; author?: { login: string } | null };
       return (JSON.parse(out) as Listed[]).map(({ author, ...i }) => ({ ...i, labels: i.labels.map((l) => l.name), ...(author?.login ? { author: author.login } : {}) }));
+    },
+    async issue(repo, n) {
+      const out = await gh(["issue", "view", String(n), "-R", repo, "--json", "number,title,body,createdAt,labels,author,state"]);
+      type Viewed = Omit<Issue, "labels" | "author"> & { labels: { name: string }[]; author?: { login: string } | null; state: string };
+      const { author, labels, state, ...i } = JSON.parse(out) as Viewed;
+      // A merged PR's state is MERGED: closed, as far as acting on it goes.
+      return { ...i, labels: labels.map((l) => l.name), state: state === "OPEN" ? "OPEN" : "CLOSED", ...(author?.login ? { author: author.login } : {}) };
     },
     async createIssue(repo, title, body, labels, parent) {
       // `--flag=value` keeps a title or body that starts with "-" from being read as a flag.
@@ -149,8 +164,8 @@ export function createGitHub(): GitHub {
     },
     async comments(repo, issue) {
       const out = await gh(["issue", "view", String(issue), "-R", repo, "--json", "comments"]);
-      type Listed = { body: string; author?: { login: string } | null };
-      return (JSON.parse(out) as { comments: Listed[] }).comments.map((c) => ({ author: c.author?.login ?? null, body: c.body }));
+      type Listed = { body: string; author?: { login: string } | null; createdAt?: string };
+      return (JSON.parse(out) as { comments: Listed[] }).comments.map((c) => ({ author: c.author?.login ?? null, body: c.body, ...(c.createdAt ? { createdAt: c.createdAt } : {}) }));
     },
     async missingLabels(repo, names) {
       const out = await gh(["label", "list", "-R", repo, "--json", "name", "--limit", "1000"]);

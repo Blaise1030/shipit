@@ -27,6 +27,7 @@ function memoryGitHub(issues: MemoryIssue[]) {
   const inRepo = (repo: string) => issues.filter((i) => (i.repo ?? "acme/widget") === repo);
   const find = (repo: string, n: number) => inRepo(repo).find((i) => i.number === n)!;
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) {
       return inRepo(repo).filter((i) => i.labels.includes(label)).map((i) => ({ number: i.number, title: "", body: "", createdAt: "", labels: i.labels }));
     },

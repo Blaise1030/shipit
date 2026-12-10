@@ -26,6 +26,7 @@ function config(over: Partial<FactoryConfig> = {}): FactoryConfig {
 function memoryGitHub(issues: (Issue & { labels: string[] })[]) {
   const listCalls: string[] = [];
   const github: GitHub = {
+    issue: async () => { throw new Error("gh issue view: not used here"); },
     async issuesWithLabel(repo, label) {
       listCalls.push(`${repo} ${label}`);
       return issues.filter((i) => repo === "acme/widget" && i.labels.includes(label));
@@ -187,6 +188,7 @@ describe("poll", () => {
   it("applies a repo's models only to that repo's issues", async () => {
     const issues = [{ ...issue(7, [LABELS.ready]), repo: "acme/widget" }, { ...issue(9, [LABELS.ready]), repo: "acme/gadget" }];
     const github: GitHub = {
+      issue: async () => { throw new Error("gh issue view: not used here"); },
       async issuesWithLabel(repo, label) { return issues.filter((i) => i.repo === repo && i.labels.includes(label)); },
       async setLabels() {},
       ...noPrs,
