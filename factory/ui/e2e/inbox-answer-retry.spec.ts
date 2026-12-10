@@ -59,8 +59,9 @@ test("the Inbox answers a question, retries a blocked spec and a blocked ready i
     expect(issue(21).comments).toHaveLength(1);
     expect(issue(21).comments![0]).toMatch(/^Alphabetic/);
     expect(issue(21).comments![0]).toMatch(MARKER);
+    // The comment went on before answered (a later poll may edit #21 again, so only the first two writes count).
     const writes = h.calls("gh").map((c) => c.argv).filter((a) => a[0] === "issue" && (a[1] === "comment" || a[1] === "edit") && a[2] === "21");
-    expect(writes.map((a) => a[1])).toEqual(["comment", "edit"]);
+    expect(writes.slice(0, 2).map((a) => a.slice(0, 2).join(" ") + (a.includes("--add-label") ? ` +${a[a.indexOf("--add-label") + 1]}` : ""))).toEqual(["issue comment", "issue edit +factory:answered"]);
 
     // F3.4: Retry on a blocked spec removes blocked.
     await item("#30 Themes").getByRole("button", { name: "Retry" }).click();
@@ -69,7 +70,11 @@ test("the Inbox answers a question, retries a blocked spec and a blocked ready i
 
     // F3.4: Retry on a blocked ready issue adds ready.
     await item("#31 Fix login").getByRole("button", { name: "Retry" }).click();
-    await expect.poll(() => h.calls("gh").some((c) => c.argv.join(" ").startsWith("issue edit 31") && c.argv.includes("factory:ready"))).toBe(true);
+    const added = (n: number, label: string) => h.calls("gh").some((c) => {
+      const a = c.argv;
+      return a[0] === "issue" && a[1] === "edit" && a[2] === String(n) && a.includes("--add-label") && a[a.indexOf("--add-label") + 1] === label;
+    });
+    await expect.poll(() => added(31, "factory:ready")).toBe(true);
 
     // F3.9: the polls after trust what the UI added even though the events feed doesn't show it yet:
     // the answered question closes, the ready issue is claimed (the claim removes blocked), and
