@@ -21,6 +21,8 @@ export interface GraphNode {
   retry?: "removeBlocked" | "addReady";
   /** The action taken since the last poll (F3.10). */
   pending?: string;
+  /** A `slice` node's: its issue's title (requests-sidebar F5.3a). */
+  title?: string;
 }
 
 export interface GraphRow {
@@ -70,7 +72,7 @@ function stageState(wait: string): { state: NodeState; wait?: string; retry?: "r
  */
 function workLane(id: string, kind: "slice" | "issue", w: CollectedWork, prUrl: string | null): GraphNode[] {
   const own = { issue: w.number, createdAt: w.createdAt };
-  const first = { id, kind, label: `${kind === "slice" ? "Slice" : "Issue"} #${w.number}`, url: issueUrl(w.repo, w.number), ...own };
+  const first = { id, kind, label: `${kind === "slice" ? "Slice" : "Issue"} #${w.number}`, url: issueUrl(w.repo, w.number), ...own, ...(kind === "slice" ? { title: w.title } : {}) };
   const url = w.pr?.url ?? (w.state === "closed" ? prUrl : null);
   const pr = (state: NodeState, at: string | null): GraphNode => ({ id: `${id}/pr`, kind: "pr", label: prLabel(at), state, url: at, ...own });
   const merged = (state: NodeState, at: string | null): GraphNode => ({ id: `${id}/merged`, kind: "merged", label: "Merged", state, url: at, ...own });

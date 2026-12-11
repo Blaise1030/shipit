@@ -99,6 +99,13 @@ describe("buildState", () => {
     expect(new Set(row.nodes.map((n) => n.id)).size).toBe(row.nodes.length);
   });
 
+  it("F5.3a: each slice node carries its issue's title, and no other node has one", () => {
+    const state = buildState([repo([tracking([work(11, "closed", { title: "Add the toggle" }), work(12, "waiting", { title: "Persist the choice" })])])], null, NOW);
+    const [row] = state.rows as [GraphRow];
+    expect(row.nodes.filter((n) => n.kind === "slice").map((n) => n.title)).toEqual(["Add the toggle", "Persist the choice"]);
+    expect(row.nodes.filter((n) => n.kind !== "slice").some((n) => "title" in n)).toBe(false);
+  });
+
   it("F2.1a: a slice that closed keeps the PR link the last poll read for it, without reading it again", () => {
     const pr = { url: `https://github.com/${w}/pull/41`, state: "OPEN" as const };
     const before = buildState([repo([tracking([work(11, "inReview", { pr })])])], null, NOW);

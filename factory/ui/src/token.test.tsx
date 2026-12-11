@@ -32,6 +32,7 @@ describe("F1.6: the start token", () => {
 
   it("the page opened from the printed URL takes the token out of the address bar and sends it", async () => {
     window.history.replaceState(null, "", `/#token=${"cd".repeat(32)}`);
+    sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null }));
     const fetch = vi.fn(async () => new Response(JSON.stringify({ etag: "e", lastPollAt: null, repos: [], rows: [] }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     render(<App />);

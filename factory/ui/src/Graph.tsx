@@ -27,7 +27,7 @@ const STATE_STYLE: Record<GraphNode["state"], string> = {
   pending: "border-violet-300 bg-violet-50 text-violet-900",
 };
 
-function Node({ node, place }: { node: GraphNode; place: Place }) {
+function Node({ node, place, current }: { node: GraphNode; place: Place; current: boolean }) {
   const [hover, setHover] = useState(false);
   const tipId = useId();
   const tip = node.state === "waiting" && node.wait !== undefined && hover;
@@ -37,9 +37,11 @@ function Node({ node, place }: { node: GraphNode; place: Place }) {
       <Badge variant="outline" className="border-current/30 text-current">{STATE_TEXT[node.state]}</Badge>
     </>
   );
-  const style = cn("flex h-full w-full flex-col items-start justify-center gap-1 overflow-hidden rounded-lg border px-3 text-sm", STATE_STYLE[node.state]);
+  const style = cn("flex h-full w-full flex-col items-start justify-center gap-1 overflow-hidden rounded-lg border px-3 text-sm", STATE_STYLE[node.state], current && "outline-2 outline-offset-2 outline-slate-900");
   const common = {
     "data-testid": "node", "data-state": node.state, "data-label": node.label,
+    // The request page's current node (requests-sidebar F3.1).
+    ...(current ? { "data-current": "true", "aria-current": "step" as const } : {}),
     style: { gridColumnStart: place.col + 1, gridRowStart: place.line + 1 },
     onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false), onFocus: () => setHover(true), onBlur: () => setHover(false),
     ...(tip ? { "aria-describedby": tipId } : {}),
@@ -64,9 +66,10 @@ function Node({ node, place }: { node: GraphNode; place: Place }) {
  * F6.6: a row re-renders only when its id or fingerprint changes. Each refresh parses a new State, so
  * every row is a new object; the fingerprint, a hash of the whole row, says whether it changed.
  */
-const Row = memo(RowView, (a, b) => a.row.id === b.row.id && a.row.fingerprint === b.row.fingerprint);
+const Row = memo(RowView, (a, b) => a.row.id === b.row.id && a.row.fingerprint === b.row.fingerprint && a.current === b.current);
 
-function RowView({ row }: { row: GraphRow }) {
+/** `current`: the id of the node the request page marks (requests-sidebar F3.1), if any. */
+function RowView({ row, current = null }: { row: GraphRow; current?: string | null }) {
   const at = places(row);
   const lines = Math.max(1, ...[...at.values()].map((p) => p.line + 1));
   const width = left(COLUMNS.length - 1) + COL_W;
@@ -87,9 +90,29 @@ function RowView({ row }: { row: GraphRow }) {
             return <path key={`${a}->${b}`} data-edge={`${a}->${b}`} d={path(from, to)} fill="none" stroke="currentColor" strokeWidth="2" />;
           })}
         </svg>
-        {row.nodes.map((node) => <Node key={node.id} node={node} place={at.get(node.id)!} />)}
+        {row.nodes.map((node) => <Node key={node.id} node={node} place={at.get(node.id)!} current={node.id === current} />)}
       </div>
     </li>
+  );
+}
+
+function ColumnHeaders() {
+  return (
+    <div role="table" aria-label="Columns" className="px-4 pb-2 text-xs font-medium text-slate-500">
+      <div role="row" className="grid" style={GRID}>
+        {COLUMNS.map((c) => <span key={c} role="columnheader">{c}</span>)}
+      </div>
+    </div>
+  );
+}
+
+/** A request's loop (requests-sidebar F3.1): the graph for one row, with `current` marked. */
+export function RequestLoop({ row, current }: { row: GraphRow; current: string | null }) {
+  return (
+    <div className="overflow-x-auto">
+      <ColumnHeaders />
+      <ul className="flex w-max flex-col gap-3"><Row row={row} current={current} /></ul>
+    </div>
   );
 }
 
@@ -108,11 +131,7 @@ export function Graph({ state, repo }: { state: State; repo: string | null }) {
         </label>
       </div>
       <div className="overflow-x-auto">
-        <div role="table" aria-label="Columns" className="px-4 pb-2 text-xs font-medium text-slate-500">
-          <div role="row" className="grid" style={GRID}>
-            {COLUMNS.map((c) => <span key={c} role="columnheader">{c}</span>)}
-          </div>
-        </div>
+        <ColumnHeaders />
         {rows.length === 0 ? (
           <p className="text-sm text-slate-500">{finished ? "No rows match." : "No open rows. Show finished to see the rest."}</p>
         ) : (

@@ -2,6 +2,7 @@
 // page clears it and says how to get back in.
 import { createServer } from "node:net";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 /** A port nothing listens on right now. */
@@ -29,6 +30,7 @@ test("restarting start with the page open: the page clears its token and says to
   let second: ReturnType<Harness["start"]> | undefined;
   try {
     await page.goto(await first.ui);
+    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
     await expect(page.getByText("No requests yet.")).toBeVisible();
     const old = await page.evaluate(() => sessionStorage.getItem("shipit-token"));
     expect(old).toMatch(/^[0-9a-f]{64}$/);
@@ -46,6 +48,7 @@ test("restarting start with the page open: the page clears its token and says to
     await expect(page.getByRole("alert")).toHaveText("Open the URL that shipit-factory start printed");
     // Opening the new URL in this tab changes only the fragment (no reload); the page takes the new token.
     await page.goto(await second.ui);
+    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
     await expect(page.getByText("No requests yet.")).toBeVisible();
     await expect(page.getByRole("alert")).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("shipit-token"))).toBe(fresh);

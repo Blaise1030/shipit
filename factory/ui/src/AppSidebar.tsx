@@ -1,22 +1,32 @@
 // The sidebar (sidebar spec F1): All repos, a group per watched repo, then Factory. The shadcn Sidebar as shipped, `inset` variant.
 import { Fragment, type ReactNode } from "react";
-import { FolderGit2, Inbox as InboxIcon, Network, Settings as SettingsIcon, SquarePen, SquareTerminal } from "lucide-react";
+import { Check, Circle, FolderGit2, Inbox as InboxIcon, Network, Settings as SettingsIcon, SquarePen, SquareTerminal, LoaderCircle } from "lucide-react";
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
-  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
+  SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
 } from "@/components/ui/sidebar.tsx";
 import { waitingCount } from "./Inbox.tsx";
 import { FLOW_NAME, pageName, REPO_FLOWS, type Flow, type Nav } from "./nav.ts";
+import { requestsFor, type RequestItem, type SliceItem } from "./requests.ts";
 
 /** Shown on a New request item of a repo that isn't live: `submitRequest` would refuse it (repos F1.5). */
 export const NOT_LIVE = "Available after the next poll";
 
 const ICON: Record<Flow, ReactNode> = {
-  graph: <Network />, inbox: <InboxIcon />, request: <SquarePen />, terminal: <SquareTerminal />, repos: <FolderGit2 />, settings: <SettingsIcon />,
+  home: null, "request-page": null, graph: <Network />, inbox: <InboxIcon />, request: <SquarePen />, terminal: <SquareTerminal />, repos: <FolderGit2 />, settings: <SettingsIcon />,
 };
+
+/** The mark for a state (requests-sidebar F2): a spinner, a grey or amber dot, or a check. */
+function Mark({ state }: { state: RequestItem["state"] }) {
+  const mark = state === "running" ? "spinner" : state === "done" ? "check" : state === "yourTurn" || state === "blocked" ? "amber" : "grey";
+  const icon = mark === "spinner" ? <LoaderCircle className="size-4 animate-spin" /> : mark === "check" ? <Check className="size-4" /> : <Circle className={mark === "amber" ? "size-3 fill-amber-500 text-amber-500" : "size-3 fill-muted-foreground text-muted-foreground"} />;
+  return <span aria-hidden="true" data-mark={mark} data-state={state} className="flex size-4 shrink-0 items-center justify-center">{icon}</span>;
+}
+
+const NEEDS_YOU = "needs you";
 
 interface Props { nav: Nav; onNav: (nav: Nav) => void; repos: WatchedRepo[] | null; state: State | null; lastPollAt: string | null }
 
@@ -39,6 +49,44 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
       </SidebarMenuItem>
     );
   };
+  /** F2.1, F2.2: a request's row, with its slices nested under it (always shown), and the `needs you` badge. */
+  const requestRow = (repo: string, r: RequestItem) => {
+    const open = nav.flow === "request-page" && nav.row === r.id;
+    const slice = (x: SliceItem) => {
+      const active = open && nav.node === x.node;
+      return (
+        <SidebarMenuSubItem key={x.node}>
+          <SidebarMenuSubButton
+            render={<button type="button" />} aria-label={x.title} isActive={active} aria-current={active ? "page" : undefined}
+            onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: x.node })}
+          >
+            <Mark state={x.state} />
+            <span className="min-w-0 flex-1 truncate">{x.title}</span>
+            {x.needsYou && <Badge variant="outline" className="shrink-0">{NEEDS_YOU}</Badge>}
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      );
+    };
+    const active = open && (nav.node ?? null) === null;
+    return (
+      <SidebarMenuItem key={r.id}>
+        <SidebarMenuButton isActive={active} aria-current={active ? "page" : undefined} onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: null })}>
+          <Mark state={r.state} />
+          <span>{r.title}</span>
+        </SidebarMenuButton>
+        {r.needsYou && <SidebarMenuBadge>{NEEDS_YOU}</SidebarMenuBadge>}
+        {r.slices.length > 0 && <SidebarMenuSub>{r.slices.map(slice)}</SidebarMenuSub>}
+      </SidebarMenuItem>
+    );
+  };
+  /** F2.1: the group's first row, which opens the request form for the repo. */
+  const newRequest = (repo: string, live: boolean) => (
+    <SidebarMenuItem key="new">
+      <SidebarMenuButton disabled={!live} title={!live ? NOT_LIVE : undefined} onClick={() => onNav({ flow: "request", repo })}>
+        <span>+ New request</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
   const group = (name: string, label: ReactNode, items: ReactNode) => (
     <SidebarGroup role="group" aria-label={name}>
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
@@ -58,7 +106,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
         {group("All repos", "All repos", <>{item("graph", null)}{item("inbox", null)}</>)}
         {(repos ?? []).map((r) => (
           <Fragment key={r.github}>
-            {group(r.github, <>{r.github}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</>, REPO_FLOWS.map((flow) => item(flow, r.github, r.live)))}
+            {group(r.github, <>{r.github}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</>, [newRequest(r.github, r.live), ...(state === null ? [] : requestsFor(state, r.github).map((q) => requestRow(r.github, q))), ...REPO_FLOWS.map((flow) => item(flow, r.github, r.live))])}
           </Fragment>
         ))}
       </SidebarContent>
