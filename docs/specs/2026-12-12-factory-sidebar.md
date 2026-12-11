@@ -1,6 +1,6 @@
 # Factory UI: sidebar layout grouped by repo
 
-- Status: draft
+- Status: approved (2026-12-12): the owner said to build without a spec gate; both open questions took my recommendation
 - Tracker: none yet (filed with the plan)
 - Areas: `factory/ui/src/` (`App.tsx`, NEW `AppSidebar.tsx`, `Graph.tsx`, `Inbox.tsx`, `NewRequest.tsx`, `Terminal.tsx`, `components/ui/sidebar.tsx` and what it pulls in via the shadcn CLI), `factory/src/terminal.ts` (one additive field), `factory/ui/e2e/` and the UI unit tests that open a tab or find a `tabpanel`, `factory/AGENTS.md`
 - Part 6 of the UI. Builds on [factory-ui](2026-12-10-factory-ui.md) (**P3**), [factory-terminal](2026-12-10-factory-terminal.md) and [factory-repos](2026-12-10-factory-repos.md). Ids **P3-F…** are in P3. The server changes in one place: `GET /api/terminal` gains an additive `folderRepos` field (F2.4).
@@ -70,9 +70,9 @@ Rejected:
 
 ## Open questions
 
-Two decisions for the owner, each with my recommendation; confirm at this gate:
-1. Keep the cross-repo **All repos** group (Graph, Inbox) next to the per-repo groups (recommended), or drop it and have only per-repo views.
-2. Repos and Settings are factory-wide items in the footer group (recommended), or one set of items per repo.
+The owner chose to build without a spec gate on 2026-12-12, so both took the recommendation:
+1. Keep the cross-repo **All repos** group (Graph, Inbox) next to the per-repo groups.
+2. Repos and Settings are factory-wide items in the footer group.
 
 ## Release notes
 
