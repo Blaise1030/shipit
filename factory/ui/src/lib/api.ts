@@ -117,7 +117,7 @@ export async function putSettings(token: string, settings: Settings): Promise<Fi
 }
 
 /** What GET /api/terminal answers: the Terminal tab's lists, or why there is no terminal (F2.1a, F2.7). */
-export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; command: string; models: string[] }
+export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; folderRepos: Record<string, string>; command: string; models: string[] }
 
 /** GET /api/terminal with the token; throws TokenRejected on 401 and an Error on any other answer but 200. */
 export async function fetchTerminal(token: string): Promise<TerminalInfo> {
@@ -148,7 +148,9 @@ export async function fetchRepos(token: string): Promise<WatchedRepo[]> {
   const res = await fetch("/api/repos", { headers: { "X-Shipit-Token": token } });
   checkToken(res, token);
   if (!res.ok) throw new Error(`GET /api/repos: ${res.status}`);
-  return (await res.json()) as WatchedRepo[];
+  const list: unknown = await res.json();
+  if (!Array.isArray(list)) throw new Error("GET /api/repos: not a list");
+  return list as WatchedRepo[];
 }
 
 /**

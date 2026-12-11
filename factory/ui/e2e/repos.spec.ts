@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -60,7 +61,7 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
     const url = await factory.ui;
     const token = url.split("#token=")[1]!;
     await page.goto(url);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const watching = page.getByRole("region", { name: "Watching" });
     const others = page.getByRole("region", { name: "Your repositories" });
 
@@ -151,7 +152,7 @@ test("a failing gh repo list shows its message in place of the second list, and 
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     await expect(page.getByRole("region", { name: "Watching" }).getByText("acme/widget")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("region", { name: "Your repositories" }).getByRole("alert")).toContainText("HTTP 502: bad gateway from github");
   } finally {

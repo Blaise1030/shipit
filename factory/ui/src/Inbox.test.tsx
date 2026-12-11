@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphNode, GraphRow, State } from "../../src/graph.ts";
-import { Inbox } from "./Inbox.tsx";
+import { Inbox, inboxItems } from "./Inbox.tsx";
 
 afterEach(() => {
   cleanup();
@@ -68,7 +68,7 @@ const sent = (fetch: ReturnType<typeof stubFetch>) =>
 
 describe("F3.0: the Inbox tab", () => {
   it("lists every yourTurn and blocked node across repos, oldest issue first, each linking to its issue, and no other nodes", () => {
-    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(items().map((i) => within(i).getByRole("heading").textContent)).toEqual([
       "#9 Search: Plan", "#4 Sync: Question #11", "#4 Sync: Spec", "#7 Dark mode: Spec",
     ]);
@@ -78,14 +78,33 @@ describe("F3.0: the Inbox tab", () => {
   });
 
   it("says when nothing waits for you", () => {
-    render(<Inbox state={{ ...STATE, rows: [STATE.rows[1]!] }} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={{ ...STATE, rows: [STATE.rows[1]!] }} token="t" onActed={() => {}} onRejected={() => {}} />);
+    expect(screen.getByText("Nothing waits for you.")).toBeTruthy();
+  });
+});
+
+describe("sidebar F2.2: Inbox for a repo", () => {
+  it("lists only the items whose issue lives in that repo (a slice's issue in another repo counts there), oldest first", () => {
+    const rows = [
+      ...STATE.rows,
+      row(g, 6, "Gadget slice", [node(g, "6/slice", "slice", "Slice #21", "blocked", 21, "2026-12-05T00:00:00Z", { retry: "removeBlocked" }), { ...node(g, "6/s2", "slice", "Slice #22", "blocked", 22, "2026-12-06T00:00:00Z", { retry: "removeBlocked" }), url: url(w, 22) }]),
+    ];
+    expect(inboxItems({ ...STATE, rows }, w).map((i) => i.node.label)).toEqual(["Plan", "Spec", "Slice #22"]);
+    expect(inboxItems({ ...STATE, rows }, g).map((i) => i.node.label)).toEqual(["Question #11", "Spec", "Slice #21"]);
+    expect(inboxItems({ ...STATE, rows }, null)).toHaveLength(6);
+  });
+
+  it("shows only that repo's items, and says nothing waits when it has none", () => {
+    const { rerender } = render(<Inbox repo={w} state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    expect(items().map((i) => within(i).getByRole("heading").textContent)).toEqual(["#9 Search: Plan", "#7 Dark mode: Spec"]);
+    rerender(<Inbox repo="acme/none" state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(screen.getByText("Nothing waits for you.")).toBeTruthy();
   });
 });
 
 describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("offers Approve and Request changes only on a spec or plan in yourTurn", () => {
-    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("#7 Dark mode")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
     expect(within(itemFor("#9 Search")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve", "Request changes"]);
     expect(within(itemFor("Question #11")).getAllByRole("button").map((b) => b.textContent)).toEqual(["Answer"]);
@@ -94,7 +113,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("F3.1: Approve posts the approve action with the token, then asks for the state again", async () => {
     const fetch = stubFetch(204);
     const onActed = vi.fn();
-    render(<Inbox state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
     await act(async () => { fireEvent.click(within(itemFor("#7 Dark mode")).getByRole("button", { name: "Approve" })); });
     expect(sent(fetch)).toEqual([{
       path: "/api/actions", method: "POST", headers: { "X-Shipit-Token": "t", "Content-Type": "application/json" },
@@ -105,7 +124,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
 
   it("F3.2: Request changes posts the text entered; it can't be sent blank (F3.6)", async () => {
     const fetch = stubFetch(204);
-    render(<Inbox state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={STATE} token="t" onActed={() => {}} onRejected={() => {}} />);
     const item = itemFor("#9 Search");
     const button = within(item).getByRole("button", { name: "Request changes" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
@@ -119,7 +138,7 @@ describe("F3.1, F3.2: actions on a spec or plan awaiting approval", () => {
   it("F3.7, F3.8: shows why an action failed, word for word, and keeps the text to send again", async () => {
     stubFetch(502, { error: "Comment posted; label not added: HTTP 502: Server Error" });
     const onActed = vi.fn();
-    render(<Inbox state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={STATE} token="t" onActed={onActed} onRejected={() => {}} />);
     const item = itemFor("#9 Search");
     fireEvent.change(within(item).getByRole("textbox", { name: "Changes to request" }), { target: { value: "Tie order?" } });
     await act(async () => { fireEvent.click(within(item).getByRole("button", { name: "Request changes" })); });
@@ -141,7 +160,7 @@ describe("F3.10: a pending node", () => {
       ...r,
       nodes: r.nodes.map((n) => (n.id === `${w}#7/spec` ? pending(n, "approve") : n.id === `${w}#9/plan` ? pending(n, "requestChanges") : n)),
     }));
-    render(<Inbox state={{ ...STATE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={{ ...STATE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("#7 Dark mode")).getByText("Approved")).toBeTruthy();
     expect(within(itemFor("#9 Search")).getByText("Changes requested")).toBeTruthy();
     expect(within(itemFor("#7 Dark mode")).queryAllByRole("button")).toEqual([]);
@@ -179,7 +198,7 @@ describe("F3.3, F3.4, F3.5: answer, retry and review items", () => {
   it("F3.3: a question offers Answer, which can't be sent blank and posts the answer to the question's issue", async () => {
     const fetch = stubFetch(204);
     const onActed = vi.fn();
-    render(<Inbox state={MORE} token="t" onActed={onActed} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={MORE} token="t" onActed={onActed} onRejected={() => {}} />);
     const item = itemFor("Question #21");
     const button = within(item).getByRole("button", { name: "Answer" }) as HTMLButtonElement;
     expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Answer"]);
@@ -194,7 +213,7 @@ describe("F3.3, F3.4, F3.5: answer, retry and review items", () => {
 
   it("F3.4: a blocked item offers Retry, says to fix what the latest factory comment asks, linking to the issue, and retries the node's own issue in its own repo", async () => {
     const fetch = stubFetch(204);
-    render(<Inbox state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
     for (const [text, href] of [["#30 Themes", url(w, 30)], ["Slice #31", url(g, 31)]] as const) {
       const item = itemFor(text);
       expect(within(item).getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry"]);
@@ -206,7 +225,7 @@ describe("F3.3, F3.4, F3.5: answer, retry and review items", () => {
   });
 
   it("F3.5: a PR in review links to the PR and offers no merge button, or any other", () => {
-    render(<Inbox state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={MORE} token="t" onActed={() => {}} onRejected={() => {}} />);
     const item = itemFor("#32 Export");
     expect(within(item).getByRole("link", { name: "PR #40 on GitHub" }).getAttribute("href")).toBe(pr(40));
     expect(within(item).queryAllByRole("button")).toEqual([]);
@@ -219,7 +238,7 @@ describe("F3.3, F3.4, F3.5: answer, retry and review items", () => {
       ...r,
       nodes: r.nodes.map((n) => (n.id === `${w}#20/q21` ? pending(n, "answer") : n.id === `${w}#30/spec` ? pending(n, "retry") : n)),
     }));
-    render(<Inbox state={{ ...MORE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
+    render(<Inbox repo={null} state={{ ...MORE, rows }} token="t" onActed={() => {}} onRejected={() => {}} />);
     expect(within(itemFor("Question #21")).getByText("Answered")).toBeTruthy();
     expect(within(itemFor("#30 Themes")).getByText("Retried")).toBeTruthy();
   });

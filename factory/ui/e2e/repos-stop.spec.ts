@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -49,7 +50,7 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     expect((await request.delete(`${origin}/api/repos/acme`, { headers: t })).status()).toBe(400);
 
     await page.goto(url);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const watching = page.getByRole("region", { name: "Watching" });
     await expect(watching.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
 
@@ -66,12 +67,11 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     expect(readFileSync(file, "utf8")).toBe(before);
 
     // F3.3: Settings shows both repos now.
-    await page.getByRole("tab", { name: "Settings" }).click();
-    const settings = page.getByRole("tabpanel", { name: "Settings" });
+    const settings = await openFlow(page, { flow: "Settings" });
     await expect(settings.getByRole("group", { name: "acme/gadget" })).toBeVisible({ timeout: 15_000 });
 
     // F3.1: Stop watching gadget (nothing in flight): the button removes it from the list and the file, comments kept.
-    await page.getByRole("tab", { name: "Repos" }).click();
+    await openFlow(page, { flow: "Repos" });
     await watching.getByRole("listitem").filter({ hasText: "acme/gadget" }).getByRole("button", { name: "Stop watching" }).click();
     await expect(watching.getByRole("listitem")).toHaveCount(1);
     await expect(watching).not.toContainText("acme/gadget");
@@ -81,7 +81,7 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     for (const kept of ["# How many runs at once", "# keep it low", "# the main one", "github: acme/widget"]) expect(after).toContain(kept);
 
     // F3.3: Settings opened after the Stop shows the current repos, so a save can't bring gadget back.
-    await page.getByRole("tab", { name: "Settings" }).click();
+    await openFlow(page, { flow: "Settings" });
     await expect(settings.getByRole("group", { name: "acme/widget" })).toBeVisible({ timeout: 15_000 });
     await expect(settings.getByRole("group", { name: "acme/gadget" })).toHaveCount(0);
     // Its issues are untouched: no gh write ran.

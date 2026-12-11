@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -42,8 +43,7 @@ test("Settings shows shipit.yml's settings, saves only what changed, and refuses
   try {
     const url = await factory.ui;
     await page.goto(url);
-    await page.getByRole("tab", { name: "Settings" }).click({ timeout: 15_000 });
-    const settings = page.getByRole("tabpanel", { name: "Settings" });
+    const settings = await openFlow(page, { flow: "Settings" }, { timeout: 15_000 });
 
     // F5.1: each setting with its current value; a setting the file leaves out shows its default.
     await expect(settings.getByLabel("Concurrency")).toHaveValue("2", { timeout: 15_000 });

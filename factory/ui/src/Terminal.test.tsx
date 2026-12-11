@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.tsx";
-import { selectTab } from "./selectTab.ts";
+import { openFlow } from "./openFlow.ts";
 import TerminalTab from "./Terminal.tsx";
 
 const xterm = vi.hoisted(() => ({
@@ -61,13 +61,15 @@ function stubFetch(info: object, onPost: () => Response = () => new Response(JSO
     if (url === "/api/terminal" && init?.method === "POST") return onPost();
     if (url === "/api/terminal") return new Response(JSON.stringify(info), { status: 200 });
     if (url === "/api/state") return new Response(JSON.stringify({ etag: "e", lastPollAt: null, repos: [], rows: [] }), { status: 200 });
+    if (url === "/api/repos") return new Response(JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]), { status: 200 });
     return new Response("{}", { status: 404 });
   });
   vi.stubGlobal("fetch", fetchMock);
 }
 
 const MODELS = ["Default", "opus", "sonnet", "haiku", "Other…"];
-const AVAILABLE = { available: true, folders: ["/src/widget", "/src/gadget", "/wt/acme-widget/issue-7"], command: "claude", models: MODELS };
+const REPOS_OF = { "/src/widget": "acme/widget", "/src/gadget": "acme/widget", "/wt/acme-widget/issue-7": "acme/widget", "/src/other": "acme/other", "/wt/acme-other/issue-2": "acme/other" };
+const AVAILABLE = { available: true, folders: ["/src/widget", "/src/gadget", "/wt/acme-widget/issue-7"], folderRepos: REPOS_OF, command: "claude", models: MODELS };
 const HIDDEN = { hidden: true };
 
 /** Opens a Select's list by its label and returns the option names. */
@@ -97,7 +99,7 @@ afterEach(() => {
 const enabled = (el: HTMLElement) => !(el as HTMLButtonElement).disabled;
 
 async function started() {
-  render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+  render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
   const start = await screen.findByRole("button", { name: "Start" });
   await waitFor(() => expect(enabled(start)).toBe(true));
   fireEvent.click(start);
@@ -108,12 +110,23 @@ async function started() {
 describe("F2.1a: the tab", () => {
   it("lists the watched repos' paths, shows Model Default and the command, and has Start", async () => {
     stubFetch({ ...AVAILABLE, folders: ["/src/widget", "/src/gadget"], models: ["Default"] });
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     expect(await options("Folder")).toEqual(["/src/widget", "/src/gadget"]);
     expect((await screen.findByRole("combobox", { name: "Model" })).textContent).toBe("Default");
     expect(command()).toBe("claude");
     expect(enabled(await screen.findByRole("button", { name: "Start" }))).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith("/api/terminal", expect.objectContaining({ headers: { "X-Shipit-Token": TOKEN } }));
+  });
+});
+
+describe("sidebar F2.4: the Folder list is one repo's", () => {
+  it("lists only the folders whose repo is the tab's, from the server's folderRepos, and starts in the first of them", async () => {
+    stubFetch({ ...AVAILABLE, folders: ["/src/other", "/src/widget", "/wt/acme-other/issue-2", "/wt/acme-widget/issue-7"] });
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
+    expect(await options("Folder")).toEqual(["/src/widget", "/wt/acme-widget/issue-7"]);
+    cleanup();
+    render(<TerminalTab repo="acme/other" token={TOKEN} onRejected={() => {}} />);
+    expect(await options("Folder")).toEqual(["/src/other", "/wt/acme-other/issue-2"]);
   });
 });
 
@@ -126,19 +139,19 @@ describe("F2.1b: worktree folders and the model", () => {
 
   it("lists the factory's worktrees after the repos in Folder", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     expect(await options("Folder")).toEqual(["/src/widget", "/src/gadget", "/wt/acme-widget/issue-7"]);
   });
 
   it("offers Default, opus, sonnet, haiku and Other… in Model", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     expect(await options("Model")).toEqual(MODELS);
   });
 
   it("updates the command shown as the model changes: claude, claude --model opus", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     await screen.findByRole("button", { name: "Start" });
     expect(command()).toBe("claude");
     await choose("Model", "opus");
@@ -151,7 +164,7 @@ describe("F2.1b: worktree folders and the model", () => {
 
   it("posts the chosen worktree and alias, and omits the model for Default", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     await choose("Folder", "/wt/acme-widget/issue-7");
     await choose("Model", "sonnet");
     await start();
@@ -160,7 +173,7 @@ describe("F2.1b: worktree folders and the model", () => {
 
   it("omits the model when Default is chosen, so the server starts claude with no --model", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     await choose("Folder", "/wt/acme-widget/issue-7");
     await start();
     expect(posted()).toEqual({ folder: "/wt/acme-widget/issue-7" });
@@ -168,7 +181,7 @@ describe("F2.1b: worktree folders and the model", () => {
 
   it("Other… shows a Model ID field, the command follows what is typed, and that ID is posted as typed", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     await screen.findByRole("button", { name: "Start" });
     expect(screen.queryByLabelText("Model ID")).toBeNull();
     await choose("Model", "Other…");
@@ -182,7 +195,7 @@ describe("F2.1b: worktree folders and the model", () => {
   it("shows the server's refusal of a model or of a worktree with a build running, and opens no websocket", async () => {
     for (const error of ["model: Default, opus, sonnet, haiku, or a model ID", "a build is running in this worktree"]) {
       stubFetch(AVAILABLE, () => new Response(JSON.stringify({ error }), { status: error.startsWith("a build") ? 422 : 400 }));
-      render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+      render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
       fireEvent.click(await screen.findByRole("button", { name: "Start" }));
       expect((await screen.findByRole("status")).textContent).toBe(error);
       cleanup();
@@ -207,7 +220,7 @@ describe("F2.6b: the idle kill", () => {
 describe("F2.2: Start", () => {
   it("posts the chosen folder with the token, then opens the websocket and sends the token first with the terminal's size", async () => {
     stubFetch(AVAILABLE);
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     await choose("Folder", "/src/gadget");
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
@@ -238,7 +251,7 @@ describe("F2.2: Start", () => {
 
   it("shows the server's reason when it refuses, and opens no websocket", async () => {
     stubFetch(AVAILABLE, () => new Response(JSON.stringify({ error: "3 sessions are already open" }), { status: 429 }));
-    render(<TerminalTab token={TOKEN} onRejected={() => {}} />);
+    render(<TerminalTab repo="acme/widget" token={TOKEN} onRejected={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Start" }));
     expect((await screen.findByRole("status")).textContent).toContain("3 sessions are already open");
     expect(FakeSocket.all).toHaveLength(0);
@@ -289,13 +302,14 @@ describe("F3.4: the factory restarts", () => {
 
 describe("F2.7: no node-pty", () => {
   it("says `Terminal unavailable: <reason>` and disables Start, while the other tabs still work", async () => {
-    stubFetch({ available: false, reason: "Cannot find module 'node-pty'", folders: ["/src/widget"], command: "claude", models: ["Default"] });
+    stubFetch({ available: false, reason: "Cannot find module 'node-pty'", folders: ["/src/widget"], folderRepos: REPOS_OF, command: "claude", models: ["Default"] });
     window.history.replaceState(null, "", `/#token=${TOKEN}`);
     render(<App />);
-    selectTab("Terminal");
+    await screen.findByRole("group", { name: "acme/widget" });
+    openFlow({ repo: "acme/widget", flow: "Terminal" });
     expect((await screen.findByRole("alert")).textContent).toBe("Terminal unavailable: Cannot find module 'node-pty'");
     expect(enabled(screen.getByRole("button", { name: "Start" }))).toBe(false);
-    selectTab("Graph");
+    openFlow({ flow: "Graph" });
     await screen.findByText("No requests yet.");
   });
 });

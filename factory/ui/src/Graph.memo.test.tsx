@@ -53,7 +53,7 @@ function clear(): void {
 
 describe("F6.6: only the changed row re-renders", () => {
   it("with 100 rows, a new state that changes one row's fingerprint re-renders that row alone, and shows its change", () => {
-    const { rerender } = render(<Graph state={STATE} />);
+    const { rerender } = render(<Graph repo={null} state={STATE} />);
     expect(rendered()).toHaveLength(100);
     expect(badges()).toBe(200);
     clear();
@@ -61,7 +61,7 @@ describe("F6.6: only the changed row re-renders", () => {
     // As the page gets it: a new State parsed from JSON, so every row is a new object; only #42 changed.
     const next: State = structuredClone({ ...STATE, etag: "e2" });
     next.rows[41] = row(42, "Feature 42, renamed");
-    rerender(<Graph state={next} />);
+    rerender(<Graph repo={null} state={next} />);
 
     expect(rendered()).toEqual(["acme/widget#42"]);
     expect(badges()).toBe(2);
@@ -70,9 +70,9 @@ describe("F6.6: only the changed row re-renders", () => {
   });
 
   it("a new state with no row changed re-renders no row", () => {
-    const { rerender } = render(<Graph state={STATE} />);
+    const { rerender } = render(<Graph repo={null} state={STATE} />);
     clear();
-    rerender(<Graph state={structuredClone({ ...STATE, etag: "e3", lastPollAt: "2026-12-10T12:00:05Z" })} />);
+    rerender(<Graph repo={null} state={structuredClone({ ...STATE, etag: "e3", lastPollAt: "2026-12-10T12:00:05Z" })} />);
     expect(rendered()).toEqual([]);
     expect(badges()).toBe(0);
     expect(screen.getAllByRole("listitem")).toHaveLength(100);

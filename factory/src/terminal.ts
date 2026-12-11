@@ -48,7 +48,7 @@ const realClock: Clock = {
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
-export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; command: string; models: string[] }
+export interface TerminalInfo { available: boolean; reason?: string; folders: string[]; folderRepos: Record<string, string>; command: string; models: string[] }
 export interface Reply { status: number; body: unknown }
 
 export interface Terminals {
@@ -180,6 +180,8 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
     return found;
   };
   const folders = () => [...f.config.repos.map((r) => r.path), ...worktrees().map((w) => w.path)];
+  /** Sidebar F2.4: each folder in `folders()` with the `owner/name` it belongs to, so the page never parses the `<owner>-<repo>` path. */
+  const folderRepos = () => Object.fromEntries([...f.config.repos.map((r) => [r.path, r.github]), ...worktrees().map((w) => [w.path, w.repo])]);
   // F2.8: the poll and cleanup ask whether a session is open in an issue's worktree.
   f.held = (repo, issue) => [...sessions.values()].some((s) => s.hold?.repo === repo && s.hold.issue === issue);
 
@@ -314,7 +316,7 @@ export function createTerminals(f: Factory, opts: TerminalOptions): Terminals {
   return {
     async info() {
       const { spawn, reason } = await loaded;
-      return { available: spawn !== null, ...(reason !== null ? { reason } : {}), folders: folders(), command: COMMAND, models: MODELS };
+      return { available: spawn !== null, ...(reason !== null ? { reason } : {}), folders: folders(), folderRepos: folderRepos(), command: COMMAND, models: MODELS };
     },
 
     async create(body) {

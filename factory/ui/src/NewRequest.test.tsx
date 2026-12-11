@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILD_MODELS } from "../../src/models.ts";
-import type { WatchedRepo } from "../../src/repos.ts";
 import { NewRequest } from "./NewRequest.tsx";
 import { TOKEN_KEY } from "./lib/api.ts";
 
@@ -11,19 +10,12 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-/** GET /api/repos answers this: `acme/gadget` is in shipit.yml but not yet loaded by the running factory (repos F1.5). */
-const WATCHED: WatchedRepo[] = [
-  { github: "acme/widget", path: "/src/widget", state: "watching", live: true },
-  { github: "acme/gadget", path: "/src/gadget", state: null, live: false },
-];
-
 /** The list is a popover, which jsdom keeps out of the accessibility tree (it has no :popover-open), so options are found with hidden: true. */
 const HIDDEN = { hidden: true };
 
-/** POST /api/requests answers the next of `replies`; records every call. */
-function stubApi(replies: { status: number; body: unknown }[] = [{ status: 201, body: { number: 12, url: "https://github.com/acme/widget/issues/12" } }], watched: () => WatchedRepo[] = () => WATCHED) {
-  const fetch = vi.fn(async (path: string, init?: RequestInit) => {
-    if (path === "/api/repos" && init?.method === undefined) return new Response(JSON.stringify(watched()), { status: 200 });
+/** POST /api/requests answers the next of `replies`; records every call. The repo comes from the sidebar item, so nothing here reads GET /api/repos. */
+function stubApi(replies: { status: number; body: unknown }[] = [{ status: 201, body: { number: 12, url: "https://github.com/acme/widget/issues/12" } }]) {
+  const fetch = vi.fn(async (_path: string, _init?: RequestInit) => {
     const reply = replies.shift() ?? { status: 201, body: {} };
     return new Response(JSON.stringify(reply.body), { status: reply.status });
   });
@@ -34,10 +26,10 @@ function stubApi(replies: { status: number; body: unknown }[] = [{ status: 201, 
 const posts = (fetch: ReturnType<typeof stubApi>) =>
   (fetch.mock.calls as unknown as [string, RequestInit][]).filter(([path]) => path === "/api/requests").map(([path, init]) => ({ path, method: init.method, headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) as unknown }));
 
-async function open(onRejected = () => {}, onCreated = () => {}) {
+async function open(onRejected = () => {}, onCreated = () => {}, repo = "acme/widget") {
   if (!vi.isMockFunction(fetch)) stubApi();
-  render(<NewRequest token="t" onRejected={onRejected} onCreated={onCreated} />);
-  await act(async () => {}); // GET /api/repos
+  render(<NewRequest repo={repo} token="t" onRejected={onRejected} onCreated={onCreated} />);
+  await act(async () => {});
 }
 
 /** Opens a Select's list by its label and returns the option names. */
@@ -55,47 +47,12 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 const submit = async () => { await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); }); };
 
 describe("the New request form", () => {
-  it("P3-F4.1: Repo lists the repos in shipit.yml", async () => {
-    stubApi();
-    await open();
-    expect(await options("Repo")).toEqual(["acme/widget", "acme/gadget Available after the next poll"]);
-  });
-
-  it("F1.5: a repo that isn't live is disabled with Available after the next poll, and the first live repo is the one chosen", async () => {
-    stubApi([], () => [WATCHED[1]!, WATCHED[0]!]);
-    await open();
-    await act(async () => { fireEvent.click(screen.getByRole("combobox", { name: "Repo" })); });
-    const gadget = screen.getByRole("option", { name: /acme\/gadget/, ...HIDDEN });
-    expect(gadget.textContent).toContain("Available after the next poll");
-    expect(gadget.hasAttribute("data-disabled")).toBe(true);
-    expect(screen.getByRole("option", { name: "acme/widget", ...HIDDEN }).hasAttribute("data-disabled")).toBe(false);
-    expect(screen.getByRole("combobox", { name: "Repo" }).textContent).toContain("acme/widget");
-  });
-
-  it("F1.5: after a poll loads the repo the next read makes it selectable, and a request for it is sent", async () => {
-    vi.useFakeTimers();
-    let live = false;
-    const fetch = stubApi(undefined, () => [{ ...WATCHED[1]!, live }]);
-    await open();
-    expect(screen.getByRole("combobox", { name: "Repo" }).textContent).not.toContain("acme/gadget");
-    live = true;
-    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    await choose("Repo", "acme/gadget");
-    type("Title", "T");
-    type("Request", "x");
-    await submit();
-    expect(posts(fetch)[0]!.body).toMatchObject({ repo: "acme/gadget" });
-    vi.useRealTimers();
-  });
-
-  it("F1.5: with no live repo nothing is sent", async () => {
-    const fetch = stubApi([], () => [WATCHED[1]!]);
-    await open();
-    type("Title", "T");
-    type("Request", "x");
-    await submit();
-    expect(posts(fetch)).toEqual([]);
-    expect(screen.getByRole("alert").textContent).toContain("no live repo");
+  it("sidebar F2.3: Repo is the repo of the sidebar item and can't be changed", async () => {
+    await open(() => {}, () => {}, "acme/gadget");
+    const field = screen.getByLabelText("Repo") as HTMLInputElement;
+    expect(field.value).toBe("acme/gadget");
+    expect(field.readOnly || field.disabled).toBe(true);
+    expect(screen.queryByRole("combobox", { name: "Repo" })).toBeNull();
   });
 
   it("F1.1: Build model is a dropdown of Repo default, then the names in models.ts's list, with no free text", async () => {
@@ -108,9 +65,8 @@ describe("the New request form", () => {
 
   it("F1.2 and P3-F4.2: submit posts the repo, title, text and the chosen model to /api/requests with the token", async () => {
     sessionStorage.setItem(TOKEN_KEY, "t");
-    const fetch = stubApi(undefined, () => WATCHED.map((r) => ({ ...r, live: true })));
-    await open();
-    await choose("Repo", "acme/gadget");
+    const fetch = stubApi();
+    await open(() => {}, () => {}, "acme/gadget");
     type("Title", "Add dark mode");
     type("Request", "Follow the system theme.");
     await choose("Build model", "opus");

@@ -1,6 +1,7 @@
 // Slice 3 (#115) of the Repos tab (docs/specs/2026-12-10-factory-repos.md F2.6): a watched repo that is missing labels
 // shows Create labels; one click creates that repo's missing labels only, shows each name, and the row's state changes.
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -34,7 +35,7 @@ repos:
   try {
     const url = await factory.ui;
     await page.goto(url);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const watching = page.getByRole("region", { name: "Watching" });
     const widget = watching.getByRole("listitem").filter({ hasText: "acme/widget" });
     const other = watching.getByRole("listitem").filter({ hasText: "acme/gadget" });

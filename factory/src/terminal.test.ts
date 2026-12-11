@@ -131,7 +131,7 @@ describe("F2.1a: the tab's contents", () => {
     const s = await serve();
     const res = await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ available: true, folders: [repoPath], command: "claude", models: ["Default", "opus", "sonnet", "haiku", "Other…"] });
+    expect(await res.json()).toEqual({ available: true, folders: [repoPath], folderRepos: { [repoPath]: "acme/widget" }, command: "claude", models: ["Default", "opus", "sonnet", "haiku", "Other…"] });
   });
 });
 
@@ -148,8 +148,10 @@ describe("F2.1b: worktree folders and the model", () => {
     mkdirSync(join(root, "wt", "other-repo", "issue-3"), { recursive: true }); // not a watched repo
     writeFileSync(join(root, "wt", "acme-widget", "issue-4"), "a file"); // not a folder
     const s = await serve();
-    const info = (await (await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } })).json()) as { folders: string[]; models: string[] };
+    const info = (await (await fetch(`${s.base}/api/terminal`, { headers: { "X-Shipit-Token": TOKEN } })).json()) as { folders: string[]; folderRepos: Record<string, string>; models: string[] };
     expect(info.folders).toEqual([repoPath, worktree(7), worktree(12)]);
+    // F2.4: the server names each folder's repo, so the browser never parses the path convention.
+    expect(info.folderRepos).toEqual({ [repoPath]: "acme/widget", [worktree(7)]: "acme/widget", [worktree(12)]: "acme/widget" });
     expect(info.models).toEqual(["Default", "opus", "sonnet", "haiku", "Other…"]);
   });
 

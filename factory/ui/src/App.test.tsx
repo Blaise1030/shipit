@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { selectTab } from "./selectTab.ts";
+import { openFlow } from "./openFlow.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { State } from "../../src/graph.ts";
 import App from "./App.tsx";
@@ -12,6 +12,10 @@ const state = (title: string): State => ({
     nodes: [{ id: "n", kind: "request", label: "Request", state: "running", url: "https://github.com/acme/widget/issues/8", issue: 8, createdAt: null }],
   }],
 });
+
+/** The page also reads GET /api/repos for the sidebar; these tests count and read the state's calls. */
+const stateCalls = (fetch: { mock: { calls: unknown[][] } }) => fetch.mock.calls.filter(([path]) => path === "/api/state");
+const reposReply = () => new Response("[]", { status: 200 });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -27,24 +31,24 @@ afterEach(() => {
 describe("F6.3: the page refreshes", () => {
   it("calls GET /api/state again every 5 seconds and shows the new state", async () => {
     const replies = [state("First title"), state("Second title")];
-    const fetch = vi.fn(async () => new Response(JSON.stringify(replies.shift() ?? state("Second title")), { status: 200 }));
+    const fetch = vi.fn(async (path: string) => path === "/api/repos" ? reposReply() : new Response(JSON.stringify(replies.shift() ?? state("Second title")), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByText("#8 First title")).toBeTruthy();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stateCalls(fetch)).toHaveLength(1);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stateCalls(fetch)).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(stateCalls(fetch)).toHaveLength(2);
     expect(screen.getByText("#8 Second title")).toBeTruthy();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(stateCalls(fetch)).toHaveLength(3);
     // Every refresh sends the token.
-    for (const call of fetch.mock.calls as unknown as [string, RequestInit][]) {
+    for (const call of stateCalls(fetch) as unknown as [string, RequestInit][]) {
       expect(call).toEqual(["/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "t" } })]);
     }
   });
@@ -61,6 +65,7 @@ describe("F3.10: after an action", () => {
       }],
     });
     const fetch = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path === "/api/repos") return reposReply();
       if (path === "/api/actions" && init?.method === "POST") return new Response(null, { status: 204 });
       const acted = fetch.mock.calls.some(([p]) => p === "/api/actions");
       return new Response(JSON.stringify(awaiting(acted ? "pending" : "yourTurn")), { status: 200 });
@@ -69,12 +74,12 @@ describe("F3.10: after an action", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    await act(async () => { selectTab("Inbox"); await vi.advanceTimersByTimeAsync(50); });
-    const inbox = screen.getByRole("tabpanel", { name: "Inbox" });
+    const inbox = openFlow({ flow: "Inbox" });
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { fireEvent.click(within(inbox).getByRole("button", { name: "Approve" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
-    expect(fetch.mock.calls.map(([p]) => p)).toEqual(["/api/state", "/api/actions", "/api/state"]);
+    expect(fetch.mock.calls.map(([p]) => p).filter((p) => p !== "/api/repos")).toEqual(["/api/state", "/api/actions", "/api/state"]);
     expect(within(inbox).getByText("Approved")).toBeTruthy();
     expect(within(inbox).queryAllByRole("button")).toEqual([]);
   });
@@ -86,18 +91,19 @@ describe("F6.2: the page's refresh sends the ETag it last got", () => {
       () => new Response(JSON.stringify(state("First title")), { status: 200, headers: { ETag: '"e1"' } }),
       () => new Response(JSON.stringify(state("Second title")), { status: 200, headers: { ETag: '"e2"' } }),
     ];
-    const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
+    const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === "/api/repos" ? reposReply() :
       (replies.shift() ?? (() => new Response(null, { status: 304, headers: { ETag: '"e2"' } })))());
     vi.stubGlobal("fetch", fetch);
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch.mock.calls[0]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t" } }));
-    expect(fetch.mock.calls[1]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e1"' } }));
+    expect(stateCalls(fetch)).toHaveLength(3);
+    const reads = stateCalls(fetch);
+    expect(reads[0]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t" } }));
+    expect(reads[1]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e1"' } }));
     // The newest ETag, not the first one.
-    expect(fetch.mock.calls[2]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e2"' } }));
+    expect(reads[2]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e2"' } }));
     expect(screen.getByText("#8 Second title")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
@@ -114,37 +120,37 @@ describe("F6.7: no refresh while the tab is hidden", () => {
   afterEach(() => setVisible(true));
 
   it("makes no GET /api/state calls while hidden, one as soon as it's shown, then every 5 seconds again", async () => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify(state("First title")), { status: 200 }));
+    const fetch = vi.fn(async (path: string) => path === "/api/repos" ? reposReply() : new Response(JSON.stringify(state("First title")), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stateCalls(fetch)).toHaveLength(1);
 
     await act(async () => { setVisible(false); });
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stateCalls(fetch)).toHaveLength(1);
 
     await act(async () => { setVisible(true); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(stateCalls(fetch)).toHaveLength(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(stateCalls(fetch)).toHaveLength(2);
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(stateCalls(fetch)).toHaveLength(3);
   });
 
   it("opened in a hidden tab, it reads nothing until shown", async () => {
     setVisible(false);
-    const fetch = vi.fn(async () => new Response(JSON.stringify(state("First title")), { status: 200 }));
+    const fetch = vi.fn(async (path: string) => path === "/api/repos" ? reposReply() : new Response(JSON.stringify(state("First title")), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-    expect(fetch).not.toHaveBeenCalled();
+    expect(stateCalls(fetch)).toHaveLength(0);
     await act(async () => { setVisible(true); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(stateCalls(fetch)).toHaveLength(1);
     expect(screen.getByText("#8 First title")).toBeTruthy();
   });
 });
@@ -162,12 +168,12 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     vi.stubGlobal("fetch", fetch);
     render(<App />);
     await act(async () => {});
-    await selectTab("Settings");
+    openFlow({ flow: "Settings" });
     await act(async () => {});
     expect(screen.queryByDisplayValue("acme/added")).toBeNull();
-    await selectTab("Repos");
+    openFlow({ flow: "Repos" });
     await act(async () => {});
-    await selectTab("Settings");
+    openFlow({ flow: "Settings" });
     await act(async () => {});
     const reads = (fetch.mock.calls as unknown as [string][]).filter(([p]) => p === "/api/settings");
     expect(reads).toHaveLength(2);

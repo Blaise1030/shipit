@@ -1,4 +1,4 @@
-// The Inbox tab (F3): every node that waits on the owner, across repos, oldest issue first. It holds
+// The Inbox (F3): every node that waits on the owner, across repos or in one repo (sidebar F2.2), oldest issue first. It holds
 // no data of its own: the graph state decides what waits, and the factory's comments on each issue
 // say why. A spec or plan awaiting approval offers Approve and Request changes, a question Answer, a
 // blocked node Retry; a PR in review only links to the PR, as merging stays on GitHub. Once acted on,
@@ -13,22 +13,28 @@ const DONE_TEXT: Record<string, string> = { approve: "Approved", requestChanges:
 
 interface Item { row: GraphRow; node: GraphNode; createdAt: string }
 
+/** The repo a node's issue lives in, from its GitHub URL: a slice or question may be in another repo than its row. */
+function repoOf(row: GraphRow, node: GraphNode): string {
+  return (node.url === null ? undefined : /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/\d+$/.exec(node.url)?.[1]) ?? row.repo;
+}
+
 /**
- * F3.0: the yourTurn and blocked nodes, and those the owner just acted on (pending), oldest issue first.
- * A question has no createdAt of its own, so it sorts with its request.
+ * F3.0: the yourTurn and blocked nodes, and those the owner just acted on (pending), oldest issue first. With a `repo`
+ * (sidebar F2.2), only those whose issue lives in it (`repoOf`: the repo an action on the node would target). A question
+ * has no createdAt of its own, so it sorts with its request. The list and the sidebar's badge both read it.
  */
-export function inboxItems(state: State): Item[] {
+export function inboxItems(state: State, repo: string | null): Item[] {
   const items = state.rows.flatMap((row) =>
     row.nodes
-      .filter((node) => node.state === "yourTurn" || node.state === "blocked" || node.state === "pending")
+      .filter((node) => (node.state === "yourTurn" || node.state === "blocked" || node.state === "pending") && (repo === null || repoOf(row, node) === repo))
       .map((node) => ({ row, node, createdAt: node.createdAt ?? row.nodes[0]?.createdAt ?? "" })));
   // Array sort is stable: nodes of one issue keep their lane order.
   return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** The repo a node's issue lives in, from its GitHub URL: a slice or question may be in another repo than its row. */
-function repoOf(row: GraphRow, node: GraphNode): string {
-  return (node.url === null ? undefined : /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:issues|pull)\/\d+$/.exec(node.url)?.[1]) ?? row.repo;
+/** The sidebar badge: what waits on the owner (yourTurn or blocked), not what was just acted on (pending). */
+export function waitingCount(state: State, repo: string | null): number {
+  return inboxItems(state, repo).filter(({ node }) => node.state !== "pending").length;
 }
 
 interface ActionProps { row: GraphRow; node: GraphNode; token: string; onActed: () => void; onRejected: () => void }
@@ -141,8 +147,8 @@ function InboxItem(props: ActionProps) {
   );
 }
 
-export function Inbox({ state, token, onActed, onRejected }: { state: State; token: string; onActed: () => void; onRejected: () => void }) {
-  const items = inboxItems(state);
+export function Inbox({ state, repo, token, onActed, onRejected }: { state: State; repo: string | null; token: string; onActed: () => void; onRejected: () => void }) {
+  const items = inboxItems(state, repo);
   if (items.length === 0) return <p className="text-sm text-slate-500">Nothing waits for you.</p>;
   return (
     <ul className="flex flex-col gap-3">

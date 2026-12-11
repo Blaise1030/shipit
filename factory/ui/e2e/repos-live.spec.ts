@@ -1,9 +1,10 @@
 // Slice 5 (#117) of the Repos tab (docs/specs/2026-12-10-factory-repos.md): F1.5, New request lists a new repo at
-// once. Add a repo → New request lists it disabled with `Available after the next poll` → after the next poll it
-// is selectable and a request for it creates its issue.
+// once. Add a repo → the sidebar shows its group, with New request disabled (`Available after the next poll`) → after the
+// next poll it is enabled and a request for it creates its issue (sidebar F1.3, F2.3).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -23,7 +24,7 @@ function cloneOf(name: string, github: string): string {
   return clone;
 }
 
-test("a repo added in Repos is listed disabled in New request at once, and selectable after the next poll", async ({ page, request }) => {
+test("a repo added in Repos has its sidebar group at once with New request disabled, and enabled after the next poll", async ({ page, request }) => {
   // A long enough poll interval that the form is read between the Add and the next poll.
   h.writeConfig(`pollIntervalSeconds: 12\nconcurrency: 1\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
   h.setIssues([]);
@@ -53,19 +54,20 @@ test("a repo added in Repos is listed disabled in New request at once, and selec
     expect(readFileSync(file, "utf8")).toContain("github: acme-org/gadget");
     expect((await listed()).map((r) => [r.github, r.live])).toEqual([["acme-org/gadget", false], ["acme/widget", true]]);
 
-    await page.getByRole("tab", { name: "New request" }).click();
-    const form = page.getByRole("tabpanel", { name: "New request" });
-    await form.getByRole("combobox", { name: "Repo" }).click();
-    const gadgetOption = page.getByRole("option", { name: /acme-org\/gadget/ });
-    await expect(gadgetOption).toContainText(NOT_LIVE);
-    await expect(gadgetOption).toHaveAttribute("data-disabled", "");
-    await expect(page.getByRole("option", { name: "acme/widget" })).not.toHaveAttribute("data-disabled", "");
-    await page.keyboard.press("Escape");
+    // Sidebar F1.3, F2.3: the new repo has its group at once (from GET /api/repos), its items disabled and badged, and New request says why.
+    const gadgetGroup = page.getByRole("group", { name: "acme-org/gadget", exact: true });
+    await expect(gadgetGroup.getByText("waiting for the next poll")).toBeVisible({ timeout: 15_000 });
+    const newRequest = gadgetGroup.getByRole("button", { name: "New request", exact: true });
+    await expect(newRequest).toBeDisabled();
+    await expect(newRequest).toHaveAttribute("title", NOT_LIVE);
+    await expect(gadgetGroup.getByRole("button", { name: "Terminal", exact: true })).toBeDisabled();
+    await expect(page.getByRole("group", { name: "acme/widget", exact: true }).getByRole("button", { name: "New request", exact: true })).toBeEnabled();
 
-    // After the next poll the repo is selectable, and a request for it creates its issue in that repo.
-    await form.getByRole("combobox", { name: "Repo" }).click();
-    await expect(gadgetOption).not.toContainText(NOT_LIVE, { timeout: 30_000 });
-    await gadgetOption.click();
+    // After the next poll the repo is live: its items are enabled, and a request for it creates its issue in that repo.
+    await expect(newRequest).toBeEnabled({ timeout: 30_000 });
+    await expect(gadgetGroup.getByText("waiting for the next poll")).toHaveCount(0);
+    const form = await openFlow(page, { repo: "acme-org/gadget", flow: "New request" });
+    await expect(form.getByLabel("Repo")).toHaveValue("acme-org/gadget");
     await form.getByLabel("Title").fill("For the new repo");
     await form.getByLabel("Request").fill("Built in the repo added a moment ago.");
     await form.getByRole("button", { name: "Send request" }).click();
