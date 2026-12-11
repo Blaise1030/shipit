@@ -66,20 +66,21 @@ test("a repo's group lists its specs (slices nested) and tasks with marks and ne
     if (process.env.SHIPIT_SCREENSHOTS) await page.setViewportSize({ width: 1280, height: 1000 });
     if (process.env.SHIPIT_SCREENSHOTS) await page.screenshot({ path: join(process.env.SHIPIT_SCREENSHOTS, "requests-sidebar.png") });
 
-    // F3.1: click a slice: its parent's page opens, with that slice's node marked.
-    const loop = await openRequest(page, { repo: w, title: "Theme picker" });
+    // F3.1: click a slice: its parent's page opens, with that slice's node marked. Slice #13 is not what the page would mark by
+    // default (that is the slice whose PR waits on the owner), so this shows the click chooses the node.
+    const loop = await openRequest(page, { repo: w, title: "Theme sync" });
     await expect(loop).toHaveAccessibleName(`${w} · Themes`);
-    await expect(loop.getByTestId("node").first()).toBeVisible();
+    await expect(loop.getByTestId("node")).toHaveCount(8); // request, spec, plan, two slices with a PR each, merged
     await expect(loop.locator('[data-testid=node][data-current="true"]')).toHaveCount(1);
-    await expect(loop.locator('[data-testid=node][data-current="true"]')).toHaveAttribute("data-label", "Slice #12");
-    await expect(loop.locator("[data-testid=node]").filter({ hasText: "Fix login" })).toHaveCount(0);
-    await expect(widget.getByRole("button", { name: "Theme picker", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(loop.locator('[data-testid=node][data-current="true"]')).toHaveAttribute("data-label", "Slice #13");
+    await expect(loop.locator("[data-testid=node][data-label='Issue #20']")).toHaveCount(0);
+    await expect(widget.getByRole("button", { name: "Theme sync", exact: true })).toHaveAttribute("aria-current", "page");
     if (process.env.SHIPIT_SCREENSHOTS) await page.screenshot({ path: join(process.env.SHIPIT_SCREENSHOTS, "requests-sidebar-request-page.png") });
 
     // F5.2: a reload keeps the same request open.
     await page.reload();
     await expect(page.getByRole("region", { name: `${w} · Themes`, exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('[data-testid=node][data-current="true"]')).toHaveAttribute("data-label", "Slice #12");
+    await expect(page.locator('[data-testid=node][data-current="true"]')).toHaveAttribute("data-label", "Slice #13");
 
     // Opening Settings from the footer clears the open request; open gadget's, then remove gadget through the API: Home.
     await footer.getByRole("button", { name: "Settings" }).click();

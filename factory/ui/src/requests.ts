@@ -24,7 +24,8 @@ function lanes(row: GraphRow): { head: GraphNode[]; lanes: GraphNode[][] } {
   const head: GraphNode[] = [];
   const all: GraphNode[][] = [];
   for (const n of row.nodes) {
-    if (n.kind === "slice") all.push([n]);
+    // A `next` placeholder (kind slice, no issue yet) before any slice exists is not a slice.
+    if (n.kind === "slice" && n.issue !== null) all.push([n]);
     else if (all.length > 0 && (n.kind === "pr" || n.kind === "merged")) all.at(-1)!.push(n);
     else if (all.length === 0) head.push(n);
   }

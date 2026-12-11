@@ -88,6 +88,23 @@ describe("F2.1: a group per repo with its open requests", () => {
     expect(screen.queryByRole("button", { name: "Fix the typo" })).toBeNull();
   });
 
+  it("marks each state as the table says: running spinner, waiting and pending grey, your turn and blocked amber, done check; a task shows needs you too", async () => {
+    const task = (n: number, title: string, state: GraphNode["state"]) => row(W, n, title, [node(W, `${n}/issue`, "issue", `Issue #${n}`, state, n, `2026-12-0${n % 9}T00:00:00Z`)]);
+    const rows = [task(21, "T running", "running"), task(22, "T waiting", "waiting"), task(23, "T pending", "pending"), task(24, "T yourturn", "yourTurn"), task(25, "T blocked", "blocked"), task(26, "T done", "done")];
+    await load({ state: { ...STATE, rows } }, "T done");
+    const mark = (t: string) => rowOf(t).querySelector("[data-mark]")!.getAttribute("data-mark");
+    expect(["T running", "T waiting", "T pending", "T yourturn", "T blocked", "T done"].map(mark)).toEqual(["spinner", "grey", "grey", "amber", "amber", "check"]);
+    for (const t of ["T yourturn", "T blocked"]) expect(within(rowOf(t)).getAllByText("needs you")).toHaveLength(1);
+    for (const t of ["T running", "T waiting", "T pending", "T done"]) expect(within(rowOf(t)).queryByText("needs you")).toBeNull();
+  });
+
+  it("opens a task's page with its current node marked", async () => {
+    await load();
+    const page = openRequest({ repo: W, title: "Fix the typo" });
+    expect(page.getAttribute("aria-label")).toBe(`${W} · Fix the typo`);
+    expect(within(page).getAllByTestId("node").filter((n) => n.getAttribute("data-current") === "true").map((n) => n.getAttribute("data-label"))).toEqual(["Issue #10"]);
+  });
+
   it("opens the New request form for that repo from + New request", async () => {
     await load();
     fireEvent.click(within(group(G)).getByRole("button", { name: "+ New request" }));

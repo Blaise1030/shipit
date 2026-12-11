@@ -61,6 +61,22 @@ describe("F2.1: a repo's open requests", () => {
     expect(requestsFor(s, W).map((r) => r.title)).toEqual(["One left", "Blocked"]);
   });
 
+  it("hides a closed row whatever its nodes say, a closed spec with a slice left included", () => {
+    const closedSpec = { ...spec(3, "Closed spec", "2026-12-03T00:00:00Z", [[10, "a", "waiting", "next"]]), closed: true };
+    const s = state([task(1, "Closed unmerged", "2026-12-01T00:00:00Z", "waiting", "next", true), closedSpec]);
+    expect(requestsFor(s, W)).toEqual([]);
+  });
+
+  it("keeps a spec that has no slices yet, as a spec, with its mark and needs you from its own stage", () => {
+    const id = `${W}#5`;
+    const early = row(W, 5, "Early spec", [
+      node(`${id}/request`, "request", "done", 5, "2026-12-01T00:00:00Z"), node(`${id}/spec`, "spec", "done", 5, "2026-12-01T00:00:00Z"),
+      node(`${id}/plan`, "plan", "yourTurn", 5, "2026-12-01T00:00:00Z"), node(`${id}/next`, "slice", "next", null, null),
+    ]);
+    const [item] = requestsFor(state([early]), W);
+    expect(item).toMatchObject({ kind: "spec", state: "yourTurn", needsYou: true, slices: [] });
+  });
+
   it("gives a row the mark of its state: a spec the first slice not done, a task its lane", () => {
     const s = state([
       spec(7, "Dark mode", "2026-12-03T00:00:00Z", [[8, "a", "done", "done"], [9, "b", "running", "next"], [10, "c", "blocked", "next"]]),
