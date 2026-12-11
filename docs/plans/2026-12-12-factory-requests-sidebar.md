@@ -1,8 +1,8 @@
 # Factory UI: a sidebar of requests per repo: slice plan
 
-- Status: draft
+- Status: approved (2026-12-12)
 - Spec: [docs/specs/2026-12-12-factory-requests-sidebar.md](../specs/2026-12-12-factory-requests-sidebar.md)
-- Parent: none yet (filed on approval)
+- Parent: #134
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ Slice 1 adds the request list beside the old pages. Slices 2 and 3 can run in pa
 
 ## Slice 1: Open a request from the sidebar (walking skeleton)
 
-- Tracker: none yet
+- Tracker: #135
 - Depends on: none
 - Flow: Owner opens the dashboard → sees each repo's open specs (slices nested, with titles) and tasks in the sidebar with a mark and badge → clicks one → sees its loop
 - Acceptance criteria:
@@ -37,7 +37,7 @@ Slice 1 adds the request list beside the old pages. Slices 2 and 3 can run in pa
 
 ## Slice 2: Act on a request from its page
 
-- Tracker: none yet
+- Tracker: #136
 - Depends on: 1
 - Flow: Owner opens a request that needs them → approves, requests changes, answers or retries on its page → the badge clears; Graph and Inbox pages are gone; finished requests are behind Show finished
 - Acceptance criteria:
@@ -53,7 +53,7 @@ Slice 1 adds the request list beside the old pages. Slices 2 and 3 can run in pa
 
 ## Slice 3: Add a repository from the sidebar
 
-- Tracker: none yet
+- Tracker: #137
 - Depends on: 1
 - Flow: Owner clicks Add repository → picks a repo → its group appears; its header menu stops watching or creates labels; the Repos page is gone
 - Acceptance criteria:

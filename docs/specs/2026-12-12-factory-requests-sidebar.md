@@ -1,6 +1,6 @@
 # Factory UI: a sidebar of requests per repo
 
-- Status: draft: approved by the owner on 2026-12-12 as first written; amended after the plan review (F2.2, F2.5, F2.6, F3.3, F4.4, F5.1, F5.3), awaiting re-approval
+- Status: approved (2026-12-12) for F1 to F3.2, F5; F3.3 and F4 (agent sessions) are being redesigned around herdr and need re-approval
 - Tracker: none yet (filed with the plan)
 - Areas: `factory/ui/src/` (`App.tsx`, `AppSidebar.tsx`, `Graph.tsx`, `Inbox.tsx`, `NewRequest.tsx`, `Terminal.tsx`, `Repos.tsx`, new `RequestPage.tsx`), `factory/ui/e2e/` and the UI tests that open a flow, `factory/AGENTS.md`. Two additive server fields (F5.1).
 - Part 7 of the UI. Replaces the fixed per-repo pages of [factory-sidebar](2026-12-12-factory-sidebar.md). Builds on [factory-ui](2026-12-10-factory-ui.md) (**P3**), [factory-terminal](2026-12-10-factory-terminal.md) and [factory-repos](2026-12-10-factory-repos.md); ids **P3-F…** are in P3.
