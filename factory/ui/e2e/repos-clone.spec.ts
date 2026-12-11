@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -49,7 +50,7 @@ test("Add shows the one clone found in ~/Developer, and nothing when there are t
     const url = await factory.ui;
     const token = url.split("#token=")[1]!;
     await page.goto(url);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const watching = page.getByRole("region", { name: "Watching" });
     const others = page.getByRole("region", { name: "Your repositories" });
     const row = (name: string) => others.getByRole("listitem").filter({ hasText: name });
@@ -103,7 +104,7 @@ test("an owner/name the list doesn't show is offered, added with its clone found
   const factory = h.start(["start"], { timeoutMs: 80_000 });
   try {
     await page.goto(await factory.ui);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const watching = page.getByRole("region", { name: "Watching" });
     const others = page.getByRole("region", { name: "Your repositories" });
     const search = others.getByRole("searchbox", { name: "Search your repositories" });
@@ -135,7 +136,7 @@ test("an owner/name GitHub doesn't have is refused and the file is unchanged", a
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    await page.getByRole("tab", { name: "Repos" }).click({ timeout: 15_000 });
+    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
     const others = page.getByRole("region", { name: "Your repositories" });
     await others.getByRole("searchbox", { name: "Search your repositories" }).fill("nobody/nothing");
     await others.getByRole("button", { name: "Add nobody/nothing" }).click();

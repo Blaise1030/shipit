@@ -46,7 +46,7 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     await expect.poll(() => page.url()).toBe(`${origin}/`);
     expect(await page.evaluate(() => sessionStorage.getItem("shipit-token"))).toBe(token);
 
-    const graph = page.getByRole("tabpanel", { name: "Graph" });
+    const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row7 = graph.getByRole("listitem").filter({ hasText: "#7 Dark mode" });
     const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
     // #8 is claimed on the first poll; the page shows it running within a refresh.

@@ -4,6 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -34,7 +35,7 @@ test("a worktree and Other… start claude with --model <id> there; a bad ID get
     await factory.waitFor(/acme\/widget#5 running in/);
 
     await page.goto(url);
-    await page.getByRole("tab", { name: "Terminal" }).click();
+    await openFlow(page, { repo: "acme/widget", flow: "Terminal" });
     await page.getByRole("combobox", { name: "Folder" }).click();
     await expect(page.getByRole("option")).toHaveText([h.repo, wt(5), wt(7)]);
     await page.getByRole("option", { name: wt(7), exact: true }).click();
@@ -63,7 +64,7 @@ test("a worktree and Other… start claude with --model <id> there; a bad ID get
 
     // The worktree with a build running is refused with its reason, in the page and by the API.
     await page.reload();
-    await page.getByRole("tab", { name: "Terminal" }).click();
+    await openFlow(page, { repo: "acme/widget", flow: "Terminal" });
     await pick(page, "Folder", wt(5));
     await page.getByRole("button", { name: "Start" }).click();
     await expect(page.getByRole("status")).toHaveText("a build is running in this worktree");

@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -38,8 +39,7 @@ test("the Inbox answers a question, retries a blocked spec and a blocked ready i
   const factory = h.start(["start"], { timeoutMs: 80_000 });
   try {
     await page.goto(await factory.ui);
-    await page.getByRole("tab", { name: "Inbox" }).click({ timeout: 15_000 });
-    const inbox = page.getByRole("tabpanel", { name: "Inbox" });
+    const inbox = await openFlow(page, { flow: "Inbox" }, { timeout: 15_000 });
     const item = (text: string) => inbox.getByRole("listitem").filter({ hasText: text });
     await expect(inbox.getByRole("heading")).toHaveText(
       ["#20 Sort order: Question #21", "#30 Themes: Spec", "#31 Fix login: Issue #31", "#32 Export: PR #40"], { timeout: 15_000 });

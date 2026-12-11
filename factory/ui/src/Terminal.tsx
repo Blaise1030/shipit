@@ -1,4 +1,4 @@
-// The Terminal tab (part 4, docs/specs/2026-12-10-factory-terminal.md): pick a watched repo's folder, Start,
+// The Terminal (part 4, docs/specs/2026-12-10-factory-terminal.md): pick a watched repo's folder, Start,
 // and a real `claude` runs there in a PTY on the server. xterm.js is loaded when this tab first opens, not
 // with the page (its own chunk), and a session is ended by closing its websocket: leaving the page does it.
 import "@xterm/xterm/css/xterm.css";
@@ -22,7 +22,8 @@ const OTHER = "Other…";
 
 interface Live { close(): void }
 
-export default function TerminalTab({ token, onRejected }: { token: string; onRejected: () => void }) {
+/** `repo`: the sidebar item's repo (sidebar F2.4): Folder lists only its path and its factory worktrees. One of these stays mounted per repo (F2.5). */
+export default function TerminalTab({ repo, token, onRejected }: { repo: string; token: string; onRejected: () => void }) {
   const idLabel = useId();
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -41,8 +42,10 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
     fetchTerminal(token).then(
       (got) => {
         if (!alive.current) return;
-        setInfo(got);
-        setFolder(got.folders[0] ?? "");
+        // The server names each folder's repo (folderRepos), so the path convention is never parsed here.
+        const mine = got.folders.filter((p) => got.folderRepos[p] === repo);
+        setInfo({ ...got, folders: mine });
+        setFolder(mine[0] ?? "");
         setModel(got.models[0] ?? "");
       },
       (err: Error) => {
@@ -53,7 +56,7 @@ export default function TerminalTab({ token, onRejected }: { token: string; onRe
     );
     // Leaving the tab or the page closes the websocket, and the server kills `claude` (F2.4).
     return () => { alive.current = false; live.current?.close(); };
-  }, [token, onRejected]);
+  }, [token, repo, onRejected]);
 
   const isDefault = info !== null && model === info.models[0];
   /** What the server is asked to pass as `--model`: nothing for the default, the typed ID for Other…. */

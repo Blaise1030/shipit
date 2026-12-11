@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type FakeIssue, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -53,8 +54,7 @@ test("the Inbox approves a spec, requests changes on a plan, refuses a stale act
     const origin = new URL(url).origin;
     const token = new URL(url).hash.slice("#token=".length);
     await page.goto(url);
-    await page.getByRole("tab", { name: "Inbox" }).click({ timeout: 15_000 });
-    const inbox = page.getByRole("tabpanel", { name: "Inbox" });
+    const inbox = await openFlow(page, { flow: "Inbox" }, { timeout: 15_000 });
     const item = (text: string) => inbox.getByRole("listitem").filter({ hasText: text });
 
     // F3.0: each document awaiting approval, oldest issue first (#10 is the oldest), linking to its issue; #12 waits for nothing from you.

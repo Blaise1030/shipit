@@ -30,7 +30,7 @@ const STATE: State = {
 
 describe("F2.3: the Graph tab", () => {
   it("shows each row's nodes left to right with their state; Your turn on a yourTurn node; each node opens its GitHub URL in a new tab", () => {
-    render(<Graph state={STATE} />);
+    render(<Graph repo={null} state={STATE} />);
     const rows = screen.getAllByRole("listitem");
     expect(rows.map((r) => within(r).getByRole("heading").textContent)).toEqual(["#7 Dark mode", "#8 Export to CSV"]);
 
@@ -51,7 +51,7 @@ describe("F2.3: the Graph tab", () => {
   });
 
   it("says so when there are no requests", () => {
-    render(<Graph state={{ ...STATE, rows: [] }} />);
+    render(<Graph repo={null} state={{ ...STATE, rows: [] }} />);
     expect(screen.getByText("No requests yet.")).toBeTruthy();
   });
 });
@@ -79,7 +79,7 @@ describe("F2.6: fixed columns, slice lanes under the plan, and an SVG line per e
       ...row(20, "Fix login", [node("i", "issue", "Issue #20", "running", "https://github.com/acme/widget/issues/20"), node("i/pr", "pr", "PR", "next", null)]),
       edges: [["i", "i/pr"]],
     };
-    render(<Graph state={{ ...STATE, rows: [tracking, issueRow] }} />);
+    render(<Graph repo={null} state={{ ...STATE, rows: [tracking, issueRow] }} />);
     // The column headings, left to right.
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Request", "Questions", "Spec", "Plan", "Slices", "PRs", "Merged"]);
     const [r10, r20] = screen.getAllByRole("listitem");
@@ -103,38 +103,43 @@ describe("F2.6: fixed columns, slice lanes under the plan, and an SVG line per e
   });
 });
 
-describe("F2.4: the repo filter and Show finished", () => {
+describe("F2.4, sidebar F2.1: the repo scope and Show finished", () => {
   const finished = { ...row(3, "Old export", [node("o", "issue", "Issue #3", "done", "https://github.com/acme/widget/issues/3")]), closed: true, closedAt: "2026-12-10T11:00:00Z" };
   const other = { ...row(2, "Gadget fix", [node("g", "issue", "Issue #2", "running", "https://github.com/acme/gadget/issues/2")]), id: "acme/gadget#2", repo: "acme/gadget" };
   const state: State = { ...STATE, repos: ["acme/widget", "acme/gadget"], rows: [row(1, "Widget fix", [node("w", "issue", "Issue #1", "waiting", null)]), other, finished] };
   const titles = () => screen.queryAllByRole("listitem").map((r) => within(r).getByRole("heading").textContent);
 
-  it("shows open rows of every repo by default, only the picked repo's rows, and closed rows only with Show finished", () => {
-    render(<Graph state={state} />);
+  it("shows open rows of every repo for All repos, only the scoped repo's rows for a repo, and closed rows only with Show finished; no repo dropdown", () => {
+    const { rerender } = render(<Graph repo={null} state={state} />);
     expect(titles()).toEqual(["#1 Widget fix", "#2 Gadget fix"]);
-    const repo = screen.getByLabelText("Repo") as HTMLSelectElement;
-    expect([...repo.options].map((o) => o.textContent)).toEqual(["All repos", "acme/widget", "acme/gadget"]);
+    expect(screen.queryByLabelText("Repo")).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
 
-    fireEvent.change(repo, { target: { value: "acme/gadget" } });
+    rerender(<Graph repo="acme/gadget" state={state} />);
     expect(titles()).toEqual(["#2 Gadget fix"]);
-    fireEvent.change(repo, { target: { value: "acme/widget" } });
+    rerender(<Graph repo="acme/widget" state={state} />);
     expect(titles()).toEqual(["#1 Widget fix"]);
 
     fireEvent.click(screen.getByLabelText("Show finished"));
     expect(titles()).toEqual(["#1 Widget fix", "#3 Old export"]);
     expect(within(screen.getAllByRole("listitem")[1]!).getByText("Finished")).toBeTruthy();
-    fireEvent.change(repo, { target: { value: "" } });
+    rerender(<Graph repo={null} state={state} />);
     expect(titles()).toEqual(["#1 Widget fix", "#2 Gadget fix", "#3 Old export"]);
 
     // With Show finished still on, another repo's finished row stays hidden.
-    fireEvent.change(repo, { target: { value: "acme/gadget" } });
-    expect(titles()).toEqual(["#2 Gadget fix"]);
-    fireEvent.click(screen.getByLabelText("Show finished"));
+    rerender(<Graph repo="acme/gadget" state={state} />);
     expect(titles()).toEqual(["#2 Gadget fix"]);
   });
 
+  it("says `No requests for <repo> yet.` when a scoped repo has no rows, and `No requests yet.` for All repos", () => {
+    const { rerender } = render(<Graph repo="acme/gadget" state={{ ...state, rows: [] }} />);
+    expect(screen.getByText("No requests for acme/gadget yet.")).toBeTruthy();
+    rerender(<Graph repo={null} state={{ ...state, rows: [] }} />);
+    expect(screen.getByText("No requests yet.")).toBeTruthy();
+  });
+
   it("says when the filter hides every row", () => {
-    render(<Graph state={{ ...state, rows: [finished] }} />);
+    render(<Graph repo={null} state={{ ...state, rows: [finished] }} />);
     expect(screen.getByText("No open rows. Show finished to see the rest.")).toBeTruthy();
   });
 });
@@ -142,7 +147,7 @@ describe("F2.4: the repo filter and Show finished", () => {
 describe("F2.5: a waiting node's wait on hover", () => {
   it("shows the wait text exactly while the pointer or focus is on the node, and nothing on other nodes", () => {
     const waiting = { ...node("w", "spec", "Spec", "waiting", "https://github.com/acme/widget/issues/30"), wait: "waits for questions #31" };
-    render(<Graph state={{ ...STATE, rows: [row(30, "Import", [node("r", "request", "Request", "done", "https://github.com/acme/widget/issues/30"), waiting])] }} />);
+    render(<Graph repo={null} state={{ ...STATE, rows: [row(30, "Import", [node("r", "request", "Request", "done", "https://github.com/acme/widget/issues/30"), waiting])] }} />);
     expect(screen.queryByRole("tooltip")).toBeNull();
     const spec = screen.getByRole("link", { name: /Spec/ });
     fireEvent.mouseEnter(spec);

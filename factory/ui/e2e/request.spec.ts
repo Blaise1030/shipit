@@ -4,6 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -25,8 +26,7 @@ test("New request sends the chosen build model as a Models: line, shows the issu
   try {
     const url = await factory.ui;
     await page.goto(url);
-    await page.getByRole("tab", { name: "New request" }).click({ timeout: 15_000 });
-    const form = page.getByRole("tabpanel", { name: "New request" });
+    const form = await openFlow(page, { repo: w, flow: "New request" }, { timeout: 15_000 });
 
     // F1.1: the dropdown offers Repo default, then the list, and no free text.
     await form.getByRole("combobox", { name: "Build model" }).click();
@@ -34,10 +34,9 @@ test("New request sends the chosen build model as a Models: line, shows the issu
     await page.getByRole("option", { name: "opus" }).click();
     await expect(form.getByRole("textbox", { name: "Build model" })).toHaveCount(0);
 
-    // P3-F4.1: Repo lists the config's repos.
-    await form.getByRole("combobox", { name: "Repo" }).click();
-    await expect(page.getByRole("option")).toHaveText([w]);
-    await page.getByRole("option", { name: w }).click();
+    // Sidebar F2.3: Repo is the repo of the sidebar item, fixed.
+    await expect(form.getByLabel("Repo")).toHaveValue(w);
+    await expect(form.getByLabel("Repo")).not.toBeEditable();
 
     // F1.2, P3-F4.2: submit with opus.
     await form.getByLabel("Title").fill("Add dark mode");
@@ -52,11 +51,11 @@ test("New request sends the chosen build model as a Models: line, shows the issu
     expect(seven.body).toMatch(/^## Request\n\nFollow the system theme\.$/m);
 
     // The page reads the state again, so the issue's row is in the graph (at the latest after the next poll).
-    await page.getByRole("tab", { name: "Graph" }).click();
-    await expect(page.getByRole("tabpanel", { name: "Graph" }).getByRole("listitem").filter({ hasText: "#7 Add dark mode" })).toBeVisible({ timeout: 30_000 });
+    const graph = await openFlow(page, { flow: "Graph" });
+    await expect(graph.getByRole("listitem").filter({ hasText: "#7 Add dark mode" })).toBeVisible({ timeout: 30_000 });
 
     // F1.2: Repo default sends no Models: line (the form was cleared and keeps its model, so pick Repo default).
-    await page.getByRole("tab", { name: "New request" }).click();
+    await openFlow(page, { repo: w, flow: "New request" });
     await form.getByRole("combobox", { name: "Build model" }).click();
     await page.getByRole("option", { name: "Repo default" }).click();
     await form.getByLabel("Title").fill("Another");

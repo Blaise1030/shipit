@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -34,7 +35,7 @@ async function y(l: Locator): Promise<number> {
   return (await l.boundingBox())!.y;
 }
 
-test("the Graph shows a tracking feature's slice lanes and an issue row in fixed columns, filters by repo, and shows a wait on hover", async ({ page }) => {
+test("the Graph shows a tracking feature's slice lanes and an issue row in fixed columns, is scoped to a repo from the sidebar, and shows a wait on hover", async ({ page }) => {
   const w = "acme/widget";
   const g = "acme/gadget";
   const gadget = h.addRepo("gadget", sdlcFiles());
@@ -57,7 +58,7 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
   try {
     const url = await factory.ui;
     await page.goto(url);
-    const graph = page.getByRole("tabpanel", { name: "Graph" });
+    const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row10 = graph.getByRole("listitem").filter({ hasText: "#10 Themes" });
     const row20 = graph.getByRole("listitem").filter({ hasText: "#20 Fix login" });
     const row30 = graph.getByRole("listitem").filter({ hasText: "#30 Import" });
@@ -115,15 +116,16 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     await node(row30, "Spec").hover();
     await expect(page.getByRole("tooltip")).toHaveText("waits for questions #31");
 
-    // F2.4: the repo filter shows only that repo's rows.
+    // F2.4, sidebar F2.1: Graph under a repo shows only that repo's rows; there is no repo dropdown.
     await expect(graph.getByRole("listitem")).toHaveCount(3);
-    await graph.getByLabel("Repo").selectOption(w);
-    await expect(row20).toHaveCount(0);
-    await expect(graph.getByRole("listitem")).toHaveCount(2);
-    await graph.getByLabel("Repo").selectOption(g);
-    await expect(row10).toHaveCount(0);
-    await expect(row20).toHaveCount(1);
-    await expect(graph.getByRole("listitem")).toHaveCount(1);
+    await expect(graph.getByLabel("Repo")).toHaveCount(0);
+    const widgetGraph = await openFlow(page, { repo: w, flow: "Graph" });
+    await expect(widgetGraph.getByRole("listitem")).toHaveCount(2);
+    await expect(widgetGraph.getByRole("listitem").filter({ hasText: "#20 Fix login" })).toHaveCount(0);
+    const gadgetGraph = await openFlow(page, { repo: g, flow: "Graph" });
+    await expect(gadgetGraph.getByRole("listitem").filter({ hasText: "#10 Themes" })).toHaveCount(0);
+    await expect(gadgetGraph.getByRole("listitem").filter({ hasText: "#20 Fix login" })).toHaveCount(1);
+    await expect(gadgetGraph.getByRole("listitem")).toHaveCount(1);
 
     // F6.4: over one whole poll, the graph's linked-PR reads are one per open slice (#12, #13) and
     // per issue row in review (none), on top of cleanup's one for each in-review issue (#12). The
@@ -156,7 +158,7 @@ test("Show finished brings back a row that closed while the factory ran", async 
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    const graph = page.getByRole("tabpanel", { name: "Graph" });
+    const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
     await expect.poll(() => nodes(row8), { timeout: 30_000 }).toEqual(["Issue #8:done", "PR #9:yourTurn", "Merged:next"]);
 

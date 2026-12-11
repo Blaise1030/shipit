@@ -148,7 +148,9 @@ export async function fetchRepos(token: string): Promise<WatchedRepo[]> {
   const res = await fetch("/api/repos", { headers: { "X-Shipit-Token": token } });
   checkToken(res, token);
   if (!res.ok) throw new Error(`GET /api/repos: ${res.status}`);
-  return (await res.json()) as WatchedRepo[];
+  const list: unknown = await res.json();
+  if (!Array.isArray(list)) throw new Error("GET /api/repos: not a list");
+  return list as WatchedRepo[];
 }
 
 /**

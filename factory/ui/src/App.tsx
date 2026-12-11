@@ -1,15 +1,18 @@
-// The page: the token (F1.6, F1.7), the tab shell (Graph, Inbox, Settings), and the 5-second refresh
-// (F6.3) that sends the last ETag (F6.2) and stops while the tab is hidden (F6.7).
+// The page: the token (F1.6, F1.7), the sidebar shell (docs/specs/2026-12-12-factory-sidebar.md), and the 5-second
+// refresh (F6.3) that sends the last ETag (F6.2) and stops while the tab is hidden (F6.7).
 import { useCallback, useEffect, useState } from "react";
 import type { State } from "../../src/graph.ts";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs.tsx";
+import type { WatchedRepo } from "../../src/repos.ts";
+import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
+import { AppSidebar } from "./AppSidebar.tsx";
+import { clearKept, HOME, pageName, readNav, sameNav, SIDEBAR_KEY, usable, writeNav, type Nav } from "./nav.ts";
 import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { NewRequest } from "./NewRequest.tsx";
 import { Repos } from "./Repos.tsx";
 import { Settings } from "./Settings.tsx";
 import TerminalTab from "./Terminal.tsx";
-import { fetchState, takeToken, TokenRejected } from "./lib/api.ts";
+import { fetchRepos, fetchState, takeToken, TokenRejected } from "./lib/api.ts";
 
 /** F6.3: how often the page reads the state again. */
 export const REFRESH_MS = 5_000;
@@ -19,8 +22,10 @@ export const REFRESH_MS = 5_000;
  * unchanged state costs a 304 (F6.2). Hidden, it reads nothing; shown again, it reads at once and the
  * 5-second refresh starts over (F6.7). On a 401 (F1.7) it stops and calls `onRejected`.
  */
-function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; error: string | null; reload: () => void } {
+function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; repos: WatchedRepo[] | null; error: string | null; reload: () => void } {
   const [state, setState] = useState<State | null>(null);
+  // The watched repos from GET /api/repos (sidebar F1.3), read with the state; null until the first answer.
+  const [repos, setRepos] = useState<WatchedRepo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped after an action, so the page reads the state again at once (F3.10).
   const [tick, setTick] = useState(0);
@@ -31,8 +36,10 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     let etag: string | null = null;
     let timer: ReturnType<typeof setInterval> | undefined;
     const stop = () => { clearInterval(timer); timer = undefined; };
-    const load = () =>
-      fetchState(token, etag).then(
+    const load = () => {
+      // The sidebar's groups: a failed read keeps the last list; a 401 is handled by the state read beside it.
+      void fetchRepos(token).then((list) => { if (live) setRepos(list); }, () => {});
+      return fetchState(token, etag).then(
         (read) => {
           if (!live) return;
           setError(null);
@@ -50,6 +57,7 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
           } else setError(err.message);
         },
       );
+    };
     const start = () => {
       if (timer !== undefined) return;
       void load();
@@ -63,16 +71,19 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     if (document.visibilityState !== "hidden") start();
     return () => { live = false; stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, [token, tick, onRejected]);
-  return { state, error, reload: useCallback(() => setTick((t) => t + 1), []) };
+  return { state, repos, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 export default function App() {
   const [token, setToken] = useState(takeToken);
   const [restarted, setRestarted] = useState(false);
-  const [tab, setTab] = useState("graph");
-  const [terminalOpened, setTerminalOpened] = useState(false);
+  // F1.5, F1.6: the current item and the collapse choice are kept for the browser tab. A kept item whose repo isn't in the list is not used.
+  const [nav, setNav] = useState<Nav>(() => readNav() ?? HOME);
+  const [sidebarOpen, setSidebarOpen] = useState(() => sessionStorage.getItem(SIDEBAR_KEY) !== "closed");
+  // F2.5: the repos whose Terminal has been opened: each stays mounted, so leaving it ends no session.
+  const [terminals, setTerminals] = useState<string[]>([]);
   // One function for the page's life, so the refresh effect doesn't restart on every render.
-  const [onRejected] = useState(() => () => { setToken(null); setRestarted(true); });
+  const [onRejected] = useState(() => () => { clearKept(); setToken(null); setRestarted(true); });
   // Opening the newly printed URL in this tab changes only the fragment, so the page doesn't reload: take its token here.
   useEffect(() => {
     const onHash = () => {
@@ -83,49 +94,57 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const { state, error, reload } = useFactoryState(token, onRejected);
-  return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
-      <header className="flex items-baseline justify-between">
+  const { state, repos, error, reload } = useFactoryState(token, onRejected);
+  const current = usable(nav, repos);
+  // Once the list has answered, a kept item whose repo is gone is replaced for good (F1.6).
+  useEffect(() => { if (repos !== null && !sameNav(current, nav)) { setNav(current); writeNav(current); } }, [repos, current, nav]);
+  useEffect(() => {
+    if (current.flow === "terminal" && current.repo !== null && !terminals.includes(current.repo)) setTerminals((t) => [...t, current.repo!]);
+  }, [current, terminals]);
+  const go = useCallback((to: Nav) => { setNav(to); writeNav(to); }, []);
+  const toggle = useCallback((open: boolean) => { setSidebarOpen(open); sessionStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed"); }, []);
+
+  if (token === null) {
+    return (
+      <main className="mx-auto flex max-w-6xl flex-col gap-4 p-6">
         <h1 className="text-xl font-semibold">shipit factory</h1>
-        {token !== null && state?.lastPollAt && <span className="text-xs text-slate-500">Last poll {new Date(state.lastPollAt).toLocaleTimeString()}</span>}
-      </header>
-      {token === null ? (
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4">
           {restarted ? "The factory restarted: open the URL it printed" : "Open the URL that shipit-factory start printed"}
         </p>
-      ) : (
-        <Tabs value={tab} onValueChange={(v) => { setTab(String(v)); if (v === "terminal") setTerminalOpened(true); }}>
-          <TabsList>
-            <TabsTrigger value="graph">Graph</TabsTrigger>
-            <TabsTrigger value="inbox">Inbox</TabsTrigger>
-            <TabsTrigger value="terminal">Terminal</TabsTrigger>
-            <TabsTrigger value="request">New request</TabsTrigger>
-            <TabsTrigger value="repos">Repos</TabsTrigger>
-            <TabsTrigger value="settings">Settings</TabsTrigger>
-          </TabsList>
+      </main>
+    );
+  }
+  const loading = <p className="text-sm text-slate-500">Loading…</p>;
+  const view = (() => {
+    switch (current.flow) {
+      case "graph": return state ? <Graph state={state} repo={current.repo} /> : loading;
+      case "inbox": return state ? <Inbox state={state} repo={current.repo} token={token} onActed={reload} onRejected={onRejected} /> : loading;
+      case "request": return state && current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
+      case "repos": return state ? <Repos token={token} liveRepos={state.repos} onRejected={onRejected} /> : loading;
+      case "settings": return <Settings token={token} onRejected={onRejected} />;
+      case "terminal": return null; // below: kept mounted per repo
+    }
+  })();
+  const name = pageName(current);
+  return (
+    <SidebarProvider open={sidebarOpen} onOpenChange={toggle}>
+      <AppSidebar nav={current} onNav={go} repos={repos} state={state} lastPollAt={state?.lastPollAt ?? null} />
+      <SidebarInset>
+        <header className="flex items-center gap-2 p-4">
+          <SidebarTrigger />
+          <h2 className="text-lg font-semibold">{name}</h2>
+        </header>
+        <div className="flex flex-col gap-4 p-4 pt-0">
           {error && <p role="status" className="text-sm text-red-700">Can't read the factory's state: {error}</p>}
-          <TabsContent value="graph">
-            {state ? <Graph state={state} /> : <p className="text-sm text-slate-500">Loading…</p>}
-          </TabsContent>
-          <TabsContent value="inbox">
-            {state ? <Inbox state={state} token={token} onActed={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
-          </TabsContent>
-          {/* Kept in the page once opened, so leaving the tab doesn't end a running session. */}
-          <TabsContent value="terminal" keepMounted>
-            {terminalOpened && <TerminalTab token={token} onRejected={onRejected} />}
-          </TabsContent>
-          <TabsContent value="request">
-            {state ? <NewRequest token={token} onCreated={reload} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
-          </TabsContent>
-          <TabsContent value="repos">
-            {state ? <Repos token={token} liveRepos={state.repos} onRejected={onRejected} /> : <p className="text-sm text-slate-500">Loading…</p>}
-          </TabsContent>
-          <TabsContent value="settings">
-            <Settings token={token} onRejected={onRejected} />
-          </TabsContent>
-        </Tabs>
-      )}
-    </main>
+          {current.flow !== "terminal" && <div role="region" aria-label={name}>{view}</div>}
+          {/* Kept in the page once opened, so leaving the item doesn't end a running session (F2.5). */}
+          {terminals.filter((r) => repos?.some((w) => w.github === r)).map((r) => (
+            <div key={r} role="region" aria-label={`${r} · Terminal`} hidden={!(current.flow === "terminal" && current.repo === r)}>
+              <TerminalTab repo={r} token={token} onRejected={onRejected} />
+            </div>
+          ))}
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

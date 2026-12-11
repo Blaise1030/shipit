@@ -1,5 +1,5 @@
 // The Graph tab: one row per request or issue, its nodes in fixed columns with their state (F2.3, F2.6),
-// SVG lines for its edges, a repo filter and Show finished (F2.4), and a waiting node's wait on hover (F2.5).
+// SVG lines for its edges, one repo or all of them and Show finished (F2.4, sidebar F2.1), and a waiting node's wait on hover (F2.5).
 // A CSS grid with SVG connectors, not a graph library (owner decision 7): rows have fixed columns.
 import { memo, useId, useState } from "react";
 import type { GraphNode, GraphRow, State } from "../../src/graph.ts";
@@ -93,21 +93,15 @@ function RowView({ row }: { row: GraphRow }) {
   );
 }
 
-export function Graph({ state }: { state: State }) {
-  const [repo, setRepo] = useState("");
+/** `repo`: the sidebar's repo (sidebar F2.1), or null for All repos. */
+export function Graph({ state, repo }: { state: State; repo: string | null }) {
   const [finished, setFinished] = useState(false);
-  if (state.rows.length === 0) return <p className="text-sm text-slate-500">No requests yet.</p>;
-  const rows = state.rows.filter((r) => (repo === "" || r.repo === repo) && (finished || !r.closed));
+  const scoped = state.rows.filter((r) => repo === null || r.repo === repo);
+  if (scoped.length === 0) return <p className="text-sm text-slate-500">{repo === null ? "No requests yet." : `No requests for ${repo} yet.`}</p>;
+  const rows = scoped.filter((r) => finished || !r.closed);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-4 text-sm">
-        <label className="flex items-center gap-2">
-          Repo
-          <select value={repo} onChange={(e) => setRepo(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1">
-            <option value="">All repos</option>
-            {state.repos.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={finished} onChange={(e) => setFinished(e.target.checked)} />
           Show finished

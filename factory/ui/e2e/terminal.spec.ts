@@ -2,6 +2,7 @@
 // on `exit`; the real factory, the built UI, a real xterm in Chromium and a real PTY are in the loop.
 import { expect, test, type Page } from "@playwright/test";
 import WebSocket from "ws";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -21,7 +22,7 @@ const alive = (pid: number) => {
 
 async function openTerminalTab(page: Page, url: string) {
   await page.goto(url);
-  await page.getByRole("tab", { name: "Terminal" }).click();
+  await openFlow(page, { repo: "acme/widget", flow: "Terminal" });
 }
 
 /** A websocket to session `id` from `origin`; resolves with how it ended. */
