@@ -2,7 +2,6 @@
 // show only its rows, New request's repo is fixed, a terminal session survives a switch and a second repo's Terminal is
 // separate. (A repo that isn't live yet has its items disabled: ui/e2e/repos-live.spec.ts.) Screenshots go to
 // docs/demos/factory-sidebar/ when SHIPIT_SCREENSHOTS names that folder.
-import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { openFlow } from "./openFlow.ts";
@@ -109,6 +108,9 @@ test("the sidebar groups the views by repo: each repo's Graph, Inbox, New reques
     await expect(side).toHaveAttribute("data-state", "collapsed");
     // The panel widens: the sidebar shrinks to its icons (the component animates this for 200 ms).
     await expect.poll(width).toBeLessThan(100);
+    // Collapsed, the group labels are hidden: a repo's item says whose it is in its tooltip.
+    await page.getByRole("group", { name: g, exact: true }).getByRole("button", { name: "Graph", exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toHaveText(`${g} · Graph`);
     await page.reload();
     await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute("data-state", "collapsed", { timeout: 15_000 });
   } finally {
@@ -120,7 +122,6 @@ test("a terminal session survives switching items, and the second repo's Termina
   const gadget = h.addRepo("gadget", sdlcFiles());
   h.writeConfig(`pollIntervalSeconds: 4\nconcurrency: 1\nrepos:\n  - github: ${w}\n    path: ${h.repo}\n  - github: ${g}\n    path: ${gadget}\n`);
   h.setIssues([]);
-  const release = join(h.root, "release");
   const factory = h.start(["start"], { timeoutMs: 80_000 });
   try {
     await page.goto(await factory.ui);
@@ -156,7 +157,6 @@ test("a terminal session survives switching items, and the second repo's Termina
     expect(alive(first!.pid)).toBe(true);
     expect(h.claudeSessions()).toHaveLength(2);
   } finally {
-    writeFileSync(release, "");
     await factory.stop();
   }
 });

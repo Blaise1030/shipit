@@ -109,7 +109,7 @@ describe("F1.1: the sidebar replaces the tab bar", () => {
     const side = document.querySelector('[data-slot="sidebar"]')!;
     expect(side.getAttribute("data-variant")).toBe("inset");
     expect(within(side as HTMLElement).getByText("shipit factory")).toBeTruthy();
-    expect(within(side as HTMLElement).getByText(/^Last poll /)).toBeTruthy();
+    expect(within(side as HTMLElement).getByText(`Last poll ${new Date(STATE.lastPollAt!).toLocaleTimeString()}`)).toBeTruthy();
     const inset = document.querySelector('[data-slot="sidebar-inset"]') as HTMLElement;
     expect(within(inset).getByRole("heading", { name: "Graph" })).toBeTruthy();
     expect(within(inset).getByRole("button", { name: "Toggle Sidebar" })).toBeTruthy();
@@ -142,9 +142,9 @@ describe("F1.4: the current item", () => {
     await load();
     expect(current().map((b) => b.textContent!.trim())).toEqual(["Graph"]);
     expect(within(group("All repos")).getByRole("button", { name: "Graph" }).getAttribute("aria-current")).toBe("page");
-    openFlow({ repo: G, flow: "Inbox" });
-    const now = current();
-    expect(now).toHaveLength(1);
+    const region = openFlow({ repo: G, flow: "Inbox" });
+    expect(region.getAttribute("aria-label")).toBe(`${G} · Inbox`);
+    expect(current()).toHaveLength(1);
     expect(within(group(G)).getByRole("button", { name: "Inbox" }).getAttribute("aria-current")).toBe("page");
   });
 });
@@ -184,15 +184,29 @@ describe("F1.5, F1.6: collapse and the kept current item", () => {
   });
 });
 
+describe("F1.6: the repo list changes", () => {
+  it("falls back to All repos > Graph when the current item's repo leaves the list (Stop watching), and keeps that", async () => {
+    await load();
+    openFlow({ repo: G, flow: "Inbox" });
+    watched = [WATCHED[0]!];
+    await screen.findByRole("region", { name: "Graph" }, { timeout: 8000 });
+    expect(screen.queryByRole("group", { name: G })).toBeNull();
+    expect(current().map((b) => b.textContent!.trim())).toEqual(["Graph"]);
+    expect(JSON.parse(sessionStorage.getItem("shipit-factory-nav")!)).toEqual({ flow: "graph", repo: null });
+  }, 12000);
+});
+
 describe("F1.7: the content region", () => {
   it("is named for the page: <Flow> for All repos and Factory pages, <owner/name> · <Flow> for a repo", async () => {
     await load();
     expect(screen.getByRole("region", { name: "Graph" })).toBeTruthy();
-    expect(openFlow({ flow: "Inbox" })).toBeTruthy();
-    expect(openFlow({ repo: W, flow: "Graph" })).toBeTruthy();
-    expect(openFlow({ repo: G, flow: "New request" })).toBeTruthy();
-    expect(openFlow({ flow: "Repos" })).toBeTruthy();
-    expect(openFlow({ flow: "Settings" })).toBeTruthy();
+    const name = (el: HTMLElement) => el.getAttribute("aria-label");
+    expect(name(openFlow({ flow: "Inbox" }))).toBe("Inbox");
+    expect(name(openFlow({ repo: W, flow: "Graph" }))).toBe(`${W} · Graph`);
+    expect(name(openFlow({ repo: G, flow: "New request" }))).toBe(`${G} · New request`);
+    expect(name(openFlow({ flow: "Repos" }))).toBe("Repos");
+    expect(name(openFlow({ flow: "Settings" }))).toBe("Settings");
+    expect(screen.getAllByRole("region")).toHaveLength(1); // one panel, named for the page
   });
 });
 
@@ -237,6 +251,14 @@ describe("F2.2: Inbox for a repo and its badge", () => {
   });
 });
 
+describe("F2.2: the badge leaves pending out", () => {
+  it("shows no badge for a repo whose only item is pending, though its Inbox lists it", async () => {
+    await load({ state: { ...STATE, rows: [STATE.rows[1]!].map((r) => ({ ...r, nodes: r.nodes.filter((n) => n.state === "pending") })) } });
+    expect(within(group(W)).getByRole("button", { name: "Inbox" }).parentElement!.querySelector('[data-slot="sidebar-menu-badge"]')).toBeNull();
+    expect(within(openFlow({ repo: W, flow: "Inbox" })).getByText("#8 Export: Plan")).toBeTruthy();
+  });
+});
+
 describe("F2.3: New request under a repo", () => {
   it("has the Repo field set to that repo and fixed, and sends it", async () => {
     await load();
@@ -261,6 +283,37 @@ describe("F2.3: New request under a repo", () => {
   });
 });
 
+describe("F2.3: a draft stays with its repo", () => {
+  it("starts New request empty when you switch from one repo's to another's, so a draft for one is never sent to the other", async () => {
+    await load();
+    const first = within(openFlow({ repo: G, flow: "New request" }));
+    fireEvent.change(first.getByLabelText("Title"), { target: { value: "Draft for gadget" } });
+    const second = within(openFlow({ repo: W, flow: "New request" }));
+    expect((second.getByLabelText("Title") as HTMLInputElement).value).toBe("");
+    expect((second.getByLabelText("Repo") as HTMLInputElement).value).toBe(W);
+  });
+});
+
+describe("F3.2: a new token after a restart starts at the beginning", () => {
+  it("shows All repos > Graph, with no Terminal kept from before, once the new URL's token is taken", async () => {
+    await load();
+    openFlow({ repo: G, flow: "Terminal" });
+    await within(screen.getByRole("region", { name: `${G} · Terminal` })).findByRole("combobox", { name: "Folder" });
+    cleanup();
+    stub({ status: 401 });
+    const view = render(<App />);
+    await screen.findByRole("alert");
+    stub();
+    window.location.hash = "#token=ab";
+    await act(async () => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    await screen.findByRole("group", { name: "Factory" });
+    expect(screen.getByRole("region", { name: "Graph" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: `${G} · Terminal` })).toBeNull();
+    view.unmount();
+    window.history.replaceState(null, "", "/");
+  });
+});
+
 describe("F2.4, F2.5: Terminal per repo", () => {
   const folder = (region: HTMLElement) => within(region).findByRole("combobox", { name: "Folder" });
 
@@ -274,8 +327,11 @@ describe("F2.4, F2.5: Terminal per repo", () => {
 
   it("mounts one Terminal per repo on first open and keeps it: switching ends no session, and the second repo's is separate", async () => {
     await load();
+    const terminalReads = () => fetchMock.mock.calls.filter(([p]) => p === "/api/terminal").length;
+    expect(terminalReads()).toBe(0); // no Terminal is mounted until its item is opened
     const widget = openFlow({ repo: W, flow: "Terminal" });
     await folder(widget);
+    expect(terminalReads()).toBe(1);
     await act(async () => { fireEvent.click(within(widget).getByRole("button", { name: "Start" })); });
     await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
     expect(FakeSocket.all[0]!.url).toContain("/api/terminal/");
@@ -307,7 +363,9 @@ describe("F3.2: a rejected token", () => {
   it("shows no sidebar, clears the kept current item, and says the factory restarted", async () => {
     await load();
     openFlow({ repo: G, flow: "Inbox" });
+    fireEvent.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     expect(sessionStorage.getItem("shipit-factory-nav")).not.toBeNull();
+    expect(sessionStorage.getItem("shipit-factory-sidebar")).toBe("closed");
     cleanup();
     stub({ status: 401 });
     render(<App />);
@@ -315,6 +373,7 @@ describe("F3.2: a rejected token", () => {
     expect(document.querySelector('[data-slot="sidebar"]')).toBeNull();
     expect(screen.queryByRole("group")).toBeNull();
     expect(sessionStorage.getItem("shipit-factory-nav")).toBeNull();
+    expect(sessionStorage.getItem("shipit-factory-sidebar")).toBeNull();
   });
 
   it("shows no sidebar without a token", () => {

@@ -9,7 +9,7 @@ import {
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem,
 } from "@/components/ui/sidebar.tsx";
 import { waitingCount } from "./Inbox.tsx";
-import { FLOW_NAME, REPO_FLOWS, type Flow, type Nav } from "./nav.ts";
+import { FLOW_NAME, pageName, REPO_FLOWS, type Flow, type Nav } from "./nav.ts";
 
 /** Shown on a New request item of a repo that isn't live: `submitRequest` would refuse it (repos F1.5). */
 export const NOT_LIVE = "Available after the next poll";
@@ -28,7 +28,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
     return (
       <SidebarMenuItem key={flow}>
         <SidebarMenuButton
-          isActive={active} aria-current={active ? "page" : undefined} disabled={!live} tooltip={FLOW_NAME[flow]}
+          isActive={active} aria-current={active ? "page" : undefined} disabled={!live} tooltip={pageName({ flow, repo })}
           title={!live && flow === "request" ? NOT_LIVE : undefined}
           onClick={() => onNav({ flow, repo })}
         >

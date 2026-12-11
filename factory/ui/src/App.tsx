@@ -30,7 +30,7 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
   // Bumped after an action, so the page reads the state again at once (F3.10).
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (token === null) return;
+    if (token === null) { setRepos(null); return; }
     let live = true;
     // The ETag of the state this effect last got: each run starts with a full read.
     let etag: string | null = null;
@@ -83,7 +83,7 @@ export default function App() {
   // F2.5: the repos whose Terminal has been opened: each stays mounted, so leaving it ends no session.
   const [terminals, setTerminals] = useState<string[]>([]);
   // One function for the page's life, so the refresh effect doesn't restart on every render.
-  const [onRejected] = useState(() => () => { clearKept(); setToken(null); setRestarted(true); });
+  const [onRejected] = useState(() => () => { clearKept(); setNav(HOME); setTerminals([]); setToken(null); setRestarted(true); });
   // Opening the newly printed URL in this tab changes only the fragment, so the page doesn't reload: take its token here.
   useEffect(() => {
     const onHash = () => {
@@ -119,7 +119,7 @@ export default function App() {
     switch (current.flow) {
       case "graph": return state ? <Graph state={state} repo={current.repo} /> : loading;
       case "inbox": return state ? <Inbox state={state} repo={current.repo} token={token} onActed={reload} onRejected={onRejected} /> : loading;
-      case "request": return state && current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
+      case "request": return current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
       case "repos": return state ? <Repos token={token} liveRepos={state.repos} onRejected={onRejected} /> : loading;
       case "settings": return <Settings token={token} onRejected={onRejected} />;
       case "terminal": return null; // below: kept mounted per repo
@@ -136,7 +136,7 @@ export default function App() {
         </header>
         <div className="flex flex-col gap-4 p-4 pt-0">
           {error && <p role="status" className="text-sm text-red-700">Can't read the factory's state: {error}</p>}
-          {current.flow !== "terminal" && <div role="region" aria-label={name}>{view}</div>}
+          {current.flow !== "terminal" && <div key={current.repo ?? ""} role="region" aria-label={name}>{view}</div>}
           {/* Kept in the page once opened, so leaving the item doesn't end a running session (F2.5). */}
           {terminals.filter((r) => repos?.some((w) => w.github === r)).map((r) => (
             <div key={r} role="region" aria-label={`${r} · Terminal`} hidden={!(current.flow === "terminal" && current.repo === r)}>
