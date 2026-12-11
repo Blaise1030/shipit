@@ -129,7 +129,7 @@ export default function App() {
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={toggle}>
       <AppSidebar nav={current} onNav={go} repos={repos} state={state} lastPollAt={state?.lastPollAt ?? null} />
-      <SidebarInset>
+      <SidebarInset className="md:border">
         <header className="flex items-center gap-2 p-4">
           <SidebarTrigger />
           <h2 className="text-lg font-semibold">{name}</h2>
