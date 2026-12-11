@@ -1,5 +1,5 @@
 // The sidebar (sidebar spec F1): All repos, a group per watched repo, then Factory. The shadcn Sidebar as shipped, `inset` variant.
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { FolderGit2, Inbox as InboxIcon, Network, Settings as SettingsIcon, SquarePen, SquareTerminal } from "lucide-react";
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
@@ -48,15 +48,18 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
   return (
     <Sidebar variant="inset" collapsible="icon">
       <SidebarHeader>
-        <h1 className="px-2 text-lg font-semibold">shipit factory</h1>
-        {lastPollAt !== null && <span className="px-2 text-xs text-muted-foreground">Last poll {new Date(lastPollAt).toLocaleTimeString()}</span>}
+        {/* Only icons show when collapsed (F1.5), so the title goes with the labels. */}
+        <div className="flex flex-col group-data-[collapsible=icon]:hidden">
+          <h1 className="px-2 text-lg font-semibold">shipit factory</h1>
+          {lastPollAt !== null && <span className="px-2 text-xs text-muted-foreground">Last poll {new Date(lastPollAt).toLocaleTimeString()}</span>}
+        </div>
       </SidebarHeader>
       <SidebarContent>
         {group("All repos", "All repos", <>{item("graph", null)}{item("inbox", null)}</>)}
         {(repos ?? []).map((r) => (
-          <div key={r.github}>
+          <Fragment key={r.github}>
             {group(r.github, <>{r.github}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</>, REPO_FLOWS.map((flow) => item(flow, r.github, r.live)))}
-          </div>
+          </Fragment>
         ))}
       </SidebarContent>
       <SidebarFooter>

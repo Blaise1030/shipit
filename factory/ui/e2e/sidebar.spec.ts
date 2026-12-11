@@ -89,24 +89,26 @@ test("the sidebar groups the views by repo: each repo's Graph, Inbox, New reques
     await expect(page.getByRole("region", { name: `${w} · Inbox`, exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button", { name: "Inbox" })).toHaveAttribute("aria-current", "page");
 
+    // The component animates a collapse for 200 ms: wait for the width, not the attribute.
+    const width = async () => (await side.boundingBox())!.width;
     if (process.env.SHIPIT_SCREENSHOTS) {
       const shot = (name: string) => page.screenshot({ path: join(process.env.SHIPIT_SCREENSHOTS!, name) });
       await openFlow(page, { flow: "Graph" });
       await expect(page.getByRole("region", { name: "Graph", exact: true }).getByRole("listitem")).toHaveCount(3);
       await shot("sidebar-two-repos.png");
+      await openFlow(page, { repo: g, flow: "Inbox" });
+      await expect(page.getByRole("region", { name: `${g} · Inbox`, exact: true }).getByRole("listitem")).toHaveCount(2);
+      await shot("sidebar-open.png");
       await page.getByRole("button", { name: "Toggle Sidebar" }).click();
-      await expect(side).toHaveAttribute("data-state", "collapsed");
+      await expect.poll(width).toBeLessThan(100);
       await shot("sidebar-collapsed.png");
       await page.getByRole("button", { name: "Toggle Sidebar" }).click();
-      await expect(side).toHaveAttribute("data-state", "expanded");
-      await shot("sidebar-open.png");
+      await expect.poll(width).toBeGreaterThan(200);
     }
-    const collapsed = await (async () => {
-      await page.getByRole("button", { name: "Toggle Sidebar" }).click();
-      await expect(side).toHaveAttribute("data-state", "collapsed");
-      return await side.boundingBox();
-    })();
-    expect(collapsed!.width).toBeLessThan(100);
+    await page.getByRole("button", { name: "Toggle Sidebar" }).click();
+    await expect(side).toHaveAttribute("data-state", "collapsed");
+    // The panel widens: the sidebar shrinks to its icons (the component animates this for 200 ms).
+    await expect.poll(width).toBeLessThan(100);
     await page.reload();
     await expect(page.locator('[data-slot="sidebar"]')).toHaveAttribute("data-state", "collapsed", { timeout: 15_000 });
   } finally {
@@ -147,6 +149,7 @@ test("a terminal session survives switching items, and the second repo's Termina
     const back = await openFlow(page, { repo: w, flow: "Terminal" });
     await expect(back.getByTestId("terminal")).toContainText("fake claude ready");
     await expect(back.getByRole("button", { name: "Start" })).toBeDisabled(); // still running
+    await back.getByTestId("terminal").click();
     await page.keyboard.type("hi");
     await page.keyboard.press("Enter");
     await expect(back.getByTestId("terminal")).toContainText("echo:hi");
