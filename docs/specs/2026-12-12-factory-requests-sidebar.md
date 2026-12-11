@@ -31,21 +31,21 @@ flowchart LR
 
 - F2.1: Given a repo group, then it is titled `owner/name` and lists, newest first, its open requests: spec requests with their slices nested under them (one row per slice, each one PR), and tasks. A row shows the issue title and a state mark (P3's node states: running, waiting, needs you, blocked, done). First **+ New request**, which opens the request form for that repo.
 - F2.2: Given a request that needs you (`yourTurn` or `blocked`), then its row shows a badge, and so does its spec row when one of its slices does. The Inbox page is removed; its actions (approve, request changes, answer, retry) are on the request page (F3.2).
-- F2.3: Given finished requests, then they are hidden, and the group's **Show finished** toggle lists them (P3's Show finished, moved here).
+- F2.3: Given finished requests (a row with `closed`, or a slice whose PR node is done), then they are hidden, and the group's **Show finished** toggle lists them (P3's Show finished, moved here).
 - F2.4: Given a group, then its header menu has **Stop watching** and **Create labels** (factory-repos F3, F2.6), and a repo that isn't live yet shows `waiting for the next poll` with its rows disabled.
 - F2.5: Given the sidebar, then its footer has **Settings**; the **All repos** group, and the fixed Graph, Inbox, New request and Terminal items, are gone. Home (no request open) shows a one-line prompt: pick a request or add a repository.
 
 ### F3: A request opens its loop
 `owner clicks a request → sees its path, what it waits for, and its agent`
 
-- F3.1: Given a request row, when clicked, then the page shows that request's loop (the graph, P3-F2, for that one row) with the current node marked. A spec request shows its slices in the graph, and clicking a slice row in the sidebar opens that slice's page.
+- F3.1: Given a request row, when clicked, then the page shows that request's loop (the graph, P3-F2, for that one row) with the current node marked. A spec request shows its slices in the graph, and clicking a slice row in the sidebar opens its parent's page with that slice's node marked (a slice is a node in its feature row, not a row of its own). Actions on a slice's node target the slice's issue (P3-F3).
 - F3.2: Given a request waiting on you, then its page shows the action for that node (approve, request changes, answer a question, retry), exactly as the Inbox did (P3-F3), and nothing else is needed to act on it.
-- F3.3: Given the request's page, then it has an **Agent** area: it says `No agent session` and offers **Start session** (the model dropdown and the worktree folder of this request's issue, as in factory-terminal F2). Start opens a real `claude` session there.
+- F3.3: Given the request's page, then it has an **Agent** area: it says `No agent session` and offers **Start session** (the model dropdown and the Folder list of factory-terminal F2, for this repo). The Folder defaults to the request's own worktree when one exists, else the repo's folder; a spec request has no worktree of its own, so it defaults to the repo's folder. Start opens a real `claude` session there.
 
 ### F4: The terminal is only a running agent session
 `owner has an agent running on a request → the sidebar and the page show it`
 
-- F4.1: Given a session is open for a request, then its row has a running mark, and its page's Agent area shows the live terminal. When the session ends, the mark and the terminal go.
+- F4.1: Given a session was started from a request's page, then its row has a running mark (client state: a reload loses the mark, as it loses the terminal view; the server's session list is not exposed), and its page's Agent area shows the live terminal. When the session ends, the mark and the terminal go.
 - F4.2: Given no session is running, then there is no Terminal item anywhere in the sidebar. The old Terminal page is removed.
 - F4.3: Given a session on request A, when the owner opens request B or Home, then A's session keeps running (each request's terminal stays mounted); the server's cap of 3 sessions and the build-running refusal are unchanged.
 
@@ -55,13 +55,14 @@ flowchart LR
 
 ## Approach
 
-`App.tsx` keeps `{ repo, request }`. The sidebar reads `GET /api/state` (already polled) and groups `rows` by `row.repo`; a slice row nests under its feature row by the row's own `nodes` (the `slice` nodes carry their issue numbers). `Graph.tsx` is reused for one row; `Inbox.tsx`'s item actions and `Terminal.tsx`'s session UI are lifted into the request page, not rewritten. The stock shadcn `sidebar` is used as shipped, with `Collapsible` for the spec-to-slices nesting if the shadcn CLI offers it. The terminal's folder for a request is its worktree (`folderRepos` already maps folders to repos; the issue's worktree is `<repo>/issue-<n>`).
+`App.tsx` keeps `{ repo, request }`. The sidebar reads `GET /api/state` (already polled) and groups `rows` by `row.repo`; a slice row nests under its feature row by the row's own `nodes` (the `slice` nodes carry their issue numbers). `Graph.tsx` is reused for one row; `Inbox.tsx`'s item actions and `Terminal.tsx`'s session UI are lifted into the request page, not rewritten. The stock shadcn `sidebar` is used as shipped, with a nested `SidebarMenuSub` for the slices (always shown, no collapse). The Folder choices come from `GET /api/terminal`'s `folders` and `folderRepos`; the request's worktree is the folder in that list that `worktrees()` names for its issue. `Terminal.tsx` is kept mounted per request instead of per repo, and `Inbox.tsx`'s per-item actions need a per-request selector: this is a refactor of both, and the plan gives it its own slice.
 
-Tests: unit for grouping, nesting, badges, hidden finished, one terminal per request kept; Playwright for add repo from the sidebar, open a request, act on it, start and end a session, with the existing fake `gh` and `claude`. The migration list is the same grep as the sidebar spec's (`openFlow`, `selectTab`, `getByRole("tab`); a new `openRequest({ repo, title })` helper replaces `openFlow`.
+Tests: unit for grouping, nesting, badges, hidden finished, one terminal per request kept; Playwright for add repo from the sidebar, open a request, act on it, start and end a session, with the existing fake `gh` and `claude`. The migration list is the same grep as the sidebar spec's (`openFlow`, `selectTab`, `getByRole("tab`); a new `openRequest({ repo, title })` helper replaces `openFlow` (both `openFlow.ts` files, in `src/` and `e2e/`, are deleted).
 
 Rejected:
 - **Keep Graph and Inbox as pages and add requests beside them:** two ways to the same request.
 - **A global request list across repos:** the owner asked for groups by repo.
+- **Showing the factory's own running build live:** `claude -p` has no interactive terminal and it needs a server change to stream; the owner starts the session instead (F3.3).
 
 ## Out of scope
 
@@ -70,8 +71,7 @@ Rejected:
 
 ## Open questions
 
-1. Is the agent session the one the owner **starts** on a request (F3.3, my recommendation), or should it show the factory's own running build live (read-only output)? The second needs a server change to stream the run's output.
-2. Do finished requests hide behind **Show finished** (F2.3, recommended), or stay listed greyed out?
+1. Do finished requests hide behind **Show finished** (F2.3, recommended), or stay listed greyed out?
 
 ## Release notes
 
