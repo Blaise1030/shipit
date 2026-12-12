@@ -45,10 +45,10 @@ test("the sidebar groups the views by repo: each repo's Graph, Inbox, New reques
     await expect(page.getByRole("group")).toHaveCount(4);
     await expect(page.getByRole("group").nth(0)).toHaveAccessibleName("All repos");
     await expect(page.getByRole("group").nth(3)).toHaveAccessibleName("Factory");
-    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["+ New request", "Themes", "Sync", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
-    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["+ New request", "Dark mode", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
+    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["", "+ New request", "Themes", "Sync", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
+    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["", "+ New request", "Dark mode", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
     await expect(page.getByRole("group", { name: "All repos", exact: true }).getByRole("button")).toHaveText(["Graph", "Inbox"]);
-    await expect(page.getByRole("group", { name: "Factory", exact: true }).getByRole("button")).toHaveText(["Repos", "Settings"]);
+    await expect(page.getByRole("group", { name: "Factory", exact: true }).getByRole("button")).toHaveText(["Settings"]);
 
     // F1.4: nothing is current on Home (requests-sidebar F2.5), and a click moves it.
     await expect(page.getByText("Pick a request or add a repository.")).toBeVisible();

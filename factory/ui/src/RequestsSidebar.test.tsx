@@ -66,7 +66,7 @@ describe("F2.1: a group per repo with its open requests", () => {
     await load();
     const widget = group(W);
     const label = (b: HTMLElement) => b.getAttribute("aria-label") ?? b.textContent!.trim();
-    const names = within(widget).getAllByRole("button").map(label);
+    const names = within(widget).getAllByRole("button").map(label).filter((n) => n !== `${W} menu`);
     expect(names.slice(0, 4)).toEqual(["+ New request", "Fix the typo", "Dark mode", "Add the toggle"]);
     expect(names.slice(4, 5)).toEqual(["Persist the choice"]);
     // One row per slice, nested in the spec's own row, one mark each; the issue title is the slice's own.

@@ -162,7 +162,7 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     const replies = [settings(["acme/widget"]), settings(["acme/widget", "acme/added"])];
     const fetch = vi.fn(async (path: string) => {
       if (path === "/api/settings") return new Response(JSON.stringify(replies.shift()), { status: 200 });
-      if (path === "/api/repos") return new Response("[]", { status: 200 });
+      if (path === "/api/repos") return new Response(JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]), { status: 200 });
       if (path === "/api/github/repos") return new Response(JSON.stringify({ repos: [], truncated: false }), { status: 200 });
       return new Response(JSON.stringify(state("x")), { status: 200 });
     });
@@ -172,7 +172,8 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     openFlow({ flow: "Settings" });
     await act(async () => {});
     expect(screen.queryByDisplayValue("acme/added")).toBeNull();
-    openFlow({ flow: "Repos" });
+    // Leave Settings for a page of the repo's group (Settings has a group of that name too, so look in the sidebar).
+    fireEvent.click(within(within(document.querySelector('[data-slot="sidebar"]') as HTMLElement).getByRole("group", { name: "acme/widget" })).getByRole("button", { name: "Graph" }));
     await act(async () => {});
     openFlow({ flow: "Settings" });
     await act(async () => {});
