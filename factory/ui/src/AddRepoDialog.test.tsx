@@ -15,9 +15,10 @@ afterEach(() => {
 });
 
 const WATCHED: WatchedRepo[] = [{ github: "acme/first", path: "/src/first", state: "watching", live: true }];
+// Newest push first, as the server sends them: not in name order, so a dialog that re-sorts would show it.
 const OTHERS: ListedRepo[] = [
-  { github: "acme/newer", pushedAt: daysAgo(3) },
-  { github: "me/Notes", pushedAt: daysAgo(30) },
+  { github: "me/Notes", pushedAt: daysAgo(3) },
+  { github: "acme/newer", pushedAt: daysAgo(30) },
 ];
 
 interface Api { clones?: string[]; github?: { status: number; body: unknown }; post?: { status: number; body: unknown } }
@@ -25,7 +26,7 @@ interface Api { clones?: string[]; github?: { status: number; body: unknown }; p
 function stub(api: Api = {}) {
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === "/api/repos" && init?.method === "POST") {
-      const reply = api.post ?? { status: 201, body: { ...JSON.parse(init.body as string), state: null, live: false } };
+      const reply = api.post ?? { status: 201, body: { github: JSON.parse(init.body as string).github, path: `/real${JSON.parse(init.body as string).path}`, state: null, live: false } };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }
     if (path.startsWith("/api/clones?")) return new Response(JSON.stringify({ folders: api.clones ?? [] }), { status: 200 });
@@ -57,9 +58,9 @@ const search = (text: string) => fireEvent.change(within(dialog()).getByRole("se
 describe("F1.1: Add repository opens the add flow in a dialog", () => {
   it("is a dialog named Add repository that lists your repositories with how long ago each was pushed and an Add button, in the server's order", async () => {
     await open();
-    expect(rows()[0]).toContain("acme/newer");
+    expect(rows()[0]).toContain("me/Notes");
     expect(rows()[0]).toContain("pushed 3 days ago");
-    expect(rows()[1]).toContain("me/Notes");
+    expect(rows()[1]).toContain("acme/newer");
     expect(rows()[1]).toContain("pushed 30 days ago");
     expect(within(dialog()).getAllByRole("button", { name: "Add" })).toHaveLength(2);
   });
@@ -177,14 +178,14 @@ describe("F1.1: Add repository opens the add flow in a dialog", () => {
 });
 
 describe("F1.2: a repo that is added closes the dialog and is handed over at once", () => {
-  it("Confirm sends the repo and folder, then calls onAdded with the server's repo and closes the dialog", async () => {
+  it("Confirm sends the repo and folder, then calls onAdded with what the server answered and closes the dialog", async () => {
     const onAdded = vi.fn();
     const onOpenChange = vi.fn();
     await open({}, { onAdded, onOpenChange });
     fireEvent.click(within(rowOf("acme/newer")).getByRole("button", { name: "Add" }));
     fireEvent.change(screen.getByLabelText("Local folder"), { target: { value: "/src/newer" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm" })); });
-    expect(onAdded).toHaveBeenCalledWith({ github: "acme/newer", path: "/src/newer", state: null, live: false });
+    expect(onAdded).toHaveBeenCalledWith({ github: "acme/newer", path: "/real/src/newer", state: null, live: false });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });

@@ -64,11 +64,13 @@ test("a repo added in the Add repository dialog has its sidebar group at once wi
     const newRequest = gadgetGroup.getByRole("button", { name: "New request", exact: true });
     await expect(newRequest).toBeDisabled();
     await expect(newRequest).toHaveAttribute("title", NOT_LIVE);
-    await expect(gadgetGroup.getByRole("button", { name: "Terminal", exact: true })).toBeDisabled();
+    await expect(gadgetGroup.getByRole("button", { name: "+ New request", exact: true })).toBeDisabled();
+    for (const item of ["Graph", "Inbox", "Terminal"]) await expect(gadgetGroup.getByRole("button", { name: item, exact: true }), item).toBeDisabled();
     await expect(page.getByRole("group", { name: "acme/widget", exact: true }).getByRole("button", { name: "New request", exact: true })).toBeEnabled();
 
     // After the next poll the repo is live: its items are enabled, and a request for it creates its issue in that repo.
     await expect(newRequest).toBeEnabled({ timeout: 30_000 });
+    await expect(gadgetGroup.getByRole("button", { name: "+ New request", exact: true })).toBeEnabled();
     await expect(gadgetGroup.getByText("waiting for the next poll")).toHaveCount(0);
     const form = await openFlow(page, { repo: "acme-org/gadget", flow: "New request" });
     await expect(form.getByLabel("Repo")).toHaveValue("acme-org/gadget");

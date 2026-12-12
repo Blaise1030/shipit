@@ -1,6 +1,6 @@
 // The page: the token (F1.6, F1.7), the sidebar shell (docs/specs/2026-12-12-factory-sidebar.md), and the 5-second
 // refresh (F6.3) that sends the last ETag (F6.2) and stops while the tab is hidden (F6.7).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
@@ -29,6 +29,8 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
   const [error, setError] = useState<string | null>(null);
   // Bumped after an action, so the page reads the state again at once (F3.10).
   const [tick, setTick] = useState(0);
+  // Counts local changes to the repo list: a read that began before one is stale and must not undo it.
+  const changes = useRef(0);
   useEffect(() => {
     if (token === null) { setRepos(null); return; }
     let live = true;
@@ -38,7 +40,8 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     const stop = () => { clearInterval(timer); timer = undefined; };
     const load = () => {
       // The sidebar's groups: a failed read keeps the last list; a 401 is handled by the state read beside it.
-      void fetchRepos(token).then((list) => { if (live) setRepos(list); }, () => {});
+      const began = changes.current;
+      void fetchRepos(token).then((list) => { if (live && changes.current === began) setRepos(list); }, () => {});
       return fetchState(token, etag).then(
         (read) => {
           if (!live) return;
@@ -72,7 +75,7 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     return () => { live = false; stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, [token, tick, onRejected]);
   // An add, a stop or a label check shows in the sidebar at once, without waiting for the next read.
-  const changeRepos = useCallback((update: (list: WatchedRepo[]) => WatchedRepo[]) => setRepos((list) => (list === null ? list : update(list))), []);
+  const changeRepos = useCallback((update: (list: WatchedRepo[]) => WatchedRepo[]) => { changes.current++; setRepos((list) => (list === null ? list : update(list))); }, []);
   return { state, repos, setRepos: changeRepos, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 

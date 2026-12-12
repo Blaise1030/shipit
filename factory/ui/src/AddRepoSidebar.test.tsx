@@ -9,16 +9,25 @@ import { TOKEN_KEY } from "./lib/api.ts";
 
 const W = "acme/widget";
 const NEW = "acme/newer";
-const STATE: State = { etag: "e", lastPollAt: "2026-12-10T12:00:00Z", repos: [W], rows: [] };
+// The repo that gets added already has a request in the state (its issue exists on GitHub), so its group has a row of its own.
+const NEWROW: State["rows"][number] = {
+  id: `${NEW}#10`, repo: NEW, issue: 10, title: "Make it so", closed: false, closedAt: null, fingerprint: "n10",
+  nodes: [
+    { id: `${NEW}#10/issue`, kind: "issue", label: "Issue #10", state: "waiting", url: `https://github.com/${NEW}/issues/10`, issue: 10, createdAt: "2026-12-05T00:00:00Z", wait: "waits for a slot" },
+    { id: `${NEW}#10/issue/pr`, kind: "pr", label: "PR", state: "next", url: null, issue: null, createdAt: null },
+  ],
+  edges: [],
+};
+const STATE: State = { etag: "e", lastPollAt: "2026-12-10T12:00:00Z", repos: [W], rows: [NEWROW] };
 const WIDGET: WatchedRepo = { github: W, path: "/src/widget", state: "missing labels: q:spec", live: true };
 const LATER: WatchedRepo = { github: "acme/later", path: "/src/later", state: null, live: false };
 
 /** GET /api/repos always answers `served`, so a group that shows after an add came from the add's own reply, not a re-read. */
 let served: WatchedRepo[];
-let fetchMock: ReturnType<typeof vi.fn>;
+let fetchMock: ReturnType<typeof vi.fn<(path: string, init?: RequestInit) => Promise<Response>>>;
 function stub(opts: { repos?: WatchedRepo[]; del?: { status: number; body: unknown } } = {}) {
   served = opts.repos ?? [WIDGET];
-  fetchMock = vi.fn((path: string, init?: RequestInit) => {
+  fetchMock = vi.fn((path: string, init?: RequestInit): Promise<Response> => {
     const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
     if (path === "/api/state") return json(STATE);
     if (path === "/api/repos" && init?.method === "POST") return json({ ...JSON.parse(init.body as string), state: null, live: false }, 201);
@@ -79,7 +88,10 @@ describe("F1.2: an added repo's group appears at once and the dialog closes", ()
     expect(screen.queryByRole("dialog")).toBeNull();
     const added = group(NEW);
     expect(within(added).getByText("waiting for the next poll")).toBeTruthy();
-    for (const name of ["+ New request", "Graph", "Inbox", "New request", "Terminal"]) expect((within(added).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    // F1.2: with its requests; F2.4: its rows and + New request (and its other items) are disabled, while a live repo's are not.
+    expect(within(added).getByRole("button", { name: "Make it so" })).toBeTruthy();
+    for (const name of ["+ New request", "Make it so", "Graph", "Inbox", "New request", "Terminal"]) expect((within(added).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    for (const name of ["+ New request", "Graph", "Inbox"]) expect((within(group(W)).getByRole("button", { name }) as HTMLButtonElement).disabled, `${W} ${name}`).toBe(false);
   });
 });
 
@@ -115,5 +127,28 @@ describe("F2.4: a group's header menu", () => {
     await openMenu(W);
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Stop watching" })); });
     expect(within(group(W)).getByRole("alert").textContent).toContain("has running or in-review issues");
+  });
+});
+
+describe("F2.4, F1.2: a read that began before a change does not undo it", () => {
+  it("a repo-list read still in flight when the owner stops watching a repo does not bring its group back", async () => {
+    await load({ repos: [WIDGET, LATER] });
+    const original = fetchMock.getMockImplementation()!;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const stale = JSON.stringify([WIDGET, LATER]);
+    fetchMock.mockImplementation((path: string, init?: RequestInit) => (path === "/api/repos" && init?.method === undefined ? gate.then(() => new Response(stale, { status: 200 })) : original(path, init)));
+    // The page reads again (the tab is shown again), and that read hangs.
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    visibility.mockReturnValue("visible");
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await openMenu(W);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Stop watching" })); });
+    expect(screen.queryByRole("group", { name: W })).toBeNull();
+    await act(async () => { release(); });
+    expect(screen.queryByRole("group", { name: W })).toBeNull();
+    visibility.mockRestore();
   });
 });

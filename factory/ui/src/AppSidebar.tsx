@@ -60,14 +60,14 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
     );
   };
   /** F2.1, F2.2: a request's row, with its slices nested under it (always shown), and the `needs you` badge. */
-  const requestRow = (repo: string, r: RequestItem) => {
+  const requestRow = (repo: string, r: RequestItem, live: boolean) => {
     const open = nav.flow === "request-page" && nav.row === r.id;
     const slice = (x: SliceItem) => {
       const active = open && nav.node === x.node;
       return (
         <SidebarMenuSubItem key={x.node}>
           <SidebarMenuSubButton
-            render={<button type="button" />} aria-label={x.title} aria-describedby={x.needsYou ? `${x.node}:needs` : undefined} isActive={active} aria-current={active ? "page" : undefined}
+            render={<button type="button" disabled={!live} />} aria-label={x.title} aria-describedby={x.needsYou ? `${x.node}:needs` : undefined} isActive={active} aria-current={active ? "page" : undefined}
             onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: x.node })}
           >
             <Mark state={x.state} />
@@ -80,7 +80,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
     const active = open && (nav.node ?? null) === null;
     return (
       <SidebarMenuItem key={r.id}>
-        <SidebarMenuButton isActive={active} tooltip={r.title} aria-current={active ? "page" : undefined} onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: null })}>
+        <SidebarMenuButton isActive={active} disabled={!live} tooltip={r.title} title={!live ? NOT_LIVE : undefined} aria-current={active ? "page" : undefined} onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: null })}>
           <Mark state={r.state} />
           <span>{r.title}</span>
         </SidebarMenuButton>
@@ -99,7 +99,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
   );
   const group = (name: string, label: ReactNode, items: ReactNode, menu?: ReactNode) => (
     <SidebarGroup role="group" aria-label={name}>
-      <SidebarGroupLabel className="gap-2 pr-8">{label}</SidebarGroupLabel>
+      <SidebarGroupLabel>{label}</SidebarGroupLabel>
       {menu}
       <SidebarGroupContent><SidebarMenu>{items}</SidebarMenu></SidebarGroupContent>
     </SidebarGroup>
@@ -127,7 +127,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
         {group("All repos", "All repos", <>{item("graph", null)}{item("inbox", null)}</>)}
         {(repos ?? []).map((r) => (
           <Fragment key={r.github}>
-            {group(r.github, <>{r.github}{r.state !== null && <Badge variant="outline" title={r.state} className="min-w-0 shrink justify-start"><span className="truncate">{r.state}</span></Badge>}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</>, [newRequest(r.github, r.live), ...(state === null ? [] : requestsFor(state, r.github).map((q) => requestRow(r.github, q))), ...REPO_FLOWS.map((flow) => item(flow, r.github, r.live))], (
+            {group(r.github, <span className="flex min-w-0 flex-1 items-center gap-2 pr-6">{r.github}{r.state !== null && <span title={r.state} className="min-w-0 truncate rounded-full border px-2 py-0.5 text-[10px] font-normal">{r.state}</span>}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</span>, [newRequest(r.github, r.live), ...(state === null ? [] : requestsFor(state, r.github).map((q) => requestRow(r.github, q, r.live))), ...REPO_FLOWS.map((flow) => item(flow, r.github, r.live))], (
               <RepoGroupMenu
                 repo={r} token={token} onRejected={onRejected}
                 onState={(github, state) => onRepos((list) => list.map((x) => (x.github === github ? { ...x, state } : x)))}
