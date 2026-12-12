@@ -1,20 +1,20 @@
 // Where the owner is in the dashboard (sidebar spec F1.4 to F1.6): one `{ flow, repo }` value, kept for the browser tab.
-// `repo` is null for All repos and the Factory pages. The URL is not used: its fragment carries only the token.
+// `repo` is null for Home and the Factory pages. The URL is not used: its fragment carries only the token.
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 
-export type Flow = "home" | "request-page" | "graph" | "inbox" | "request" | "terminal" | "repos" | "settings";
+export type Flow = "home" | "request-page" | "request" | "terminal" | "repos" | "settings";
 /** `row` and `node` only for a request's page (requests-sidebar F3.1): the row's id, and a slice's node when its row was clicked. */
 export interface Nav { flow: Flow; repo: string | null; row?: string; node?: string | null }
 
 /** The sidebar's item names, and the page names the content region and header use. */
 export const FLOW_NAME: Record<Flow, string> = {
-  home: "Home", "request-page": "Request", graph: "Graph", inbox: "Inbox", request: "New request", terminal: "Terminal", repos: "Repos", settings: "Settings",
+  home: "Home", "request-page": "Request", request: "New request", terminal: "Terminal", repos: "Repos", settings: "Settings",
 };
 
-/** The flows of a repo's group; All repos has Graph and Inbox; Factory has Repos and Settings. */
-export const REPO_FLOWS: Flow[] = ["graph", "inbox", "request", "terminal"];
-export const ALL_FLOWS: Flow[] = ["home", "graph", "inbox"];
+/** The flows a repo can have as the open page (`request` is opened from + New request); Factory has Repos and Settings. */
+export const REPO_FLOWS: Flow[] = ["request", "terminal"];
+export const ALL_FLOWS: Flow[] = ["home"];
 export const FACTORY_FLOWS: Flow[] = ["repos", "settings"];
 
 /** Home: no request open (requests-sidebar F2.5). */
@@ -23,7 +23,7 @@ export const HOME: Nav = { flow: "home", repo: null };
 export const NAV_KEY = "shipit-factory-nav";
 export const SIDEBAR_KEY = "shipit-factory-sidebar";
 
-/** F1.7: `<Flow>` for All repos and the Factory pages, `<owner/name> · <Flow>` for a repo, `<owner/name> · <title>` for a request. */
+/** F1.7: `<Flow>` for Home and the Factory pages, `<owner/name> · <Flow>` for a repo, `<owner/name> · <title>` for a request. */
 export const pageName = (nav: Nav, title?: string): string => (nav.repo === null ? FLOW_NAME[nav.flow] : `${nav.repo} · ${nav.flow === "request-page" ? (title ?? FLOW_NAME[nav.flow]) : FLOW_NAME[nav.flow]}`);
 
 const isFlow = (v: unknown): v is Flow => typeof v === "string" && v in FLOW_NAME;

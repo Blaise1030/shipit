@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openNewRequest } from "./openRequest.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -57,16 +57,16 @@ test("a repo added in Repos has its sidebar group at once with New request disab
     // Sidebar F1.3, F2.3: the new repo has its group at once (from GET /api/repos), its items disabled and badged, and New request says why.
     const gadgetGroup = page.getByRole("group", { name: "acme-org/gadget", exact: true });
     await expect(gadgetGroup.getByText("waiting for the next poll")).toBeVisible({ timeout: 15_000 });
-    const newRequest = gadgetGroup.getByRole("button", { name: "New request", exact: true });
+    const newRequest = gadgetGroup.getByRole("button", { name: "+ New request", exact: true });
     await expect(newRequest).toBeDisabled();
     await expect(newRequest).toHaveAttribute("title", NOT_LIVE);
     await expect(gadgetGroup.getByRole("button", { name: "Terminal", exact: true })).toBeDisabled();
-    await expect(page.getByRole("group", { name: "acme/widget", exact: true }).getByRole("button", { name: "New request", exact: true })).toBeEnabled();
+    await expect(page.getByRole("group", { name: "acme/widget", exact: true }).getByRole("button", { name: "+ New request", exact: true })).toBeEnabled();
 
     // After the next poll the repo is live: its items are enabled, and a request for it creates its issue in that repo.
     await expect(newRequest).toBeEnabled({ timeout: 30_000 });
     await expect(gadgetGroup.getByText("waiting for the next poll")).toHaveCount(0);
-    const form = await openFlow(page, { repo: "acme-org/gadget", flow: "New request" });
+    const form = await openNewRequest(page, "acme-org/gadget");
     await expect(form.getByLabel("Repo")).toHaveValue("acme-org/gadget");
     await form.getByLabel("Title").fill("For the new repo");
     await form.getByLabel("Request").fill("Built in the repo added a moment ago.");

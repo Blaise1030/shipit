@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openRequest } from "./openRequest.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const DONE = "DONE: PR https://github.com/acme/widget/pull/9; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only";
@@ -47,14 +47,13 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     await expect.poll(() => page.url()).toBe(`${origin}/`);
     expect(await page.evaluate(() => sessionStorage.getItem("shipit-token"))).toBe(token);
 
-    // Home is the first page (requests-sidebar F2.5): open the Graph.
-    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
-    const graph = page.getByRole("region", { name: "Graph", exact: true });
-    const row7 = graph.getByRole("listitem").filter({ hasText: "#7 Dark mode" });
-    const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
-    // #8 is claimed on the first poll; the page shows it running within a refresh.
+    // Home is the first page (requests-sidebar F2.5): open each request from the sidebar.
+    const group = page.getByRole("group", { name: w, exact: true });
+    // #8 is claimed on the first poll; its page shows it running within a refresh.
+    const row8 = await openRequest(page, { repo: w, title: "Export to CSV" }, { timeout: 15_000 });
     await expect(row8.getByRole("link", { name: /Request.*Running/ })).toBeVisible({ timeout: 15_000 });
-    await expect(graph.getByRole("listitem")).toHaveCount(2);
+    await expect(group.getByRole("button", { name: /^(Dark mode|Export to CSV)$/ })).toHaveCount(2);
+    const row7 = await openRequest(page, { repo: w, title: "Dark mode" });
     await expect(row7.getByRole("link", { name: /Spec.*Your turn/ })).toBeVisible();
     // Clicking a node opens its GitHub URL in a new tab.
     const spec = row7.getByRole("link", { name: /Spec/ });
@@ -62,13 +61,14 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     await expect(spec).toHaveAttribute("target", "_blank");
 
     // The fake claude ends #8's run DONE: the next poll moves it to in review, so it is no longer
-    // a request row but an issue row, its PR the owner's turn, and the page shows that within a refresh.
+    // a request row but an issue row, its PR the owner's turn, and its page shows that within a refresh.
     writeFileSync(release, "");
     await expect.poll(() => h.issues().find((i) => i.number === 8)?.labels, { timeout: 15_000 }).toEqual(["factory:in-review"]);
-    await expect(row8.getByRole("link", { name: /Request/ })).toHaveCount(0, { timeout: 12_000 });
-    await expect(row8.locator('[data-testid=node][data-label="Issue #8"]')).toHaveAttribute("data-state", "done");
-    await expect(row8.locator('[data-testid=node][data-label="PR"]')).toHaveAttribute("data-state", "yourTurn");
-    await expect(row7).toHaveCount(1);
+    const review8 = await openRequest(page, { repo: w, title: "Export to CSV" });
+    await expect(review8.getByRole("link", { name: /Request/ })).toHaveCount(0, { timeout: 12_000 });
+    await expect(review8.locator('[data-testid=node][data-label="Issue #8"]')).toHaveAttribute("data-state", "done");
+    await expect(review8.locator('[data-testid=node][data-label="PR"]')).toHaveAttribute("data-state", "yourTurn");
+    await expect(group.getByRole("button", { name: "Dark mode", exact: true })).toHaveCount(1);
 
     // The API answers only with the token, and only to its own origin.
     expect((await request.get(`${origin}/api/state`)).status()).toBe(401);
@@ -84,7 +84,7 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     const ghCalls = h.calls("gh").length;
     for (let i = 0; i < 10; i++) expect((await request.get(`${origin}/api/state`, { headers: { "X-Shipit-Token": token } })).status()).toBe(200);
     await page.reload();
-    await expect(row7).toHaveCount(1);
+    await expect(group.getByRole("button", { name: "Dark mode", exact: true })).toHaveCount(1);
     expect(h.calls("gh").length).toBe(ghCalls);
   } finally {
     writeFileSync(release, "");

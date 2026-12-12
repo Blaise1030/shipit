@@ -1,12 +1,12 @@
-// F6.6: with 100 rows on the Graph tab, a state that changes one row re-renders only that row. Rows are
+// F6.6: a request's page re-renders its row only when its fingerprint changes. Rows are
 // memoised by row id and fingerprint. Two counts, with no counter in the shipped bundle: a Row lays
 // itself out once per render (layout.ts's `places`, called with the row), and each of its nodes renders
 // a Badge, so a row that re-renders, by any route, shows up in both.
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GraphRow, State } from "../../src/graph.ts";
+import type { GraphRow } from "../../src/graph.ts";
 import { Badge } from "@/components/ui/badge.tsx";
-import { Graph } from "./Graph.tsx";
+import { RequestLoop } from "./Graph.tsx";
 import { places } from "./layout.ts";
 
 vi.mock("./layout.ts", async (importOriginal) => {
@@ -31,17 +31,14 @@ function row(issue: number, title: string): GraphRow {
   };
 }
 
-const STATE: State = {
-  etag: "e1", lastPollAt: "2026-12-10T12:00:00Z", repos: ["acme/widget"],
-  rows: Array.from({ length: 100 }, (_, i) => row(i + 1, `Feature ${i + 1}`)),
-};
+const ROW = row(42, "Feature 42");
 
 /** The row ids `places` laid out since the last clear, so the rows that rendered. */
 function rendered(): string[] {
   return vi.mocked(places).mock.calls.map(([r]) => r.id);
 }
 
-/** How many node badges rendered since the last clear: two per open row here. */
+/** How many node badges rendered since the last clear: two for this row. */
 function badges(): number {
   return vi.mocked(Badge).mock.calls.length;
 }
@@ -51,30 +48,24 @@ function clear(): void {
   vi.mocked(Badge).mockClear();
 }
 
-describe("F6.6: only the changed row re-renders", () => {
-  it("with 100 rows, a new state that changes one row's fingerprint re-renders that row alone, and shows its change", () => {
-    const { rerender } = render(<Graph repo={null} state={STATE} />);
-    expect(rendered()).toHaveLength(100);
-    expect(badges()).toBe(200);
+describe("F6.6: a refresh re-renders the request's row only when it changed", () => {
+  it("a new state that changes the row's fingerprint re-renders it, and shows its change", () => {
+    const { rerender } = render(<RequestLoop row={ROW} current={null} />);
+    expect(rendered()).toEqual(["acme/widget#42"]);
+    expect(badges()).toBe(2);
     clear();
-
-    // As the page gets it: a new State parsed from JSON, so every row is a new object; only #42 changed.
-    const next: State = structuredClone({ ...STATE, etag: "e2" });
-    next.rows[41] = row(42, "Feature 42, renamed");
-    rerender(<Graph repo={null} state={next} />);
-
+    rerender(<RequestLoop row={structuredClone(row(42, "Feature 42, renamed"))} current={null} />);
     expect(rendered()).toEqual(["acme/widget#42"]);
     expect(badges()).toBe(2);
     expect(screen.getByText("#42 Feature 42, renamed")).toBeTruthy();
-    expect(screen.queryByText("#42 Feature 42")).toBeNull();
   });
 
-  it("a new state with no row changed re-renders no row", () => {
-    const { rerender } = render(<Graph repo={null} state={STATE} />);
+  it("a refresh that parses the same row into a new object re-renders nothing", () => {
+    const { rerender } = render(<RequestLoop row={ROW} current={null} />);
     clear();
-    rerender(<Graph repo={null} state={structuredClone({ ...STATE, etag: "e3", lastPollAt: "2026-12-10T12:00:05Z" })} />);
+    rerender(<RequestLoop row={structuredClone(ROW)} current={null} />);
     expect(rendered()).toEqual([]);
     expect(badges()).toBe(0);
-    expect(screen.getAllByRole("listitem")).toHaveLength(100);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 });

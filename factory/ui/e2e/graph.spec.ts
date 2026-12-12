@@ -1,9 +1,10 @@
-// Slice 3 (#77): a tracking feature fans out into one lane per slice, each to its PR; issue rows;
-// fixed columns with SVG lines; the repo filter; a waiting node's wait text on hover; F6.4's gh budget.
+// Slice 3 (#77), moved to the request page (requests-sidebar F3.1, F2.3): a tracking feature fans out into one lane per slice, each to
+// its PR; issue rows; fixed columns with SVG lines; a waiting node's wait text on hover; F6.4's gh budget; finished requests are
+// hidden from the sidebar until Show finished.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openRequest } from "./openRequest.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -35,7 +36,7 @@ async function y(l: Locator): Promise<number> {
   return (await l.boundingBox())!.y;
 }
 
-test("the Graph shows a tracking feature's slice lanes and an issue row in fixed columns, is scoped to a repo from the sidebar, and shows a wait on hover", async ({ page }) => {
+test("a request's page shows a tracking feature's slice lanes and an issue row in fixed columns, and a wait on hover", async ({ page }) => {
   const w = "acme/widget";
   const g = "acme/gadget";
   const gadget = h.addRepo("gadget", sdlcFiles());
@@ -58,11 +59,7 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
   try {
     const url = await factory.ui;
     await page.goto(url);
-    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
-    const graph = page.getByRole("region", { name: "Graph", exact: true });
-    const row10 = graph.getByRole("listitem").filter({ hasText: "#10 Themes" });
-    const row20 = graph.getByRole("listitem").filter({ hasText: "#20 Fix login" });
-    const row30 = graph.getByRole("listitem").filter({ hasText: "#30 Import" });
+    const row10 = await openRequest(page, { repo: w, title: "Themes" }, { timeout: 15_000 });
 
     // F2.1a: three slice lanes under the plan node, oldest slice first.
     await expect.poll(() => nodes(row10), { timeout: 30_000 }).toEqual([
@@ -73,24 +70,31 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
       "Slice #13:blocked", "PR:next",
     ]);
     // F2.2: an issue row is issue → PR → merged, here running with its PR next.
+    const node = (row: Locator, label: string) => row.locator(`[data-testid=node][data-label="${label}"]`);
+    const slices = ["Slice #11", "Slice #12", "Slice #13"].map((l) => node(row10, l));
+    const plan = node(row10, "Plan");
+    const at10 = { pr: await x(node(row10, "PR").first()), pr42: await x(node(row10, "PR #42")), spec: await x(node(row10, "Spec")), plan: await x(plan), slice: await x(slices[0]!) };
+    const row20 = await openRequest(page, { repo: g, title: "Fix login" });
     await expect.poll(() => nodes(row20), { timeout: 15_000 }).toEqual(["Issue #20:running", "PR:next"]);
+    const at20 = { pr: await x(node(row20, "PR")), issue: await x(node(row20, "Issue #20")) };
+    const row30 = await openRequest(page, { repo: w, title: "Import" });
+    await expect.poll(() => nodes(row30), { timeout: 15_000 }).toContain("Spec:waiting");
+    const at30 = { spec: await x(node(row30, "Spec")) };
+    await openRequest(page, { repo: w, title: "Themes" });
 
     // F2.6: fixed columns. Each slice sits right of the plan, its lanes stacked under one another;
     // every PR node, in a slice lane or an issue row, is in the same column.
-    const node = (row: Locator, label: string) => row.locator(`[data-testid=node][data-label="${label}"]`);
-    const plan = node(row10, "Plan");
-    const slices = ["Slice #11", "Slice #12", "Slice #13"].map((l) => node(row10, l));
     for (const s of slices) expect(await x(s)).toBeGreaterThan(await x(plan));
     expect(new Set(await Promise.all(slices.map(x))).size).toBe(1);
     const ys = await Promise.all(slices.map(y));
     expect(ys[0]).toBeLessThan(ys[1]!);
     expect(ys[1]).toBeLessThan(ys[2]!);
-    expect(await x(node(row10, "PR").first())).toBe(await x(node(row20, "PR")));
-    expect(await x(node(row10, "PR #42"))).toBe(await x(node(row20, "PR")));
-    // A question doesn't push the spec and plan right: they line up across rows.
-    expect(await x(node(row10, "Spec"))).toBe(await x(node(row30, "Spec")));
-    expect(await x(node(row10, "Plan"))).toBeGreaterThan(await x(node(row30, "Spec")));
-    expect(await x(node(row20, "Issue #20"))).toBe(await x(slices[0]!));
+    expect(at10.pr).toBe(at20.pr);
+    expect(at10.pr42).toBe(at20.pr);
+    // A question doesn't push the spec and plan right: they line up across requests' pages.
+    expect(at10.spec).toBe(at30.spec);
+    expect(at10.plan).toBeGreaterThan(at30.spec);
+    expect(at20.issue).toBe(at10.slice);
     // One SVG line per edge: request→spec→plan, plan→each slice, and each lane's links.
     await expect(row10.locator("svg [data-edge]")).toHaveCount(2 + 3 + 2 + 2 + 1);
     // Each line starts on its source node's right edge and ends on its target's left edge, as laid out.
@@ -114,19 +118,9 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
     const status = await h.run(["status"]);
     expect(status.stdout).toContain("#30 Import (spec): waits for questions #31");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await openRequest(page, { repo: w, title: "Import" });
     await node(row30, "Spec").hover();
     await expect(page.getByRole("tooltip")).toHaveText("waits for questions #31");
-
-    // F2.4, sidebar F2.1: Graph under a repo shows only that repo's rows; there is no repo dropdown.
-    await expect(graph.getByRole("listitem")).toHaveCount(3);
-    await expect(graph.getByLabel("Repo")).toHaveCount(0);
-    const widgetGraph = await openFlow(page, { repo: w, flow: "Graph" });
-    await expect(widgetGraph.getByRole("listitem")).toHaveCount(2);
-    await expect(widgetGraph.getByRole("listitem").filter({ hasText: "#20 Fix login" })).toHaveCount(0);
-    const gadgetGraph = await openFlow(page, { repo: g, flow: "Graph" });
-    await expect(gadgetGraph.getByRole("listitem").filter({ hasText: "#10 Themes" })).toHaveCount(0);
-    await expect(gadgetGraph.getByRole("listitem").filter({ hasText: "#20 Fix login" })).toHaveCount(1);
-    await expect(gadgetGraph.getByRole("listitem")).toHaveCount(1);
 
     // F6.4: over one whole poll, the graph's linked-PR reads are one per open slice (#12, #13) and
     // per issue row in review (none), on top of cleanup's one for each in-review issue (#12). The
@@ -150,28 +144,53 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
   }
 });
 
-test("Show finished brings back a row that closed while the factory ran", async ({ page }) => {
+test("finished requests are hidden from the sidebar, and Show finished brings back a task that closed while the factory ran and a finished spec; their pages draw every node", async ({ page }) => {
   const w = "acme/widget";
   h.writeConfig(`pollIntervalSeconds: 3\nconcurrency: 1\nrepos:\n  - github: ${w}\n    path: ${h.repo}\n`);
   h.setIssues([
     { repo: w, number: 8, title: "Export to CSV", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], prs: [{ url: `https://github.com/${w}/pull/9`, state: "OPEN" }] },
+    // A spec whose only slice has its PR merged: every slice's PR is done, so the spec is finished though its own issue is open.
+    { repo: w, number: 10, title: "Themes", createdAt: "2026-12-01T00:00:00Z", labels: ["factory:tracking"] },
+    { repo: w, number: 11, title: "Theme tokens", createdAt: "2026-12-02T00:00:00Z", labels: [], parent: 10, prs: [{ url: `https://github.com/${w}/pull/41`, state: "MERGED" }] },
   ]);
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
-    const graph = page.getByRole("region", { name: "Graph", exact: true });
-    const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
+    const group = page.getByRole("group", { name: w, exact: true });
+    const row = (title: string) => group.getByRole("button", { name: title, exact: true });
+    const toggle = group.getByRole("button", { name: "Show finished", exact: true });
+    await expect(row("Export to CSV")).toBeVisible({ timeout: 30_000 });
+    // F2.3: the finished spec is hidden from the start.
+    await expect(row("Themes")).toHaveCount(0);
+    await expect(row("Theme tokens")).toHaveCount(0);
+    const row8 = await openRequest(page, { repo: w, title: "Export to CSV" });
     await expect.poll(() => nodes(row8), { timeout: 30_000 }).toEqual(["Issue #8:done", "PR #9:yourTurn", "Merged:next"]);
 
-    // The PR merges and the issue closes: cleanup takes it out of review, and the row closes.
-    h.setIssues([{ repo: w, number: 8, title: "Export to CSV", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], state: "CLOSED", prs: [{ url: `https://github.com/${w}/pull/9`, state: "MERGED" }] }]);
-    await expect(row8).toHaveCount(0, { timeout: 15_000 });
-    await graph.getByLabel("Show finished").check();
-    await expect(row8).toHaveCount(1);
-    await expect(row8).toContainText("Finished");
-    // A finished row no longer asks for the owner: its PR is done, not Your turn.
-    expect(await nodes(row8)).toEqual(["Issue #8:done", "PR #9:done", "Merged:next"]);
+    // The PR merges and the issue closes: cleanup takes it out of review, and the request is finished.
+    h.setIssues([
+      { repo: w, number: 8, title: "Export to CSV", createdAt: "2026-12-02T00:00:00Z", labels: ["factory:in-review"], state: "CLOSED", prs: [{ url: `https://github.com/${w}/pull/9`, state: "MERGED" }] },
+      { repo: w, number: 10, title: "Themes", createdAt: "2026-12-01T00:00:00Z", labels: ["factory:tracking"] },
+      { repo: w, number: 11, title: "Theme tokens", createdAt: "2026-12-02T00:00:00Z", labels: [], parent: 10, prs: [{ url: `https://github.com/${w}/pull/41`, state: "MERGED" }] },
+    ]);
+    await expect(row("Export to CSV")).toHaveCount(0, { timeout: 15_000 });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(row("Export to CSV")).toHaveCount(1);
+    await expect(row("Themes")).toHaveCount(1);
+    await expect(row("Theme tokens")).toHaveCount(1);
+
+    // A finished request's page still draws every node, and a finished PR no longer asks for the owner.
+    const done8 = await openRequest(page, { repo: w, title: "Export to CSV" });
+    await expect(done8).toContainText("Finished");
+    await expect.poll(() => nodes(done8)).toEqual(["Issue #8:done", "PR #9:done", "Merged:next"]);
+    const done10 = await openRequest(page, { repo: w, title: "Themes" });
+    await expect.poll(() => nodes(done10)).toEqual(["Request:done", "Spec:done", "Plan:done", "Slice #11:done", "PR #41:done", "Merged:done"]);
+
+    // Turning it off hides them again.
+    await toggle.click();
+    await expect(row("Export to CSV")).toHaveCount(0);
+    await expect(row("Themes")).toHaveCount(0);
   } finally {
     await factory.stop();
   }

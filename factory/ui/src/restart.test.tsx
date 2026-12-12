@@ -1,11 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { openFlow } from "./openFlow.ts";
+import { openRequest } from "./openRequest.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { State } from "../../src/graph.ts";
 import App from "./App.tsx";
 import { TOKEN_KEY } from "./lib/api.ts";
 
-const empty = { etag: "e", lastPollAt: null, repos: [], rows: [] };
+/** One request in the one watched repo, so the sidebar's group shows the state has been read. */
+const empty: State = {
+  etag: "e", lastPollAt: null, repos: ["acme/widget"],
+  rows: [{ id: "acme/widget#1", repo: "acme/widget", issue: 1, title: "Loaded request", closed: false, closedAt: null, fingerprint: "1", edges: [],
+    nodes: [{ id: "n", kind: "request", label: "Request", state: "running", url: "https://github.com/acme/widget/issues/1", issue: 1, createdAt: null }] }],
+};
+const loaded = () => screen.queryByRole("button", { name: "Loaded request" });
 
 /** Hides or shows the page, as the browser does when the owner switches tabs. */
 function setVisible(visible: boolean): void {
@@ -16,13 +22,12 @@ function setVisible(visible: boolean): void {
 
 /** The page also reads GET /api/repos for the sidebar: answered here, so `fetch` below sees only the state's and actions' calls. */
 const withRepos = (fetch: (path: string, init: RequestInit) => Promise<Response>) => (path: string, init: RequestInit) =>
-  path === "/api/repos" ? Promise.resolve(new Response("[]", { status: 200 })) : fetch(path, init);
+  path === "/api/repos" ? Promise.resolve(new Response(JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]), { status: 200 })) : fetch(path, init);
 
 beforeEach(() => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/");
   sessionStorage.setItem(TOKEN_KEY, "old");
-  sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null })); // Home is the default now; these tests read the Graph.
 });
 afterEach(() => {
   cleanup();
@@ -39,14 +44,14 @@ describe("F1.7: the factory restarted", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    expect(loaded()).toBeTruthy();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert").textContent).toBe("The factory restarted: open the URL it printed");
     expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
-    // The old graph is gone, not left looking current.
-    expect(screen.queryByText("No requests yet.")).toBeNull();
+    // The old sidebar is gone, not left looking current.
+    expect(loaded()).toBeNull();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -87,8 +92,8 @@ describe("F1.7: the factory restarted", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(fetch.mock.calls[2]).toEqual(["/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } })]);
-    // A restart starts again at Home (requests-sidebar F5.2): the Graph shows the state.
-    expect(within(openFlow({ flow: "Graph" })).getByText("No requests yet.")).toBeTruthy();
+    // A restart starts again at Home (requests-sidebar F5.2): the sidebar shows the state.
+    expect(loaded()).toBeTruthy();
   });
 
   it("opening the new URL in the same tab (only the fragment changes, no reload) takes its token and shows the state", async () => {
@@ -106,8 +111,8 @@ describe("F1.7: the factory restarted", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.queryByRole("alert")).toBeNull();
-    // A restart starts again at Home (requests-sidebar F5.2): the Graph shows the state.
-    expect(within(openFlow({ flow: "Graph" })).getByText("No requests yet.")).toBeTruthy();
+    // A restart starts again at Home (requests-sidebar F5.2): the sidebar shows the state.
+    expect(loaded()).toBeTruthy();
     expect(fetch).toHaveBeenLastCalledWith("/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } }));
     expect(sessionStorage.getItem(TOKEN_KEY)).toBe("beef");
     expect(window.location.hash).toBe("");
@@ -133,7 +138,7 @@ describe("F1.7: the factory restarted", () => {
     });
     expect(sessionStorage.getItem(TOKEN_KEY)).toBe("beef");
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    expect(loaded()).toBeTruthy();
   });
 
   it("a failed connection (factory stopped, not yet back) keeps the token and keeps refreshing", async () => {
@@ -151,7 +156,7 @@ describe("F1.7: the factory restarted", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    expect(loaded()).toBeTruthy();
   });
 
   it("another failure keeps the token and keeps refreshing", async () => {
@@ -166,10 +171,10 @@ describe("F1.7: the factory restarted", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    expect(loaded()).toBeTruthy();
   });
 
-  it("an Inbox action that gets 401 clears the token, shows the restart message, and stops calling the API", async () => {
+  it("a request page's action that gets 401 clears the token, shows the restart message, and stops calling the API", async () => {
     const awaiting: State = {
       etag: "e", lastPollAt: "2026-12-10T12:00:00Z", repos: ["acme/widget"],
       rows: [{
@@ -183,7 +188,7 @@ describe("F1.7: the factory restarted", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    const inbox = openFlow({ flow: "Inbox" });
+    const inbox = openRequest({ repo: "acme/widget", title: "Dark mode" });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { fireEvent.click(within(inbox).getByRole("button", { name: "Approve" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });

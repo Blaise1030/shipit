@@ -82,10 +82,37 @@ describe("F2.1: a repo's open requests", () => {
       spec(7, "Dark mode", "2026-12-03T00:00:00Z", [[8, "a", "done", "done"], [9, "b", "running", "next"], [10, "c", "blocked", "next"]]),
       task(6, "In review", "2026-12-05T00:00:00Z", "done", "yourTurn"),
     ]);
-    const [review, dark] = requestsFor(s, W);
+    const [review, dark] = requestsFor(s, W, true);
     expect(review!.state).toBe("yourTurn");
     expect(dark!.state).toBe("running");
     expect(dark!.slices.map((x) => x.state)).toEqual(["done", "running", "blocked"]);
+  });
+});
+
+describe("F2.3: finished requests", () => {
+  const s = () => state([
+    task(1, "Merged task", "2026-12-01T00:00:00Z", "done", "done", true),
+    task(2, "Open task", "2026-12-02T00:00:00Z", "waiting"),
+    spec(3, "All merged", "2026-12-03T00:00:00Z", [[10, "a", "done", "done"], [11, "b", "done", "done"]]),
+    spec(4, "One left", "2026-12-04T00:00:00Z", [[12, "c", "done", "done"], [13, "d", "waiting", "next"]]),
+  ]);
+
+  it("hides a finished request and a finished slice by default", () => {
+    const list = requestsFor(s(), W);
+    expect(list.map((r) => r.title)).toEqual(["One left", "Open task"]);
+    expect(list[0]!.slices.map((x) => x.title)).toEqual(["d"]);
+  });
+
+  it("lists them all, finished slices included, when Show finished is on, and marks which are finished", () => {
+    const list = requestsFor(s(), W, true);
+    expect(list.map((r) => [r.title, r.finished])).toEqual([["One left", false], ["All merged", true], ["Open task", false], ["Merged task", true]]);
+    expect(list[0]!.slices.map((x) => [x.title, x.finished])).toEqual([["c", true], ["d", false]]);
+  });
+
+  it("finishes a slice, and a spec of such slices, by its PR node", () => {
+    const lone = spec(5, "Lone", "2026-12-05T00:00:00Z", [[14, "e", "done", "done"]]);
+    expect(requestsFor(state([lone]), W)).toEqual([]);
+    expect(requestsFor(state([lone]), W, true)[0]!.finished).toBe(true);
   });
 });
 

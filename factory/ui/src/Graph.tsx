@@ -1,8 +1,8 @@
-// The Graph tab: one row per request or issue, its nodes in fixed columns with their state (F2.3, F2.6),
-// SVG lines for its edges, one repo or all of them and Show finished (F2.4, sidebar F2.1), and a waiting node's wait on hover (F2.5).
+// A request's loop: its row's nodes in fixed columns with their state (F2.3, F2.6), SVG lines for its edges, and a waiting
+// node's wait on hover (F2.5).
 // A CSS grid with SVG connectors, not a graph library (owner decision 7): rows have fixed columns.
 import { memo, useId, useState } from "react";
-import type { GraphNode, GraphRow, State } from "../../src/graph.ts";
+import type { GraphNode, GraphRow } from "../../src/graph.ts";
 import { Badge } from "@/components/ui/badge.tsx";
 import { cn } from "@/lib/utils.ts";
 import { COL_W, COLUMNS, GRID, left, path, places, ROW_H, top, type Place } from "./layout.ts";
@@ -112,34 +112,6 @@ export function RequestLoop({ row, current }: { row: GraphRow; current: string |
     <div className="overflow-x-auto">
       <ColumnHeaders />
       <ul className="flex w-max flex-col gap-3"><Row row={row} current={current} /></ul>
-    </div>
-  );
-}
-
-/** `repo`: the sidebar's repo (sidebar F2.1), or null for All repos. */
-export function Graph({ state, repo }: { state: State; repo: string | null }) {
-  const [finished, setFinished] = useState(false);
-  const scoped = state.rows.filter((r) => repo === null || r.repo === repo);
-  if (scoped.length === 0) return <p className="text-sm text-slate-500">{repo === null ? "No requests yet." : `No requests for ${repo} yet.`}</p>;
-  const rows = scoped.filter((r) => finished || !r.closed);
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-4 text-sm">
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={finished} onChange={(e) => setFinished(e.target.checked)} />
-          Show finished
-        </label>
-      </div>
-      <div className="overflow-x-auto">
-        <ColumnHeaders />
-        {rows.length === 0 ? (
-          <p className="text-sm text-slate-500">{finished ? "No rows match." : "No open rows. Show finished to see the rest."}</p>
-        ) : (
-          <ul className="flex w-max flex-col gap-3">
-            {rows.map((row) => <Row key={row.id} row={row} />)}
-          </ul>
-        )}
-      </div>
     </div>
   );
 }
