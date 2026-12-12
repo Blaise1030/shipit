@@ -1,10 +1,10 @@
-// Slice 2 (#114) of the Repos tab (docs/specs/2026-12-10-factory-repos.md): Add finds the clone itself (F2.2) and a
+// Slice 2 (#114) of the Repos tab (docs/specs/2026-12-10-factory-repos.md), in the Add repository dialog since slice 3 of the requests sidebar: Add finds the clone itself (F2.2) and a
 // repo the list doesn't show is added by typing its owner/name (F1.3b). The factory runs with a temp HOME, so
 // ~/Developer is a folder of this test's making.
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openAddRepo, repoGroup } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -50,9 +50,7 @@ test("Add shows the one clone found in ~/Developer, and nothing when there are t
     const url = await factory.ui;
     const token = url.split("#token=")[1]!;
     await page.goto(url);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const watching = page.getByRole("region", { name: "Watching" });
-    const others = page.getByRole("region", { name: "Your repositories" });
+    const others = await openAddRepo(page, { timeout: 15_000 });
     const row = (name: string) => others.getByRole("listitem").filter({ hasText: name });
 
     /** Click Add on a row and wait for the server's answer about its clones, so an empty folder is the answer and not a slow one. */
@@ -77,7 +75,7 @@ test("Add shows the one clone found in ~/Developer, and nothing when there are t
     await openAdd("factory-bot/gadget");
     await expect(others.getByLabel("Local folder")).toHaveValue(gadget);
     await others.getByRole("button", { name: "Confirm" }).click();
-    await expect(watching.getByText("factory-bot/gadget")).toBeVisible();
+    await expect(repoGroup(page, "factory-bot/gadget")).toBeVisible();
     expect(readFileSync(file, "utf8")).toContain(`path: ${gadget}`);
 
     // The browser is told only the folders of the repo asked about, never another folder.
@@ -104,9 +102,7 @@ test("an owner/name the list doesn't show is offered, added with its clone found
   const factory = h.start(["start"], { timeoutMs: 80_000 });
   try {
     await page.goto(await factory.ui);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const watching = page.getByRole("region", { name: "Watching" });
-    const others = page.getByRole("region", { name: "Your repositories" });
+    const others = await openAddRepo(page, { timeout: 15_000 });
     const search = others.getByRole("searchbox", { name: "Search your repositories" });
 
     // Partial text is not offered; the exact owner/name is.
@@ -117,8 +113,8 @@ test("an owner/name the list doesn't show is offered, added with its clone found
     await expect(others.getByLabel("Local folder")).toHaveValue(unlisted);
     await others.getByRole("button", { name: "Confirm" }).click();
 
-    // gh repo view checked it, and it is in shipit.yml and under Watching.
-    await expect(watching.getByText("big-org/unlisted")).toBeVisible();
+    // gh repo view checked it, and it is in shipit.yml and has its group.
+    await expect(repoGroup(page, "big-org/unlisted")).toBeVisible();
     expect(h.calls("gh").map((c) => c.argv)).toContainEqual(["repo", "view", "big-org/unlisted", "--json", "nameWithOwner"]);
     expect(readFileSync(file, "utf8")).toContain("github: big-org/unlisted");
   } finally {
@@ -136,8 +132,7 @@ test("an owner/name GitHub doesn't have is refused and the file is unchanged", a
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const others = page.getByRole("region", { name: "Your repositories" });
+    const others = await openAddRepo(page, { timeout: 15_000 });
     await others.getByRole("searchbox", { name: "Search your repositories" }).fill("nobody/nothing");
     await others.getByRole("button", { name: "Add nobody/nothing" }).click();
     await others.getByLabel("Local folder").fill(h.repo);

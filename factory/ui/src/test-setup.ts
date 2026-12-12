@@ -10,3 +10,16 @@ if (typeof window !== "undefined" && !window.matchMedia) {
     addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia;
 }
+
+// jsdom hides a `popover` element that isn't `:popover-open` (it has no Popover API), so ui-sdk's open dialogs and menus
+// would count as inaccessible to Testing Library. The components mark an open one with `data-open`; show those.
+if (typeof document !== "undefined") {
+  const style = document.createElement("style");
+  style.textContent = "[popover][data-open] { display: block; }";
+  document.head.appendChild(style);
+}
+
+// jsdom has no scrollIntoView; ui-sdk's menus scroll the highlighted item into view.
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}

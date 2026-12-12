@@ -1,10 +1,10 @@
-// Slice 5 (#117) of the Repos tab (docs/specs/2026-12-10-factory-repos.md): F1.5, New request lists a new repo at
-// once. Add a repo → the sidebar shows its group, with New request disabled (`Available after the next poll`) → after the
+// Slice 5 (#117) of the Repos tab (docs/specs/2026-12-10-factory-repos.md), added through the Add repository dialog since slice 3
+// of the requests sidebar: F1.5, New request lists a new repo at once. Add a repo → the sidebar shows its group, with New request disabled (`Available after the next poll`) → after the
 // next poll it is enabled and a request for it creates its issue (sidebar F1.3, F2.3).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openAddRepo, openFlow, repoGroup } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -24,7 +24,7 @@ function cloneOf(name: string, github: string): string {
   return clone;
 }
 
-test("a repo added in Repos has its sidebar group at once with New request disabled, and enabled after the next poll", async ({ page, request }) => {
+test("a repo added in the Add repository dialog has its sidebar group at once with New request disabled, and enabled after the next poll", async ({ page, request }) => {
   // A long enough poll interval that the form is read between the Add and the next poll.
   h.writeConfig(`pollIntervalSeconds: 12\nconcurrency: 1\nrepos:\n  - github: acme/widget\n    path: ${h.repo}\n`);
   h.setIssues([]);
@@ -48,14 +48,18 @@ test("a repo added in Repos has its sidebar group at once with New request disab
     expect((await listed()).map((r) => [r.github, r.live])).toEqual([["acme/widget", true]]);
     expect(h.calls("gh").length).toBe(ghBefore);
 
-    // Add the repo (F2.5): it is in shipit.yml now, not yet loaded by the running factory.
-    const added = await request.post(`${origin}/api/repos`, { headers: { "X-Shipit-Token": token }, data: { github: "acme-org/gadget", path: gadget } });
-    expect(added.status()).toBe(201);
+    // Add the repo in the dialog (F2.5, requests-sidebar F1.2): it closes, and the repo is in shipit.yml, not yet loaded by the running factory.
+    const dialog = await openAddRepo(page);
+    await dialog.getByRole("searchbox", { name: "Search your repositories" }).fill("acme-org/gadget");
+    await dialog.getByRole("button", { name: "Add acme-org/gadget" }).click();
+    await dialog.getByLabel("Local folder").fill(gadget);
+    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await expect(dialog).toHaveCount(0);
     expect(readFileSync(file, "utf8")).toContain("github: acme-org/gadget");
     expect((await listed()).map((r) => [r.github, r.live])).toEqual([["acme-org/gadget", false], ["acme/widget", true]]);
 
     // Sidebar F1.3, F2.3: the new repo has its group at once (from GET /api/repos), its items disabled and badged, and New request says why.
-    const gadgetGroup = page.getByRole("group", { name: "acme-org/gadget", exact: true });
+    const gadgetGroup = repoGroup(page, "acme-org/gadget");
     await expect(gadgetGroup.getByText("waiting for the next poll")).toBeVisible({ timeout: 15_000 });
     const newRequest = gadgetGroup.getByRole("button", { name: "New request", exact: true });
     await expect(newRequest).toBeDisabled();

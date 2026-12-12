@@ -1,7 +1,8 @@
-// Slice 3 (#115) of the Repos tab (docs/specs/2026-12-10-factory-repos.md F2.6): a watched repo that is missing labels
-// shows Create labels; one click creates that repo's missing labels only, shows each name, and the row's state changes.
+// Slice 3 (#115) of the Repos tab (docs/specs/2026-12-10-factory-repos.md F2.6), in the group menu since slice 3 of the requests
+// sidebar: a watched repo that is missing labels can Create labels from its group's menu; that creates that repo's missing labels only,
+// shows each name, and the group's state changes.
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { groupMenu, repoGroup } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -35,21 +36,23 @@ repos:
   try {
     const url = await factory.ui;
     await page.goto(url);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const watching = page.getByRole("region", { name: "Watching" });
-    const widget = watching.getByRole("listitem").filter({ hasText: "acme/widget" });
-    const other = watching.getByRole("listitem").filter({ hasText: "acme/gadget" });
+    const widget = repoGroup(page, "acme/widget");
+    const other = repoGroup(page, "acme/gadget");
 
     await expect(widget).toContainText("missing labels: factory:spec, factory:plan", { timeout: 15_000 });
     await expect(other).toContainText("missing labels: factory:question", { timeout: 15_000 });
 
-    await widget.getByRole("button", { name: "Create labels" }).click();
+    await groupMenu(page, "acme/widget", "Create labels");
 
-    // Each name created is shown, and the row shows its new state.
+    // Each name created is shown, and the group shows its new state.
     await expect(widget).toContainText("created factory:spec, factory:plan");
     await expect(widget).not.toContainText("missing labels");
     await expect(widget).toContainText("watching");
-    await expect(widget.getByRole("button", { name: "Create labels" })).toHaveCount(0);
+    // Nothing is missing now: its menu's Create labels is disabled.
+    await widget.getByRole("button", { name: "acme/widget menu" }).click();
+    await expect(page.getByRole("menuitem", { name: "Create labels" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
 
     // The fake gh got exactly those two creations, in that repo, and none in the other.
     const creations = h.calls("gh").filter((c) => c.argv[0] === "label" && c.argv[1] === "create").map((c) => c.argv);
@@ -60,7 +63,10 @@ repos:
     expect(h.repoLabels("acme/widget").sort()).toEqual([...ALL].sort());
     expect(h.repoLabels("acme/gadget")).toEqual(without("factory:question"));
     await expect(other).toContainText("missing labels: factory:question");
-    await expect(other.getByRole("button", { name: "Create labels" })).toBeVisible();
+    await other.getByRole("button", { name: "acme/gadget menu" }).click();
+    await expect(page.getByRole("menuitem", { name: "Create labels" })).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
 
     // The route needs the token and a matching Origin, and a repo that isn't watched is refused 400.
     const api = new URL(url).origin;

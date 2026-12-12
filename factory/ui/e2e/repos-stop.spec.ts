@@ -1,10 +1,10 @@
-// Slice 4 (#116) of the Repos tab (docs/specs/2026-12-10-factory-repos.md): Stop watching a repo. It leaves
+// Slice 4 (#116) of the Repos tab (docs/specs/2026-12-10-factory-repos.md), in the group menu since slice 3 of the requests sidebar: Stop watching a repo. It leaves
 // shipit.yml and the list; with an in-review issue it is refused 409; Settings opened after an Add or a Stop shows
 // the current repos; a request without the token gets 401 and a bad Origin 403.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { groupMenu, openFlow, repoGroup } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -50,9 +50,10 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     expect((await request.delete(`${origin}/api/repos/acme`, { headers: t })).status()).toBe(400);
 
     await page.goto(url);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const watching = page.getByRole("region", { name: "Watching" });
-    await expect(watching.getByRole("listitem")).toHaveCount(2, { timeout: 15_000 });
+    const widgetGroup = repoGroup(page, "acme/widget");
+    const gadgetGroup = repoGroup(page, "acme/gadget");
+    await expect(widgetGroup).toBeVisible({ timeout: 15_000 });
+    await expect(gadgetGroup).toBeVisible();
 
     // The first poll has run (its state is built after cleanup, which notes the in-review issue).
     await expect.poll(async () => (await (await request.get(`${origin}/api/state`, { headers: t })).json()).lastPollAt, { timeout: 30_000 }).not.toBeNull();
@@ -61,9 +62,10 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     expect(refused.status()).toBe(409);
     expect((await refused.json()).error).toContain("acme/widget has running or in-review issues");
     expect(readFileSync(file, "utf8")).toBe(before);
-    await watching.getByRole("listitem").filter({ hasText: "acme/widget" }).getByRole("button", { name: "Stop watching" }).click();
-    await expect(watching.getByRole("listitem").filter({ hasText: "acme/widget" }).getByRole("alert")).toContainText("has running or in-review issues");
-    await expect(watching.getByRole("listitem")).toHaveCount(2);
+    await groupMenu(page, "acme/widget", "Stop watching");
+    await expect(widgetGroup.getByRole("alert")).toContainText("has running or in-review issues");
+    await expect(widgetGroup).toBeVisible();
+    await expect(gadgetGroup).toBeVisible();
     expect(readFileSync(file, "utf8")).toBe(before);
 
     // F3.3: Settings shows both repos now.
@@ -71,16 +73,16 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     await expect(settings.getByRole("group", { name: "acme/gadget" })).toBeVisible({ timeout: 15_000 });
 
     // F3.1: Stop watching gadget (nothing in flight): the button removes it from the list and the file, comments kept.
-    await openFlow(page, { flow: "Repos" });
-    await watching.getByRole("listitem").filter({ hasText: "acme/gadget" }).getByRole("button", { name: "Stop watching" }).click();
-    await expect(watching.getByRole("listitem")).toHaveCount(1);
-    await expect(watching).not.toContainText("acme/gadget");
+    await groupMenu(page, "acme/gadget", "Stop watching");
+    await expect(gadgetGroup).toHaveCount(0);
+    await expect(widgetGroup).toBeVisible();
     const after = readFileSync(file, "utf8");
     expect(after).not.toContain("acme/gadget");
     expect(after).not.toContain("# the second");
     for (const kept of ["# How many runs at once", "# keep it low", "# the main one", "github: acme/widget"]) expect(after).toContain(kept);
 
-    // F3.3: Settings opened after the Stop shows the current repos, so a save can't bring gadget back.
+    // F3.3: Settings opened after the Stop shows the current repos, so a save can't bring gadget back (leave it first: opening it again reads it again).
+    await openFlow(page, { repo: "acme/widget", flow: "Graph" });
     await openFlow(page, { flow: "Settings" });
     await expect(settings.getByRole("group", { name: "acme/widget" })).toBeVisible({ timeout: 15_000 });
     await expect(settings.getByRole("group", { name: "acme/gadget" })).toHaveCount(0);

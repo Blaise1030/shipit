@@ -117,23 +117,24 @@ describe("F1.1: the sidebar replaces the tab bar", () => {
 });
 
 describe("F1.2, F1.3: the groups", () => {
-  it("lists All repos (Graph, Inbox), then a group per repo in the API's order (+ New request, its requests, then the four old items), then Factory (Repos, Settings)", async () => {
+  it("lists All repos (Graph, Inbox), then a group per repo in the API's order (+ New request, its requests, then the four old items), then Factory (Settings)", async () => {
     await load();
     const names = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
     expect(names).toEqual(["All repos", W, G, "Factory"]);
     expect(items(group("All repos"))).toEqual(["Graph", "Inbox"]);
-    expect(items(group(W))).toEqual(["+ New request", "Export", "Dark mode", "Graph", "Inbox", "New request", "Terminal"]);
-    expect(items(group(G))).toEqual(["+ New request", "Sync", "Slice #20", "Graph", "Inbox", "New request", "Terminal"]);
-    expect(items(group("Factory"))).toEqual(["Repos", "Settings"]);
+    expect(items(group(W))).toEqual([`${W} menu`, "+ New request", "Export", "Dark mode", "Graph", "Inbox", "New request", "Terminal"]);
+    expect(items(group(G))).toEqual([`${G} menu`, "+ New request", "Sync", "Slice #20", "Graph", "Inbox", "New request", "Terminal"]);
+    expect(items(group("Factory"))).toEqual(["Settings"]);
   });
 
   it("takes the groups from GET /api/repos, not state.repos: a repo added since the last poll has its group, with a badge, and disabled items", async () => {
     await load({ repos: [...WATCHED, { github: "acme/new", path: "/src/new", state: null, live: false }] });
     const added = group("acme/new");
     expect(within(added).getByText("waiting for the next poll")).toBeTruthy();
-    for (const b of within(added).getAllByRole("button")) expect((b as HTMLButtonElement).disabled).toBe(true);
+    // Its rows and + New request are disabled; the header menu is not (F2.4), so Stop watching stays reachable.
+    for (const b of within(added).getAllByRole("button").filter((b) => b.getAttribute("aria-label") !== "acme/new menu")) expect((b as HTMLButtonElement).disabled).toBe(true);
     expect(within(group(W)).queryByText("waiting for the next poll")).toBeNull();
-    expect(within(group(W)).getAllByRole("button").every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+    expect(within(group(W)).getAllByRole("button").filter((b) => b.getAttribute("aria-label") !== `${W} menu`).every((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
   });
 });
 
@@ -204,7 +205,6 @@ describe("F1.7: the content region", () => {
     expect(name(openFlow({ flow: "Inbox" }))).toBe("Inbox");
     expect(name(openFlow({ repo: W, flow: "Graph" }))).toBe(`${W} · Graph`);
     expect(name(openFlow({ repo: G, flow: "New request" }))).toBe(`${G} · New request`);
-    expect(name(openFlow({ flow: "Repos" }))).toBe("Repos");
     expect(name(openFlow({ flow: "Settings" }))).toBe("Settings");
     expect(screen.getAllByRole("region")).toHaveLength(1); // one panel, named for the page
   });
@@ -352,10 +352,9 @@ describe("F2.4, F2.5: Terminal per repo", () => {
 });
 
 describe("F3.1: factory-wide pages", () => {
-  it("opens Repos and Settings from the Factory group, unfiltered", async () => {
+  it("opens Settings from the Factory group, unfiltered", async () => {
     await load();
     expect(await within(openFlow({ flow: "Settings" })).findByLabelText("Build model")).toBeTruthy();
-    expect(await within(openFlow({ flow: "Repos" })).findByRole("heading", { name: "Watching", level: 2 })).toBeTruthy();
   });
 });
 
