@@ -83,6 +83,8 @@ async function load(opts?: Parameters<typeof stub>[0]) {
   stub(opts);
   render(<App />);
   if (opts?.status === undefined) await screen.findByRole("group", { name: "Factory" });
+  // The repo groups come from their own read: wait for the first, so a test never looks before it lands.
+  if (opts?.status === undefined && Array.isArray(watched) && watched.length > 0) await screen.findByRole("group", { name: watched[0]!.github });
 }
 
 beforeEach(() => {
