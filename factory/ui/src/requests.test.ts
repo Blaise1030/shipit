@@ -116,6 +116,20 @@ describe("F2.3: finished requests", () => {
   });
 });
 
+describe("F2.3: the PR node decides, not the slice's own state", () => {
+  it("keeps a slice whose own node is done but whose PR is still in review, and its spec", () => {
+    const s = state([spec(6, "In review", "2026-12-06T00:00:00Z", [[15, "f", "done", "yourTurn"]])]);
+    const [item] = requestsFor(s, W);
+    expect(item).toMatchObject({ finished: false });
+    expect(item!.slices.map((x) => [x.title, x.finished])).toEqual([["f", false]]);
+  });
+
+  it("finishes a slice whose PR is done though its own node is not", () => {
+    const s = state([spec(6, "Merged early", "2026-12-06T00:00:00Z", [[15, "f", "waiting", "done"]])]);
+    expect(requestsFor(s, W)).toEqual([]);
+  });
+});
+
 describe("F2.2: needs you", () => {
   it("is set for a request or slice in yourTurn or blocked, and for a spec when any slice is; a pending or waiting one is not", () => {
     const s = state([

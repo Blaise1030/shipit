@@ -1,4 +1,5 @@
-// F6.6: a request's page re-renders its row only when its fingerprint changes. Rows are
+// F6.6: a request's page re-renders its row only when its fingerprint changes. (The Graph page, with its 100-row list, is gone: a
+// page draws one row, so this is the scale that is left.) Rows are
 // memoised by row id and fingerprint. Two counts, with no counter in the shipped bundle: a Row lays
 // itself out once per render (layout.ts's `places`, called with the row), and each of its nodes renders
 // a Badge, so a row that re-renders, by any route, shows up in both.

@@ -102,7 +102,7 @@ function RetryAction(props: ActionProps) {
   );
 }
 
-function InboxItem(props: ActionProps) {
+function ActionItem(props: ActionProps) {
   const { row, node } = props;
   const status = node.state === "pending" ? DONE_TEXT[node.pending ?? ""] ?? "Pending"
     : node.state === "blocked" ? "Blocked" : "Your turn";
@@ -135,7 +135,7 @@ export function RequestActions({ row, token, onActed, onRejected }: { row: Graph
     <section aria-label="Actions" className="flex flex-col gap-3">
       {nodes.length === 0 ? <p className="text-sm text-slate-500">Nothing waits for you.</p> : (
         <ul className="flex flex-col gap-3">
-          {nodes.map((node) => <InboxItem key={node.id} row={row} node={node} token={token} onActed={onActed} onRejected={onRejected} />)}
+          {nodes.map((node) => <ActionItem key={node.id} row={row} node={node} token={token} onActed={onActed} onRejected={onRejected} />)}
         </ul>
       )}
     </section>

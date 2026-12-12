@@ -3,7 +3,7 @@
 // /api/actions, the route the Inbox used.
 import type { GraphRow } from "../../src/graph.ts";
 import { RequestLoop } from "./Graph.tsx";
-import { RequestActions } from "./Inbox.tsx";
+import { RequestActions } from "./RequestActions.tsx";
 import { currentNode } from "./requests.ts";
 
 interface Props { row: GraphRow; token: string; onActed: () => void; onRejected: () => void }

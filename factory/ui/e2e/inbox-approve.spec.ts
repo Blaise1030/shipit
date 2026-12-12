@@ -40,6 +40,8 @@ test("a request page approves a spec, requests changes on a plan, refuses a stal
     doc(10, "Search", PLAN, 11, "2026-11-30T00:00:00Z", { failEdits: 1 }),
     // #12 lost awaiting approval and is being built: approving it is stale.
     { repo: w, number: 12, title: "Sync", createdAt: "2026-12-04T00:00:00Z", labels: [SPEC] },
+    // #13 is awaiting approval when its page opens, and loses it before Approve is clicked.
+    doc(13, "Stale one", SPEC, 9, "2026-12-05T00:00:00Z"),
     pr(9),
     pr(11),
   ]);
@@ -69,10 +71,15 @@ test("a request page approves a spec, requests changes on a plan, refuses a stal
     await expect(dark.getByRole("link", { name: "#7 on GitHub" })).toHaveAttribute("href", `https://github.com/${w}/issues/7`);
     await expect(group.getByRole("button", { name: "Sync", exact: true })).toBeVisible();
     await expect(needsYou("Sync")).toHaveCount(0);
-    expect(await (await open("Sync")).getByText("Nothing waits for you.").count()).toBe(1);
+    await expect((await open("Sync")).getByText("Nothing waits for you.")).toBeVisible();
 
     // F3.1: Approve adds approved; the page shows Approved, with no actions left, and the badge clears.
     const approved = await open("Dark mode");
+    // Screenshots go to the folder SHIPIT_SCREENSHOTS names.
+    if (process.env.SHIPIT_SCREENSHOTS) {
+      await page.setViewportSize({ width: 1500, height: 700 });
+      await page.screenshot({ path: join(process.env.SHIPIT_SCREENSHOTS, "request-page-actions.png") });
+    }
     await approved.getByRole("button", { name: "Approve" }).click();
     await expect(approved).toContainText("Approved");
     await expect(approved.getByRole("button")).toHaveCount(0);
@@ -100,6 +107,14 @@ test("a request page approves a spec, requests changes on a plan, refuses a stal
     await expect(search).toContainText("Changes requested");
     expect(issue(10).labels).toEqual([PLAN, AWAITING, "factory:changes-requested"]);
     expect(issue(11).comments).toHaveLength(1);
+
+    // F3.7 from the page: the node moved on after the page read it, so Approve is refused, the page says why, and nothing changes.
+    const stalePage = await open("Stale one");
+    await expect(stalePage.getByRole("button", { name: "Approve" })).toBeVisible();
+    h.setIssues(h.issues().map((i) => (i.number === 13 ? { ...i, labels: [SPEC] } : i)));
+    await stalePage.getByRole("button", { name: "Approve" }).click();
+    await expect(stalePage.getByRole("alert")).toContainText("It has moved on: spec");
+    expect(issue(13).labels).toEqual([SPEC]);
 
     // F3.7: Approve on an issue that lost awaiting approval: 409 with its stage and wait, and nothing changes.
     const api = (data: unknown, headers: Record<string, string> = { "X-Shipit-Token": token }) =>

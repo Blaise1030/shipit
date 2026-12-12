@@ -86,10 +86,10 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
-  /** F2.3: the group's last row, shown when it has finished requests (or the toggle is on, to turn it off). */
+  /** F2.3: the group's last row, shown when it has finished requests or slices (or the toggle is on, to turn it off). */
   const finishedToggle = (repo: string) => {
     const on = showFinished.includes(repo);
-    if (state === null || (!on && requestsFor(state, repo, true).length === requestsFor(state, repo).length)) return [];
+    if (state === null || (!on && !requestsFor(state, repo, true).some((r) => r.finished || r.slices.some((x) => x.finished)))) return [];
     return [
       <SidebarMenuItem key="finished">
         <SidebarMenuButton aria-pressed={on} tooltip="Show finished" onClick={() => setShowFinished((l) => (on ? l.filter((x) => x !== repo) : [...l, repo]))}>

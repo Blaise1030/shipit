@@ -140,6 +140,19 @@ describe("F2.3: Show finished", () => {
     expect(within(page).getAllByTestId("node").map((n) => n.getAttribute("data-label"))).toEqual(["Issue #12", "PR"]);
   });
 
+  it("offers the toggle for a spec with only some slices finished, and lists the finished slice with it", async () => {
+    const partly = row(W, 14, "Half done", [
+      node(W, "14/request", "request", "Request", "done", 14, "2026-11-03T00:00:00Z"),
+      node(W, "14/slice/15", "slice", "Slice #15", "done", 15, "2026-11-03T00:00:00Z", { title: "Shipped slice" }), node(W, "14/slice/15/pr", "pr", "PR", "done", null, null),
+      node(W, "14/slice/16", "slice", "Slice #16", "running", 16, "2026-11-03T00:00:00Z", { title: "Open slice" }), node(W, "14/slice/16/pr", "pr", "PR", "next", null, null),
+    ]);
+    await load({ state: { ...STATE, rows: [...STATE.rows, partly] } });
+    expect(within(group(W)).getByRole("button", { name: "Open slice" })).toBeTruthy();
+    expect(within(group(W)).queryByRole("button", { name: "Shipped slice" })).toBeNull();
+    fireEvent.click(within(group(W)).getByRole("button", { name: "Show finished" }));
+    expect(within(group(W)).getByRole("button", { name: "Shipped slice" })).toBeTruthy();
+  });
+
   it("offers no toggle in a group with nothing finished", async () => {
     await load();
     expect(within(group(W)).queryByRole("button", { name: "Show finished" })).toBeNull();
@@ -220,6 +233,10 @@ describe("F3.1: a request opens its loop", () => {
     await waitFor(() => expect(fetchMock.mock.calls.filter(([p]) => p === "/api/actions")).toHaveLength(1));
     const call = fetchMock.mock.calls.find(([p]) => p === "/api/actions") as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toEqual({ repo: W, issue: 9, action: "retry" });
+    // The action is followed by a fresh read of the state.
+    const order = fetchMock.mock.calls.map(([p]) => p as string).filter((p) => p !== "/api/repos");
+    await waitFor(() => expect(fetchMock.mock.calls.map(([p]) => p as string).filter((p) => p !== "/api/repos").at(-1)).toBe("/api/state"));
+    expect(order.indexOf("/api/actions")).toBeGreaterThan(0);
   });
 
   it("opens the parent's page from a slice row, with that slice's node marked", async () => {

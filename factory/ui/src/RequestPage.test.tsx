@@ -129,12 +129,14 @@ describe("F3.2: the page shows the action for the node that waits", () => {
   it("retry: a blocked slice offers Retry on its own issue in its own repo, and says to fix what the latest factory comment asks", async () => {
     const fetch = stubFetch(204);
     const slice = { ...node("40/slice", "slice", "Slice #31", "blocked", 31, { retry: "addReady" }), url: url(g, 31) };
-    page(row(40, "Sync", [node("40/plan", "plan", "Plan", "done", 40), slice]), { node: slice.id });
+    const onActed = vi.fn();
+    page(row(40, "Sync", [node("40/plan", "plan", "Plan", "done", 40), slice]), { node: slice.id, onActed });
     expect(buttons()).toEqual(["Retry"]);
     expect(actions().textContent).toContain("Fix what the issue's latest factory comment asks first, if anything");
     expect(within(actions()).getByRole("link", { name: "the issue's latest factory comment" }).getAttribute("href")).toBe(url(g, 31));
     await act(async () => { fireEvent.click(within(actions()).getByRole("button", { name: "Retry" })); });
     expect(sent(fetch).map((c) => c.body)).toEqual([{ repo: g, issue: 31, action: "retry" }]);
+    expect(onActed).toHaveBeenCalledTimes(1);
   });
 
   it("retried: a retried node shows so", () => {
