@@ -9,3 +9,9 @@ export function openRequest({ repo, title }: { repo: string; title: string }): H
   fireEvent.click(within(group).getByRole("button", { name: title }));
   return screen.getByRole("region", { name: new RegExp(`^${repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} · `) });
 }
+
+/** Open the request form for `repo` from its group's `+ New request` row (requests-sidebar F2.1), and return its region. */
+export function openNewRequest(repo: string): HTMLElement {
+  fireEvent.click(within(screen.getByRole("group", { name: repo })).getByRole("button", { name: "+ New request" }));
+  return screen.getByRole("region", { name: `${repo} · New request` });
+}

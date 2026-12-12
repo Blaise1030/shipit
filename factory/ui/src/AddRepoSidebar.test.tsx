@@ -90,8 +90,8 @@ describe("F1.2: an added repo's group appears at once and the dialog closes", ()
     expect(within(added).getByText("waiting for the next poll")).toBeTruthy();
     // F1.2: with its requests; F2.4: its rows and + New request (and its other items) are disabled, while a live repo's are not.
     expect(within(added).getByRole("button", { name: "Make it so" })).toBeTruthy();
-    for (const name of ["+ New request", "Make it so", "Graph", "Inbox", "New request", "Terminal"]) expect((within(added).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
-    for (const name of ["+ New request", "Graph", "Inbox"]) expect((within(group(W)).getByRole("button", { name }) as HTMLButtonElement).disabled, `${W} ${name}`).toBe(false);
+    for (const name of ["+ New request", "Make it so", "Terminal"]) expect((within(added).getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    for (const name of ["+ New request", "Terminal"]) expect((within(group(W)).getByRole("button", { name }) as HTMLButtonElement).disabled, `${W} ${name}`).toBe(false);
   });
 });
 

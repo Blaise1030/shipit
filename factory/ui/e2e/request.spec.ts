@@ -4,7 +4,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openNewRequest, openRequest } from "./openRequest.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -15,7 +15,7 @@ test.beforeEach(() => {
 });
 test.afterEach(() => h.cleanup());
 
-test("New request sends the chosen build model as a Models: line, shows the issue's link and a graph row, and the API refuses a bad model or title", async ({ page, request }) => {
+test("New request sends the chosen build model as a Models: line, shows the issue's link and its request page, and the API refuses a bad model or title", async ({ page, request }) => {
   h.writeConfig(`pollIntervalSeconds: 3\nconcurrency: 1\nrepos:\n  - github: ${w}\n    path: ${h.repo}\n`);
   h.setIssues([{ repo: w, number: 6, title: "older", state: "CLOSED", labels: [] }]);
   // The claimed request's run holds, so its row stays put while the test looks.
@@ -26,7 +26,7 @@ test("New request sends the chosen build model as a Models: line, shows the issu
   try {
     const url = await factory.ui;
     await page.goto(url);
-    const form = await openFlow(page, { repo: w, flow: "New request" }, { timeout: 15_000 });
+    const form = await openNewRequest(page, w, { timeout: 15_000 });
 
     // F1.1: the dropdown offers Repo default, then the list, and no free text.
     await form.getByRole("combobox", { name: "Build model" }).click();
@@ -51,11 +51,11 @@ test("New request sends the chosen build model as a Models: line, shows the issu
     expect(seven.body).toMatch(/^## Request\n\nFollow the system theme\.$/m);
 
     // The page reads the state again, so the issue's row is in the graph (at the latest after the next poll).
-    const graph = await openFlow(page, { flow: "Graph" });
-    await expect(graph.getByRole("listitem").filter({ hasText: "#7 Add dark mode" })).toBeVisible({ timeout: 30_000 });
+    const loop = await openRequest(page, { repo: w, title: "Add dark mode" }, { timeout: 30_000 });
+    await expect(loop.getByRole("listitem").filter({ hasText: "#7 Add dark mode" })).toBeVisible();
 
     // F1.2: Repo default sends no Models: line (the form was cleared and keeps its model, so pick Repo default).
-    await openFlow(page, { repo: w, flow: "New request" });
+    await openNewRequest(page, w);
     await form.getByRole("combobox", { name: "Build model" }).click();
     await page.getByRole("option", { name: "Repo default" }).click();
     await form.getByLabel("Title").fill("Another");

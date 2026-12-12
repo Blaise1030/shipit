@@ -32,13 +32,12 @@ describe("F1.6: the start token", () => {
 
   it("the page opened from the printed URL takes the token out of the address bar and sends it", async () => {
     window.history.replaceState(null, "", `/#token=${"cd".repeat(32)}`);
-    sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null }));
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ etag: "e", lastPollAt: null, repos: [], rows: [] }), { status: 200 }));
+    const fetch = vi.fn(async (path: string) => new Response(path === "/api/repos" ? JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]) : JSON.stringify({ etag: "e", lastPollAt: null, repos: ["acme/widget"], rows: [] }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
     render(<App />);
     expect(window.location.hash).toBe("");
     expect(sessionStorage.getItem(TOKEN_KEY)).toBe("cd".repeat(32));
-    await screen.findByText("No requests yet.");
+    await screen.findByRole("group", { name: "acme/widget" });
     expect(fetch).toHaveBeenCalledWith("/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "cd".repeat(32) } }));
   });
 

@@ -1,8 +1,8 @@
-// Slice 4 (#78): approve a spec, or request changes on a plan, from the Inbox.
+// Slice 4 (#78), moved to the request page (requests-sidebar F3.2): approve a spec, or request changes on a plan, from its page.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openRequest } from "./openRequest.ts";
 import { createHarness, type FakeIssue, type Harness } from "../../e2e/harness/index.ts";
 
 const w = "acme/widget";
@@ -30,7 +30,7 @@ test.beforeEach(() => {
 });
 test.afterEach(() => h.cleanup());
 
-test("the Inbox approves a spec, requests changes on a plan, refuses a stale action, and resends after a failed label", async ({ page, request }) => {
+test("a request page approves a spec, requests changes on a plan, refuses a stale action, and resends after a failed label", async ({ page, request }) => {
   // One poll at start, then none during the test: the pending state stays until the next poll.
   h.writeConfig(`pollIntervalSeconds: 600\nconcurrency: 1\nrepos:\n  - github: ${w}\n    path: ${h.repo}\n`);
   h.setIssues([
@@ -40,6 +40,8 @@ test("the Inbox approves a spec, requests changes on a plan, refuses a stale act
     doc(10, "Search", PLAN, 11, "2026-11-30T00:00:00Z", { failEdits: 1 }),
     // #12 lost awaiting approval and is being built: approving it is stale.
     { repo: w, number: 12, title: "Sync", createdAt: "2026-12-04T00:00:00Z", labels: [SPEC] },
+    // #13 is awaiting approval when its page opens, and loses it before Approve is clicked.
+    doc(13, "Stale one", SPEC, 9, "2026-12-05T00:00:00Z"),
     pr(9),
     pr(11),
   ]);
@@ -54,41 +56,65 @@ test("the Inbox approves a spec, requests changes on a plan, refuses a stale act
     const origin = new URL(url).origin;
     const token = new URL(url).hash.slice("#token=".length);
     await page.goto(url);
-    const inbox = await openFlow(page, { flow: "Inbox" }, { timeout: 15_000 });
-    const item = (text: string) => inbox.getByRole("listitem").filter({ hasText: text });
+    const group = page.getByRole("group", { name: w, exact: true });
+    const needsYou = (title: string) => group.getByRole("button", { name: title, exact: true }).locator("xpath=following-sibling::*[@data-slot='sidebar-menu-badge']");
+    /** A request's page, and its Actions area. */
+    const open = async (title: string, timeout?: number) => {
+      const region = await openRequest(page, { repo: w, title }, { timeout });
+      return region.getByRole("region", { name: "Actions" });
+    };
 
-    // F3.0: each document awaiting approval, oldest issue first (#10 is the oldest), linking to its issue; #12 waits for nothing from you.
-    await expect(inbox.getByRole("listitem")).toHaveCount(3, { timeout: 15_000 });
-    await expect(inbox.getByRole("heading")).toHaveText(["#10 Search: Plan", "#7 Dark mode: Spec", "#8 Export to CSV: Plan"]);
-    for (const n of [7, 8, 10]) {
-      await expect(inbox.getByRole("link", { name: `#${n} on GitHub` })).toHaveAttribute("href", `https://github.com/${w}/issues/${n}`);
+    // F3.2: each document awaiting approval has its action on its own request's page, linking to its issue; #12 waits for nothing from you.
+    const dark = await open("Dark mode", 15_000);
+    await expect(needsYou("Dark mode")).toHaveText("needs you", { timeout: 15_000 });
+    await expect(dark.getByRole("heading")).toHaveText("#7 Dark mode: Spec");
+    await expect(dark.getByRole("link", { name: "#7 on GitHub" })).toHaveAttribute("href", `https://github.com/${w}/issues/7`);
+    await expect(group.getByRole("button", { name: "Sync", exact: true })).toBeVisible();
+    await expect(needsYou("Sync")).toHaveCount(0);
+    await expect((await open("Sync")).getByText("Nothing waits for you.")).toBeVisible();
+
+    // F3.1: Approve adds approved; the page shows Approved, with no actions left, and the badge clears.
+    const approved = await open("Dark mode");
+    // Screenshots go to the folder SHIPIT_SCREENSHOTS names.
+    if (process.env.SHIPIT_SCREENSHOTS) {
+      await page.setViewportSize({ width: 1500, height: 700 });
+      await page.screenshot({ path: join(process.env.SHIPIT_SCREENSHOTS, "request-page-actions.png") });
     }
-
-    // F3.1: Approve adds approved; the item shows Approved, with no actions left.
-    await item("#7 Dark mode").getByRole("button", { name: "Approve" }).click();
-    await expect(item("#7 Dark mode")).toContainText("Approved");
-    await expect(item("#7 Dark mode").getByRole("button")).toHaveCount(0);
+    await approved.getByRole("button", { name: "Approve" }).click();
+    await expect(approved).toContainText("Approved");
+    await expect(approved.getByRole("button")).toHaveCount(0);
+    await expect(needsYou("Dark mode")).toHaveCount(0);
     expect(issue(7).labels).toEqual([SPEC, AWAITING, "factory:approved"]);
 
     // F3.2: Request changes posts the text on the feature's PR, with the ui marker, then labels the issue.
-    await item("#8 Export to CSV").getByRole("textbox", { name: "Changes to request" }).fill("Tie order?");
-    await item("#8 Export to CSV").getByRole("button", { name: "Request changes" }).click();
-    await expect(item("#8 Export to CSV")).toContainText("Changes requested");
+    const csv = await open("Export to CSV");
+    await csv.getByRole("textbox", { name: "Changes to request" }).fill("Tie order?");
+    await csv.getByRole("button", { name: "Request changes" }).click();
+    await expect(csv).toContainText("Changes requested");
     expect(issue(9).comments).toHaveLength(1);
     expect(issue(9).comments![0]).toMatch(/^Tie order\?/);
     expect(issue(9).comments![0]).toMatch(MARKER);
     expect(issue(8).labels).toEqual([PLAN, AWAITING, "factory:changes-requested"]);
 
-    // F3.8: the comment posts, the label fails: the item says so and keeps its actions; resending labels it, with no second comment.
-    await item("#10 Search").getByRole("textbox", { name: "Changes to request" }).fill("Rank by date");
-    await item("#10 Search").getByRole("button", { name: "Request changes" }).click();
-    await expect(item("#10 Search").getByRole("alert")).toContainText("Comment posted; label not added:");
+    // F3.8: the comment posts, the label fails: the page says so and keeps its actions; resending labels it, with no second comment.
+    const search = await open("Search");
+    await search.getByRole("textbox", { name: "Changes to request" }).fill("Rank by date");
+    await search.getByRole("button", { name: "Request changes" }).click();
+    await expect(search.getByRole("alert")).toContainText("Comment posted; label not added:");
     expect(issue(11).comments).toHaveLength(1);
     expect(issue(10).labels).toEqual([PLAN, AWAITING]);
-    await item("#10 Search").getByRole("button", { name: "Request changes" }).click();
-    await expect(item("#10 Search")).toContainText("Changes requested");
+    await search.getByRole("button", { name: "Request changes" }).click();
+    await expect(search).toContainText("Changes requested");
     expect(issue(10).labels).toEqual([PLAN, AWAITING, "factory:changes-requested"]);
     expect(issue(11).comments).toHaveLength(1);
+
+    // F3.7 from the page: the node moved on after the page read it, so Approve is refused, the page says why, and nothing changes.
+    const stalePage = await open("Stale one");
+    await expect(stalePage.getByRole("button", { name: "Approve" })).toBeVisible();
+    h.setIssues(h.issues().map((i) => (i.number === 13 ? { ...i, labels: [SPEC] } : i)));
+    await stalePage.getByRole("button", { name: "Approve" }).click();
+    await expect(stalePage.getByRole("alert")).toContainText("It has moved on: spec");
+    expect(issue(13).labels).toEqual([SPEC]);
 
     // F3.7: Approve on an issue that lost awaiting approval: 409 with its stage and wait, and nothing changes.
     const api = (data: unknown, headers: Record<string, string> = { "X-Shipit-Token": token }) =>

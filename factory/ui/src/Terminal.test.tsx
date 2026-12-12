@@ -309,7 +309,7 @@ describe("F2.7: no node-pty", () => {
     openFlow({ repo: "acme/widget", flow: "Terminal" });
     expect((await screen.findByRole("alert")).textContent).toBe("Terminal unavailable: Cannot find module 'node-pty'");
     expect(enabled(screen.getByRole("button", { name: "Start" }))).toBe(false);
-    openFlow({ flow: "Graph" });
-    await screen.findByText("No requests yet.");
+    openFlow({ flow: "Settings" });
+    expect(screen.getByRole("region", { name: "Settings" })).toBeTruthy();
   });
 });

@@ -9,3 +9,9 @@ export async function openRequest(page: Page, { repo, title }: { repo: string; t
   await page.getByRole("group", { name: repo, exact: true }).getByRole("button", { name: title, exact: true }).click(opts);
   return page.getByRole("region", { name: new RegExp(`^${repo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} · `) });
 }
+
+/** Open the request form for `repo` from its group's `+ New request` row (requests-sidebar F2.1), and return its region. */
+export async function openNewRequest(page: Page, repo: string, opts: { timeout?: number } = {}): Promise<Locator> {
+  await page.getByRole("group", { name: repo, exact: true }).getByRole("button", { name: "+ New request", exact: true }).click(opts);
+  return page.getByRole("region", { name: `${repo} · New request`, exact: true });
+}

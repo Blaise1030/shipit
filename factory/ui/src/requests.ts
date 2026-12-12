@@ -7,12 +7,16 @@ type NodeState = GraphNode["state"];
 export interface SliceItem {
   /** The slice node's id in its parent's row. */
   node: string; issue: number; title: string; state: NodeState; needsYou: boolean;
+  /** F2.3: its PR node is done. */
+  finished: boolean;
 }
 export interface RequestItem {
   /** The row's id. */
   id: string; issue: number; title: string; kind: "spec" | "task";
   /** The mark's state (the table in F2): a spec's is its first slice not done, a task's its lane's. */
   state: NodeState; needsYou: boolean; slices: SliceItem[];
+  /** F2.3: the row is closed or, for a spec, every slice is finished. */
+  finished: boolean;
 }
 
 /** The owner has to act: `yourTurn`, or `blocked` (F2.2). A `pending` node already has its action. */
@@ -33,26 +37,27 @@ function lanes(row: GraphRow): { head: GraphNode[]; lanes: GraphNode[][] } {
 }
 
 /** `needs you` for a request or slice: any of its nodes waits on the owner. */
-function toItem(row: GraphRow): RequestItem | null {
+function toItem(row: GraphRow): RequestItem {
   const spec = row.nodes[0]?.kind === "request";
   const { head, lanes: slices } = lanes(row);
   const sliceItems: SliceItem[] = slices.map((lane) => ({
     node: lane[0]!.id, issue: lane[0]!.issue ?? 0, title: lane[0]!.title ?? lane[0]!.label,
-    state: firstOpen(lane)?.state ?? "done", needsYou: lane.some(asksOwner),
+    state: firstOpen(lane)?.state ?? "done", needsYou: lane.some(asksOwner), finished: lane.find((n) => n.kind === "pr")?.state === "done",
   }));
-  // Open until closed or, for a spec, every slice is done.
-  if (row.closed || (spec && sliceItems.length > 0 && sliceItems.every((s) => s.state === "done"))) return null;
+  const finished = row.closed || (spec && sliceItems.length > 0 && sliceItems.every((s) => s.finished));
   const own = spec ? head : row.nodes;
   const state = spec && sliceItems.length > 0 ? (sliceItems.find((s) => s.state !== "done")?.state ?? "done") : (firstOpen(own)?.state ?? "done");
-  return { id: row.id, issue: row.issue, title: row.title, kind: spec ? "spec" : "task", state, needsYou: row.nodes.some(asksOwner), slices: sliceItems };
+  return { id: row.id, issue: row.issue, title: row.title, kind: spec ? "spec" : "task", state, needsYou: row.nodes.some(asksOwner), slices: sliceItems, finished };
 }
 
-/** F2.1: `repo`'s open requests, newest first. */
-export function requestsFor(state: State, repo: string): RequestItem[] {
+/** F2.1, F2.3: `repo`'s open requests, newest first; with `showFinished`, the finished requests and slices too. */
+export function requestsFor(state: State, repo: string, showFinished = false): RequestItem[] {
   return state.rows
     .filter((r) => r.repo === repo)
     .sort((a, b) => (b.nodes[0]?.createdAt ?? "").localeCompare(a.nodes[0]?.createdAt ?? "") || b.issue - a.issue)
-    .flatMap((r) => toItem(r) ?? []);
+    .map(toItem)
+    .filter((r) => showFinished || !r.finished)
+    .map((r) => (showFinished ? r : { ...r, slices: r.slices.filter((x) => !x.finished) }));
 }
 
 /**

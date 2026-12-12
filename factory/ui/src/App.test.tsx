@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { openFlow } from "./openFlow.ts";
+import { openRequest } from "./openRequest.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { State } from "../../src/graph.ts";
 import App from "./App.tsx";
@@ -15,12 +16,11 @@ const state = (title: string): State => ({
 
 /** The page also reads GET /api/repos for the sidebar; these tests count and read the state's calls. */
 const stateCalls = (fetch: { mock: { calls: unknown[][] } }) => fetch.mock.calls.filter(([path]) => path === "/api/state");
-const reposReply = () => new Response("[]", { status: 200 });
+const reposReply = () => new Response(JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]), { status: 200 });
 
 beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.setItem(TOKEN_KEY, "t");
-  sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null })); // Home is the default now; these tests read the Graph.
 });
 afterEach(() => {
   cleanup();
@@ -37,14 +37,14 @@ describe("F6.3: the page refreshes", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(screen.getByText("#8 First title")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "First title" })).toBeTruthy();
     expect(stateCalls(fetch)).toHaveLength(1);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
     expect(stateCalls(fetch)).toHaveLength(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(stateCalls(fetch)).toHaveLength(2);
-    expect(screen.getByText("#8 Second title")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Second title" })).toBeTruthy();
 
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     expect(stateCalls(fetch)).toHaveLength(3);
@@ -56,7 +56,7 @@ describe("F6.3: the page refreshes", () => {
 });
 
 describe("F3.10: after an action", () => {
-  it("the Inbox tab's action is followed at once by a fresh GET /api/state, which shows the node pending", async () => {
+  it("a request page's action is followed at once by a fresh GET /api/state, which shows the node pending", async () => {
     const awaiting = (state: "yourTurn" | "pending"): State => ({
       etag: state, lastPollAt: "2026-12-10T12:00:00Z", repos: ["acme/widget"],
       rows: [{
@@ -75,7 +75,7 @@ describe("F3.10: after an action", () => {
 
     render(<App />);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    const inbox = openFlow({ flow: "Inbox" });
+    const inbox = openRequest({ repo: "acme/widget", title: "Dark mode" });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     await act(async () => { fireEvent.click(within(inbox).getByRole("button", { name: "Approve" })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -105,7 +105,7 @@ describe("F6.2: the page's refresh sends the ETag it last got", () => {
     expect(reads[1]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e1"' } }));
     // The newest ETag, not the first one.
     expect(reads[2]![1]).toEqual(expect.objectContaining({ headers: { "X-Shipit-Token": "t", "If-None-Match": '"e2"' } }));
-    expect(screen.getByText("#8 Second title")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Second title" })).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
@@ -152,7 +152,7 @@ describe("F6.7: no refresh while the tab is hidden", () => {
     await act(async () => { setVisible(true); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(stateCalls(fetch)).toHaveLength(1);
-    expect(screen.getByText("#8 First title")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "First title" })).toBeTruthy();
   });
 });
 
@@ -162,7 +162,7 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     const replies = [settings(["acme/widget"]), settings(["acme/widget", "acme/added"])];
     const fetch = vi.fn(async (path: string) => {
       if (path === "/api/settings") return new Response(JSON.stringify(replies.shift()), { status: 200 });
-      if (path === "/api/repos") return new Response(JSON.stringify([{ github: "acme/widget", path: "/src/widget", state: "watching", live: true }]), { status: 200 });
+      if (path === "/api/repos") return reposReply();
       if (path === "/api/github/repos") return new Response(JSON.stringify({ repos: [], truncated: false }), { status: 200 });
       return new Response(JSON.stringify(state("x")), { status: 200 });
     });
@@ -173,7 +173,7 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     await act(async () => {});
     expect(screen.queryByDisplayValue("acme/added")).toBeNull();
     // Leave Settings for a page of the repo's group (Settings has a group of that name too, so look in the sidebar).
-    fireEvent.click(within(within(document.querySelector('[data-slot="sidebar"]') as HTMLElement).getByRole("group", { name: "acme/widget" })).getByRole("button", { name: "Graph" }));
+    fireEvent.click(within(within(document.querySelector('[data-slot="sidebar"]') as HTMLElement).getByRole("group", { name: "acme/widget" })).getByRole("button", { name: "+ New request" }));
     await act(async () => {});
     openFlow({ flow: "Settings" });
     await act(async () => {});

@@ -2,7 +2,6 @@
 // body (F6.2); a hidden tab makes no /api/state calls, and calls once as soon as it's shown (F6.7).
 // F6.6 (only the changed row re-renders) is proved by Graph.memo.test.tsx's render count, so no counter ships.
 import { expect, test, type Page } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -36,8 +35,8 @@ test("left open: an unchanged state's refresh gets 304; a hidden tab makes no /a
     // The page's clock runs freely while it loads and the first poll lands, then pauses for the test to move it.
     await page.clock.install();
     await page.goto(await factory.ui);
-    await openFlow(page, { flow: "Graph" }, { timeout: 20_000 });
-    await expect(page.getByText("#7 Dark mode")).toBeVisible({ timeout: 20_000 });
+    const row = page.getByRole("group", { name: w, exact: true }).getByRole("button", { name: "Dark mode", exact: true });
+    await expect(row).toBeVisible({ timeout: 20_000 });
     await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
     // Let any refresh the pause fired land before counting.
     await page.waitForTimeout(500);
@@ -53,7 +52,7 @@ test("left open: an unchanged state's refresh gets 304; a hidden tab makes no /a
     expect(calls[before]!.body).toBe("");
     expect(calls[before]!.ifNoneMatch).toBe(got);
     // The page still shows the state it had.
-    await expect(page.getByText("#7 Dark mode")).toBeVisible();
+    await expect(row).toBeVisible();
 
     // F6.7: hidden for 15 s, three refreshes' worth: no /api/state calls.
     await setVisible(page, false);

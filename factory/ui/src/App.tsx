@@ -6,8 +6,6 @@ import type { WatchedRepo } from "../../src/repos.ts";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { clearKept, HOME, pageName, readNav, sameNav, SIDEBAR_KEY, usable, writeNav, type Nav } from "./nav.ts";
-import { Graph } from "./Graph.tsx";
-import { Inbox } from "./Inbox.tsx";
 import { NewRequest } from "./NewRequest.tsx";
 import { RequestPage } from "./RequestPage.tsx";
 import { Settings } from "./Settings.tsx";
@@ -125,10 +123,8 @@ export default function App() {
       case "home": return <p className="text-sm text-slate-500">Pick a request or add a repository.</p>;
       case "request-page": {
         const row = state?.rows.find((r) => r.id === current.row);
-        return row ? <RequestPage row={row} node={current.node ?? null} /> : loading;
+        return row ? <RequestPage row={row} node={current.node ?? null} token={token} onActed={reload} onRejected={onRejected} /> : loading;
       }
-      case "graph": return state ? <Graph state={state} repo={current.repo} /> : loading;
-      case "inbox": return state ? <Inbox state={state} repo={current.repo} token={token} onActed={reload} onRejected={onRejected} /> : loading;
       case "request": return current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
       case "settings": return <Settings token={token} onRejected={onRejected} />;
       case "terminal": return null; // below: kept mounted per repo

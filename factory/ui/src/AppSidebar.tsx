@@ -1,6 +1,6 @@
-// The sidebar (sidebar spec F1): Add repository, All repos, a group per watched repo, then Factory. The shadcn Sidebar as shipped, `inset` variant.
+// The sidebar (sidebar spec F1, requests-sidebar F2): Add repository, a group per watched repo, then Factory. The shadcn Sidebar as shipped, `inset` variant.
 import { Fragment, useState, type ReactNode } from "react";
-import { Check, Circle, Inbox as InboxIcon, Network, Plus, Settings as SettingsIcon, SquarePen, SquareTerminal, LoaderCircle } from "lucide-react";
+import { Check, Circle, Plus, Settings as SettingsIcon, SquareTerminal, LoaderCircle } from "lucide-react";
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -9,8 +9,7 @@ import {
   SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem,
 } from "@/components/ui/sidebar.tsx";
 import { AddRepoDialog } from "./AddRepoDialog.tsx";
-import { waitingCount } from "./Inbox.tsx";
-import { FLOW_NAME, pageName, REPO_FLOWS, type Flow, type Nav } from "./nav.ts";
+import { FLOW_NAME, pageName, type Flow, type Nav } from "./nav.ts";
 import { RepoGroupMenu } from "./RepoGroupMenu.tsx";
 import { requestsFor, type RequestItem, type SliceItem } from "./requests.ts";
 
@@ -18,7 +17,7 @@ import { requestsFor, type RequestItem, type SliceItem } from "./requests.ts";
 export const NOT_LIVE = "Available after the next poll";
 
 const ICON: Record<Flow, ReactNode> = {
-  home: null, "request-page": null, graph: <Network />, inbox: <InboxIcon />, request: <SquarePen />, terminal: <SquareTerminal />, settings: <SettingsIcon />,
+  home: null, "request-page": null, request: null, terminal: <SquareTerminal />, settings: <SettingsIcon />,
 };
 
 /** The mark for a state (requests-sidebar F2): a spinner, a grey or amber dot, or a check. */
@@ -41,10 +40,11 @@ interface Props {
 
 export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepos, onRejected }: Props) {
   const [adding, setAdding] = useState(false);
-  /** One item. `repo` is the group's repo (null for All repos and Factory); `live` false disables it (F1.3). */
+  /** F2.3: the repos whose group lists its finished requests. */
+  const [showFinished, setShowFinished] = useState<string[]>([]);
+  /** One item. `repo` is the group's repo (null for Factory); `live` false disables it (F1.3). */
   const item = (flow: Flow, repo: string | null, live = true) => {
     const active = nav.flow === flow && nav.repo === repo;
-    const count = flow === "inbox" && state !== null ? waitingCount(state, repo) : 0;
     return (
       <SidebarMenuItem key={flow}>
         <SidebarMenuButton
@@ -55,7 +55,6 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
           {ICON[flow]}
           <span>{FLOW_NAME[flow]}</span>
         </SidebarMenuButton>
-        {count > 0 && <SidebarMenuBadge>{count}</SidebarMenuBadge>}
       </SidebarMenuItem>
     );
   };
@@ -97,6 +96,18 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
+  /** F2.3: the group's last row, shown when it has finished requests or slices (or the toggle is on, to turn it off). */
+  const finishedToggle = (repo: string) => {
+    const on = showFinished.includes(repo);
+    if (state === null || (!on && !requestsFor(state, repo, true).some((r) => r.finished || r.slices.some((x) => x.finished)))) return [];
+    return [
+      <SidebarMenuItem key="finished">
+        <SidebarMenuButton aria-pressed={on} tooltip="Show finished" onClick={() => setShowFinished((l) => (on ? l.filter((x) => x !== repo) : [...l, repo]))}>
+          <span>Show finished</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>,
+    ];
+  };
   const group = (name: string, label: ReactNode, items: ReactNode, menu?: ReactNode) => (
     <SidebarGroup role="group" aria-label={name}>
       <SidebarGroupLabel>{label}</SidebarGroupLabel>
@@ -124,10 +135,9 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt, token, onRepo
         />
       </SidebarHeader>
       <SidebarContent>
-        {group("All repos", "All repos", <>{item("graph", null)}{item("inbox", null)}</>)}
         {(repos ?? []).map((r) => (
           <Fragment key={r.github}>
-            {group(r.github, <span className="flex min-w-0 flex-1 items-center gap-2 pr-6">{r.github}{r.state !== null && <span title={r.state} className="min-w-0 truncate rounded-full border px-2 py-0.5 text-[10px] font-normal">{r.state}</span>}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</span>, [newRequest(r.github, r.live), ...(state === null ? [] : requestsFor(state, r.github).map((q) => requestRow(r.github, q, r.live))), ...REPO_FLOWS.map((flow) => item(flow, r.github, r.live))], (
+            {group(r.github, <span className="flex min-w-0 flex-1 items-center gap-2 pr-6">{r.github}{r.state !== null && <span title={r.state} className="min-w-0 truncate rounded-full border px-2 py-0.5 text-[10px] font-normal">{r.state}</span>}{!r.live && <Badge variant="outline">waiting for the next poll</Badge>}</span>, [newRequest(r.github, r.live), ...(state === null ? [] : requestsFor(state, r.github, showFinished.includes(r.github)).map((q) => requestRow(r.github, q, r.live))), ...finishedToggle(r.github), item("terminal", r.github, r.live)], (
               <RepoGroupMenu
                 repo={r} token={token} onRejected={onRejected}
                 onState={(github, state) => onRepos((list) => list.map((x) => (x.github === github ? { ...x, state } : x)))}

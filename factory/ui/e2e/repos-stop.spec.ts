@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { groupMenu, openFlow, repoGroup } from "./openFlow.ts";
+import { openNewRequest } from "./openRequest.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -82,7 +83,7 @@ test("Stop watching removes a repo from shipit.yml and the list; one with an in-
     for (const kept of ["# How many runs at once", "# keep it low", "# the main one", "github: acme/widget"]) expect(after).toContain(kept);
 
     // F3.3: Settings opened after the Stop shows the current repos, so a save can't bring gadget back (leave it first: opening it again reads it again).
-    await openFlow(page, { repo: "acme/widget", flow: "Graph" });
+    await openNewRequest(page, "acme/widget");
     await openFlow(page, { flow: "Settings" });
     await expect(settings.getByRole("group", { name: "acme/widget" })).toBeVisible({ timeout: 15_000 });
     await expect(settings.getByRole("group", { name: "acme/gadget" })).toHaveCount(0);

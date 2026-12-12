@@ -75,8 +75,6 @@ describe("F2.1: a group per repo with its open requests", () => {
     expect(rowOf("Fix the typo").querySelector("[data-mark]")!.getAttribute("data-mark")).toBe("grey");
     expect(rowOf("Add the toggle").querySelector("[data-mark]")!.getAttribute("data-mark")).toBe("spinner");
     expect(rowOf("Persist the choice").querySelector("[data-mark]")!.getAttribute("data-mark")).toBe("amber");
-    // The old items stay.
-    expect(names).toContain("Graph");
     expect(within(group(G)).getByRole("button", { name: "Sync it" })).toBeTruthy();
     expect(within(widget).queryByText("Sync it")).toBeNull();
   });
@@ -109,6 +107,80 @@ describe("F2.1: a group per repo with its open requests", () => {
     await load();
     fireEvent.click(within(group(G)).getByRole("button", { name: "+ New request" }));
     expect(screen.getByRole("region", { name: `${G} · New request` })).toBeTruthy();
+  });
+});
+
+describe("F2.3: Show finished", () => {
+  const merged = (r: GraphRow): GraphRow => ({ ...r, closed: true, nodes: r.nodes.map((n) => ({ ...n, state: "done" as const })) });
+  const FINISHED = row(W, 12, "Old export", [node(W, "12/issue", "issue", "Issue #12", "done", 12, "2026-11-01T00:00:00Z"), node(W, "12/issue/pr", "pr", "PR", "done", null, null)], true);
+  const DONE_SPEC = merged(row(W, 13, "Old spec", [
+    node(W, "13/request", "request", "Request", "done", 13, "2026-11-02T00:00:00Z"),
+    node(W, "13/slice/14", "slice", "Slice #14", "done", 14, "2026-11-02T00:00:00Z", { title: "Old slice" }), node(W, "13/slice/14/pr", "pr", "PR", "done", null, null),
+  ]));
+
+  it("hides a finished task and a finished spec, and lists them, with the other groups untouched, when the group's Show finished is on", async () => {
+    await load({ state: { ...STATE, rows: [...STATE.rows, FINISHED, { ...DONE_SPEC, closed: false }] } });
+    expect(screen.queryByRole("button", { name: "Old export" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Old spec" })).toBeNull();
+    const toggle = within(group(W)).getByRole("button", { name: "Show finished" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(toggle);
+    expect(within(group(W)).getByRole("button", { name: "Show finished" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(group(W)).getByRole("button", { name: "Old export" })).toBeTruthy();
+    expect(within(group(W)).getByRole("button", { name: "Old spec" })).toBeTruthy();
+    expect(within(group(W)).getByRole("button", { name: "Old slice" })).toBeTruthy();
+    fireEvent.click(within(group(W)).getByRole("button", { name: "Show finished" }));
+    expect(screen.queryByRole("button", { name: "Old export" })).toBeNull();
+  });
+
+  it("opens a finished request's page, which still draws every node", async () => {
+    await load({ state: { ...STATE, rows: [...STATE.rows, FINISHED] } });
+    fireEvent.click(within(group(W)).getByRole("button", { name: "Show finished" }));
+    const page = openRequest({ repo: W, title: "Old export" });
+    expect(within(page).getAllByTestId("node").map((n) => n.getAttribute("data-label"))).toEqual(["Issue #12", "PR"]);
+  });
+
+  it("offers the toggle for a spec with only some slices finished, and lists the finished slice with it", async () => {
+    const partly = row(W, 14, "Half done", [
+      node(W, "14/request", "request", "Request", "done", 14, "2026-11-03T00:00:00Z"),
+      node(W, "14/slice/15", "slice", "Slice #15", "done", 15, "2026-11-03T00:00:00Z", { title: "Shipped slice" }), node(W, "14/slice/15/pr", "pr", "PR", "done", null, null),
+      node(W, "14/slice/16", "slice", "Slice #16", "running", 16, "2026-11-03T00:00:00Z", { title: "Open slice" }), node(W, "14/slice/16/pr", "pr", "PR", "next", null, null),
+    ]);
+    await load({ state: { ...STATE, rows: [...STATE.rows, partly] } });
+    expect(within(group(W)).getByRole("button", { name: "Open slice" })).toBeTruthy();
+    expect(within(group(W)).queryByRole("button", { name: "Shipped slice" })).toBeNull();
+    fireEvent.click(within(group(W)).getByRole("button", { name: "Show finished" }));
+    expect(within(group(W)).getByRole("button", { name: "Shipped slice" })).toBeTruthy();
+  });
+
+  it("offers no toggle in a group with nothing finished", async () => {
+    await load();
+    expect(within(group(W)).queryByRole("button", { name: "Show finished" })).toBeNull();
+  });
+});
+
+describe("F2.6 (first part): the All repos group and the fixed Graph, Inbox and New request items are gone", () => {
+  it("has no All repos group", async () => {
+    await load();
+    expect(screen.queryByRole("group", { name: "All repos" })).toBeNull();
+  });
+  it("has no Graph item", async () => {
+    await load();
+    expect(screen.queryByRole("button", { name: "Graph" })).toBeNull();
+  });
+  it("has no Inbox item", async () => {
+    await load();
+    expect(screen.queryByRole("button", { name: "Inbox" })).toBeNull();
+  });
+  it("has no fixed New request item: + New request is the only way in", async () => {
+    await load();
+    expect(within(group(W)).queryByRole("button", { name: "New request" })).toBeNull();
+    expect(within(group(W)).getByRole("button", { name: "+ New request" })).toBeTruthy();
+  });
+  it("starts a kept Graph or Inbox page at Home", async () => {
+    sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "inbox", repo: W }));
+    await load();
+    expect(await screen.findByText("Pick a request or add a repository.")).toBeTruthy();
   });
 });
 
@@ -147,6 +219,24 @@ describe("F3.1: a request opens its loop", () => {
     expect(nodes.filter((n) => n.getAttribute("data-current") === "true").map((n) => n.getAttribute("data-label"))).toEqual(["Slice #8"]);
     expect(within(page).queryByText("Fix the typo")).toBeNull();
     expect(within(group(W)).getByRole("button", { name: "Dark mode" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  it("F3.2: a blocked slice's page offers Retry on the slice's own issue, and the page reads the state again after it", async () => {
+    await load();
+    fetchMock.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === "/api/actions") return Promise.resolve(new Response(null, { status: 204 }));
+      if (path === "/api/state") return Promise.resolve(new Response(JSON.stringify(current.state), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify(current.repos), { status: 200 }));
+    });
+    const page = openRequest({ repo: W, title: "Persist the choice" });
+    fireEvent.click(within(page).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([p]) => p === "/api/actions")).toHaveLength(1));
+    const call = fetchMock.mock.calls.find(([p]) => p === "/api/actions") as [string, RequestInit];
+    expect(JSON.parse(call[1].body as string)).toEqual({ repo: W, issue: 9, action: "retry" });
+    // The action is followed by a fresh read of the state.
+    const order = fetchMock.mock.calls.map(([p]) => p as string).filter((p) => p !== "/api/repos");
+    await waitFor(() => expect(fetchMock.mock.calls.map(([p]) => p as string).filter((p) => p !== "/api/repos").at(-1)).toBe("/api/state"));
+    expect(order.indexOf("/api/actions")).toBeGreaterThan(0);
   });
 
   it("opens the parent's page from a slice row, with that slice's node marked", async () => {
