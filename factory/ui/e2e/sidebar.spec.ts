@@ -46,9 +46,9 @@ test("the sidebar groups the views by repo: each repo's requests, New request an
     await expect(page.getByRole("group")).toHaveCount(3);
     await expect(page.getByRole("group").nth(2)).toHaveAccessibleName("Factory");
     await expect(page.getByRole("group", { name: "All repos", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["+ New request", "Themes", "Sync", "Terminal"], { timeout: 30_000 });
-    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["+ New request", "Dark mode", "Terminal"], { timeout: 30_000 });
-    await expect(page.getByRole("group", { name: "Factory", exact: true }).getByRole("button")).toHaveText(["Repos", "Settings"]);
+    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["", "+ New request", "Themes", "Sync", "Terminal"], { timeout: 30_000 });
+    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["", "+ New request", "Dark mode", "Terminal"], { timeout: 30_000 });
+    await expect(page.getByRole("group", { name: "Factory", exact: true }).getByRole("button")).toHaveText(["Settings"]);
     // The fixed Graph, Inbox and New request items are gone.
     for (const old of ["Graph", "Inbox", "New request"]) await expect(page.getByRole("button", { name: old, exact: true })).toHaveCount(0);
 

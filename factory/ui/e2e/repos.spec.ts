@@ -1,10 +1,10 @@
-// Slice 1 (#113) of the Repos tab (docs/specs/2026-12-10-factory-repos.md): open Repos, search your GitHub
-// repos, Add one with its folder, see it checked and listed. The fake gh serves `repo list`, `api user`,
+// Slice 1 (#113) of the Repos tab (docs/specs/2026-12-10-factory-repos.md), moved to the Add repository dialog by slice 3 of the
+// requests sidebar: open the dialog, search your GitHub repos, Add one with its folder, see its group appear. The fake gh serves `repo list`, `api user`,
 // `api user/orgs` and `repo view`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { openFlow } from "./openFlow.ts";
+import { openAddRepo, repoGroup } from "./openFlow.ts";
 import { createHarness, sdlcFiles, type Harness } from "../../e2e/harness/index.ts";
 
 let h: Harness;
@@ -48,7 +48,7 @@ const listed = () => h.setGithubRepos({
 
 const repoCalls = (what: string) => h.calls("gh").filter((c) => c.argv[0] === "repo" && c.argv[1] === what);
 
-test("Repos lists watched and other repos, searches in the page, and adds one with its folder", async ({ page, request }) => {
+test("Add repository lists your other repos, searches in the dialog, and adds one with its folder", async ({ page, request }) => {
   h.writeConfig(config(h.repo, 600));
   h.setIssues([]);
   listed();
@@ -61,13 +61,11 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
     const url = await factory.ui;
     const token = url.split("#token=")[1]!;
     await page.goto(url);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    const watching = page.getByRole("region", { name: "Watching" });
-    const others = page.getByRole("region", { name: "Your repositories" });
-
-    // F1.1: the watched repo with its state once the first poll has checked it.
-    await expect(watching.getByText("acme/widget")).toBeVisible({ timeout: 15_000 });
-    await expect(watching).toContainText("watching", { timeout: 15_000 });
+    // F1.1: the watched repo's group, with its state once the first poll has checked it.
+    const widgetGroup = repoGroup(page, "acme/widget");
+    await expect(widgetGroup).toContainText("watching", { timeout: 15_000 });
+    // Add repository, the sidebar's top item, opens the add flow in a dialog.
+    const others = await openAddRepo(page);
     // F1.2: the others, most recently pushed first, unwatched and not archived, each with its push time and Add.
     await expect(others.getByRole("listitem")).toHaveText([/acme-org\/gadget.*pushed 3 days ago/, /factory-bot\/notes.*pushed 30 days ago/]);
     await expect(others.getByRole("button", { name: "Add" })).toHaveCount(2);
@@ -84,7 +82,6 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
 
     // F2.1: Add opens an inline form, empty, with Confirm and Cancel; Cancel closes it.
     await others.getByRole("button", { name: "Add" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
     const folder = others.getByLabel("Local folder");
     await expect(folder).toHaveValue("");
     await others.getByRole("button", { name: "Cancel" }).click();
@@ -103,14 +100,15 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
     expect(await inside.json()).toMatchObject({ field: "path", error: expect.stringContaining("top level") });
     expect(readFileSync(file, "utf8")).toBe(before);
 
-    // F2.5: the right folder adds it: the file keeps its comments and has the repo, and the row shows its state.
+    // F2.5, F1.2: the right folder adds it: the dialog closes, its group appears at once with its state, the file keeps its comments and has the repo.
     await folder.fill(gadget);
     await others.getByRole("button", { name: "Confirm" }).click();
-    await expect(watching.getByText("acme-org/gadget")).toBeVisible();
-    await expect(watching.getByRole("listitem").filter({ hasText: "acme-org/gadget" })).toContainText("watching");
+    await expect(others).toHaveCount(0);
+    const gadgetGroup = repoGroup(page, "acme-org/gadget");
+    await expect(gadgetGroup).toBeVisible();
+    await expect(gadgetGroup).toContainText("watching");
     // F2.5b: it isn't live until the next poll.
-    await expect(watching.getByRole("listitem").filter({ hasText: "acme-org/gadget" })).toContainText("waiting for the next poll");
-    await expect(others).not.toContainText("acme-org/gadget");
+    await expect(gadgetGroup).toContainText("waiting for the next poll");
     const after = readFileSync(file, "utf8");
     for (const kept of ["# How many runs at once", "# keep it low", "# the main one"]) expect(after).toContain(kept);
     expect(after).toContain("github: acme-org/gadget");
@@ -145,16 +143,16 @@ test("Repos lists watched and other repos, searches in the page, and adds one wi
   }
 });
 
-test("a failing gh repo list shows its message in place of the second list, and Watching still renders", async ({ page }) => {
+test("a failing gh repo list shows its message in the dialog, and the watched group still renders", async ({ page }) => {
   h.writeConfig(config(h.repo, 600));
   h.setIssues([]);
   h.setGithubRepos({ listError: "gh: HTTP 502: bad gateway from github" });
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
-    await openFlow(page, { flow: "Repos" }, { timeout: 15_000 });
-    await expect(page.getByRole("region", { name: "Watching" }).getByText("acme/widget")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole("region", { name: "Your repositories" }).getByRole("alert")).toContainText("HTTP 502: bad gateway from github");
+    await expect(repoGroup(page, "acme/widget")).toBeVisible({ timeout: 15_000 });
+    const dialog = await openAddRepo(page);
+    await expect(dialog.getByRole("alert")).toContainText("HTTP 502: bad gateway from github");
   } finally {
     await factory.stop();
   }

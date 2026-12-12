@@ -172,7 +172,8 @@ describe("F3.3: the Settings tab reads again each time it opens", () => {
     openFlow({ flow: "Settings" });
     await act(async () => {});
     expect(screen.queryByDisplayValue("acme/added")).toBeNull();
-    openFlow({ flow: "Repos" });
+    // Leave Settings for a page of the repo's group (Settings has a group of that name too, so look in the sidebar).
+    fireEvent.click(within(within(document.querySelector('[data-slot="sidebar"]') as HTMLElement).getByRole("group", { name: "acme/widget" })).getByRole("button", { name: "+ New request" }));
     await act(async () => {});
     openFlow({ flow: "Settings" });
     await act(async () => {});

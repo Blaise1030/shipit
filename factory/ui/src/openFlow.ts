@@ -1,9 +1,9 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 
 /** The sidebar item names (sidebar spec F1.2). */
-export type FlowName = "Terminal" | "Repos" | "Settings";
+export type FlowName = "Terminal" | "Settings";
 
-/** The sidebar group an item is in: the repo's, `Factory` for Repos and Settings. */
+/** The sidebar group an item is in: the repo's, `Factory` for Settings. */
 export const groupOf = (repo: string | undefined, flow: FlowName): string =>
   repo ?? "Factory";
 

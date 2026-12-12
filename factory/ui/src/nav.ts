@@ -3,19 +3,19 @@
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 
-export type Flow = "home" | "request-page" | "request" | "terminal" | "repos" | "settings";
+export type Flow = "home" | "request-page" | "request" | "terminal" | "settings";
 /** `row` and `node` only for a request's page (requests-sidebar F3.1): the row's id, and a slice's node when its row was clicked. */
 export interface Nav { flow: Flow; repo: string | null; row?: string; node?: string | null }
 
 /** The sidebar's item names, and the page names the content region and header use. */
 export const FLOW_NAME: Record<Flow, string> = {
-  home: "Home", "request-page": "Request", request: "New request", terminal: "Terminal", repos: "Repos", settings: "Settings",
+  home: "Home", "request-page": "Request", request: "New request", terminal: "Terminal", settings: "Settings",
 };
 
-/** The flows a repo can have as the open page (`request` is opened from + New request); Factory has Repos and Settings. */
+/** The flows a repo can have as the open page (`request` is opened from + New request); Factory has Settings. */
 export const REPO_FLOWS: Flow[] = ["request", "terminal"];
 export const ALL_FLOWS: Flow[] = ["home"];
-export const FACTORY_FLOWS: Flow[] = ["repos", "settings"];
+export const FACTORY_FLOWS: Flow[] = ["settings"];
 
 /** Home: no request open (requests-sidebar F2.5). */
 export const HOME: Nav = { flow: "home", repo: null };

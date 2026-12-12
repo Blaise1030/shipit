@@ -1,13 +1,12 @@
 // The page: the token (F1.6, F1.7), the sidebar shell (docs/specs/2026-12-12-factory-sidebar.md), and the 5-second
 // refresh (F6.3) that sends the last ETag (F6.2) and stops while the tab is hidden (F6.7).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { State } from "../../src/graph.ts";
 import type { WatchedRepo } from "../../src/repos.ts";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar.tsx";
 import { AppSidebar } from "./AppSidebar.tsx";
 import { clearKept, HOME, pageName, readNav, sameNav, SIDEBAR_KEY, usable, writeNav, type Nav } from "./nav.ts";
 import { NewRequest } from "./NewRequest.tsx";
-import { Repos } from "./Repos.tsx";
 import { RequestPage } from "./RequestPage.tsx";
 import { Settings } from "./Settings.tsx";
 import TerminalTab from "./Terminal.tsx";
@@ -21,13 +20,15 @@ export const REFRESH_MS = 5_000;
  * unchanged state costs a 304 (F6.2). Hidden, it reads nothing; shown again, it reads at once and the
  * 5-second refresh starts over (F6.7). On a 401 (F1.7) it stops and calls `onRejected`.
  */
-function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; repos: WatchedRepo[] | null; error: string | null; reload: () => void } {
+function useFactoryState(token: string | null, onRejected: () => void): { state: State | null; repos: WatchedRepo[] | null; setRepos: (update: (list: WatchedRepo[]) => WatchedRepo[]) => void; error: string | null; reload: () => void } {
   const [state, setState] = useState<State | null>(null);
   // The watched repos from GET /api/repos (sidebar F1.3), read with the state; null until the first answer.
   const [repos, setRepos] = useState<WatchedRepo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Bumped after an action, so the page reads the state again at once (F3.10).
   const [tick, setTick] = useState(0);
+  // Counts local changes to the repo list: a read that began before one is stale and must not undo it.
+  const changes = useRef(0);
   useEffect(() => {
     if (token === null) { setRepos(null); return; }
     let live = true;
@@ -37,7 +38,8 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     const stop = () => { clearInterval(timer); timer = undefined; };
     const load = () => {
       // The sidebar's groups: a failed read keeps the last list; a 401 is handled by the state read beside it.
-      void fetchRepos(token).then((list) => { if (live) setRepos(list); }, () => {});
+      const began = changes.current;
+      void fetchRepos(token).then((list) => { if (live && changes.current === began) setRepos(list); }, () => {});
       return fetchState(token, etag).then(
         (read) => {
           if (!live) return;
@@ -70,7 +72,9 @@ function useFactoryState(token: string | null, onRejected: () => void): { state:
     if (document.visibilityState !== "hidden") start();
     return () => { live = false; stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, [token, tick, onRejected]);
-  return { state, repos, error, reload: useCallback(() => setTick((t) => t + 1), []) };
+  // An add, a stop or a label check shows in the sidebar at once, without waiting for the next read.
+  const changeRepos = useCallback((update: (list: WatchedRepo[]) => WatchedRepo[]) => { changes.current++; setRepos((list) => (list === null ? list : update(list))); }, []);
+  return { state, repos, setRepos: changeRepos, error, reload: useCallback(() => setTick((t) => t + 1), []) };
 }
 
 export default function App() {
@@ -93,7 +97,7 @@ export default function App() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const { state, repos, error, reload } = useFactoryState(token, onRejected);
+  const { state, repos, setRepos, error, reload } = useFactoryState(token, onRejected);
   const current = usable(nav, repos, state);
   // Once the list has answered, a kept item whose repo is gone is replaced for good (F1.6).
   useEffect(() => { if (repos !== null && !sameNav(current, nav)) { setNav(current); writeNav(current); } }, [repos, current, nav]);
@@ -122,7 +126,6 @@ export default function App() {
         return row ? <RequestPage row={row} node={current.node ?? null} token={token} onActed={reload} onRejected={onRejected} /> : loading;
       }
       case "request": return current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
-      case "repos": return state ? <Repos token={token} liveRepos={state.repos} onRejected={onRejected} /> : loading;
       case "settings": return <Settings token={token} onRejected={onRejected} />;
       case "terminal": return null; // below: kept mounted per repo
     }
@@ -130,7 +133,7 @@ export default function App() {
   const name = pageName(current, state?.rows.find((r) => r.id === current.row)?.title);
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={toggle}>
-      <AppSidebar nav={current} onNav={go} repos={repos} state={state} lastPollAt={state?.lastPollAt ?? null} />
+      <AppSidebar nav={current} onNav={go} repos={repos} state={state} lastPollAt={state?.lastPollAt ?? null} token={token} onRepos={setRepos} onRejected={onRejected} />
       <SidebarInset className="md:border">
         <header className="flex items-center gap-2 p-4">
           <SidebarTrigger />
