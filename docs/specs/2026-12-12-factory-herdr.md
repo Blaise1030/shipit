@@ -1,76 +1,78 @@
-# Factory: run agents on herdr
+# Factory: run builds in herdr
 
 - Status: draft
 - Tracker: none yet (filed with the plan)
-- Areas: `factory/src/runner.ts` (the only module that spawns `claude`), `factory/src/terminal.ts`, `factory/src/stages.ts` (report lines), `factory/src/config.ts`, `factory/src/poll.ts`, `factory/ui/src/Terminal.tsx` and the request page of [factory-requests-sidebar](2026-12-12-factory-requests-sidebar.md), `factory/e2e/harness/` (fake `claude`, new fake `herdr`), `factory/AGENTS.md`
-- Part 8. Replaces slice 4 of the requests-sidebar plan and factory-terminal F2 to F3, and changes how `runner.ts` runs a build.
+- Areas: `factory/src/runner.ts` (the only module that spawns `claude`), `stages.ts` and the prompt lines in `runner.ts` (where the report is written), `blocked.ts` and `status.ts` (they show a run's `logFile`), `poll.ts` (startup resume, concurrency), `cleanup.ts`, `config.ts`, `terminal.ts` and `Terminal.tsx` (removed), the request page of [factory-requests-sidebar](2026-12-12-factory-requests-sidebar.md), `factory/e2e/harness/` (a fake `herdr`), `factory/AGENTS.md`
+- Part 8. Replaces slice 4 of the requests-sidebar plan, and removes the Terminal of [factory-terminal](2026-12-10-factory-terminal.md) (its F2.8 `held` hook stays only if a later spec needs it).
 
-Terms: [herdr](https://herdr.dev) is a terminal server for coding agents (Apache 2.0). Its CLI drives a background server: `herdr workspace create`, `agent start`, `agent prompt --wait`, `agent get`, `agent read`. An agent's state is `idle`, `working` or `blocked`. A **run** is one `claude` invocation for one stage of one issue (as in [factory-loop](2026-12-10-factory-loop.md)). A **session** is a run or an owner-started agent, as a herdr pane.
+Terms: [herdr](https://herdr.dev) is a terminal server for coding agents. Its CLI drives a background server: a **workspace** holds **tabs**, a tab holds **panes**, a pane can run an **agent** whose state is `idle`, `working` or `blocked`. A **run** is one `claude` invocation for one stage of one issue ([factory-loop](2026-12-10-factory-loop.md); a stage's **report line** is what `stages.ts` defines: `DONE`, `BLOCKED`, `QUESTIONS`, `AWAITING_APPROVAL`, `TRACKED`).
 
 ## Problem
 
-The factory runs `claude -p` as a hidden child process and keeps its own terminal (PTY, websocket, xterm). You cannot watch or steer a run, a page reload loses a session, and the factory carries terminal code and a loosened page security policy that herdr already provides.
+The factory runs `claude -p` as a hidden child. You can't watch or step into a run, and the factory carries its own terminal (PTY, websocket, xterm) that herdr already is. The owner has chosen herdr as the place agents run.
 
-## What I verified (2026-12-12, herdr 0.9.5, a throwaway session)
+## What I checked (2026-12-12, herdr 0.9.5, `claude` 2.1.345, throwaway sessions)
 
-- `herdr server` runs with no window; `agent start --kind claude` launched Claude in a pane; `agent prompt … --wait` returned when it was idle; `agent read --source recent` returned its reply.
-- A new folder stops Claude at its "trust this folder" prompt, and herdr reports `blocked`. `claude -p` skips that prompt, so every new worktree needs a fix (F2.3).
-- Not yet checked: exit codes (a pane has none), cost limits, tool allowlists and the permission mode of an interactive run, and what herdr reports when `claude` crashes.
+- `herdr server` runs with no window. `agent start --kind claude`, `agent prompt … --wait`, `agent get` (state) and `agent read --source recent` (text) all work.
+- A new folder stops Claude at its trust prompt, and herdr shows `blocked`. A folder already recorded as trusted in `~/.claude.json` (`projects["<abs path>"].hasTrustDialogAccepted = true`) starts with no prompt. `claude -p` skips this prompt today.
+- `--allowedTools` is accepted by an interactive `claude` (`agent start … -- --allowedTools Read`). `--max-budget-usd` works only with `-p`, so `budgetUsd` cannot apply to a herdr run.
+- A tool outside the allowlist does not fail: Claude shows a dialog and waits, and herdr still reported `idle` while it waited. So `idle` is not proof of "finished", and a run's end is decided by its report (F1.2), with the timeout as the backstop.
+- A pane has no exit code.
 
 ## Flows
 
 ```mermaid
 flowchart LR
-  Q[poll claims an issue] --> W[worktree] --> P[herdr pane + agent] --> R[report line] --> G[GitHub: PR, labels]
-  P -. status .-> UI[dashboard: mark, Open in herdr]
+  C[poll claims an issue] --> W[worktree, trusted] --> A[herdr tab + agent] --> R[report file] --> G[GitHub: PR, labels]
+  A -. state .-> U[dashboard row]
 ```
 
-### F1: A build runs as a herdr agent
-`the poll claims a ready issue → its worktree gets a herdr pane running claude → the run ends with a report → the PR flow is unchanged`
+### F1: A build runs in herdr
+`the poll claims a ready issue → an agent runs in a herdr tab in its worktree → the run ends with a report → the PR flow is unchanged`
 
-- F1.1: Given a claimed issue and its worktree, when a run starts, then the runner creates (or reuses) one herdr workspace per repo and one tab per issue with `--cwd` the worktree, starts `claude` with `agent start`, and sends the stage's prompt with `agent prompt`. It never spawns `claude` itself.
-- F1.2: Given a run, then it ends when its agent goes `idle` after the prompt (`agent wait`), and times out after `runTimeoutMinutes` (then the pane is closed). Its result is the one report line (`DONE`, `BLOCKED`, `QUESTIONS`, `AWAITING_APPROVAL`, `TRACKED`) as `stages.ts` defines, read from the file `.shipit/report` that the prompt tells the agent to write as its last act, never from the terminal's text. No file, or no valid line, is `failed` with the last 20 lines of `agent read`.
-- F1.3: Given a run, then `herdr` being missing, its server not running, or `agent start` failing is a `failed` run with herdr's message, never a hang, and the poll carries on.
-- F1.4: Given `agent_blocked` while a run is working (a permission or trust prompt), then the issue shows `blocked` with the reason `agent needs input in herdr` and an Open in herdr link; answering it in herdr resumes the run.
-- F1.5: Given the 3-run and per-repo limits of the loop (`concurrency`), then they are unchanged.
+- F1.1: Given a claimed issue, then the runner, in order: (1) records the worktree as trusted for Claude (F2.1); (2) deletes any old report file for the issue; (3) creates the repo's herdr workspace if it is missing and a tab for the issue with `--cwd` the worktree; (4) runs `agent start` for `claude` with the configured `allowedTools`; (5) sends the stage prompt. The runner never spawns `claude` itself.
+- F1.2: Given a run, then it ends at the first of: the report file holds a valid report line (the run's result, as `stages.ts` reads it today); the agent has been seen `working` and then `idle` with no valid report within 60 seconds (`failed`, with the last 20 lines of `agent read`); `runTimeoutMinutes` passes (`timedOut`). The report is a file the prompt tells the agent to write as its last act, at `<logDir>/<repo>/issue-<n>.report` (outside the worktree, so it never makes the worktree "unsaved work" and a resumed worktree can't carry a stale one). It is never read from terminal text.
+- F1.3: Given a run that ended, then its tab is closed, and the run's transcript (`agent read --source recent`, best effort) is saved as the run's `logFile` in `logDir`. `RunResult.failed` carries `exitCode: null`. The "Log:" lines of blocked comments and `shipit-factory status` show that file as before.
+- F1.4: Given `herdr` missing, older than the minimum version (0.9.5), its server stopped, or `agent start` failing, then the run is `failed` with herdr's message and the poll carries on. At start, `shipit-factory start` says so with the install command and starts no runs.
+- F1.5: Given a run whose agent is `blocked` (a trust, permission or tool dialog), then the issue shows `needs you` with the reason `agent needs input in herdr` and the command to open it; the timeout keeps running; answering in herdr lets the run continue. A blocked run holds its concurrency slot, and `concurrency` and the per-repo limit are otherwise unchanged.
+- F1.6: Given the factory restarts while a run is in flight, then at startup it closes any tab it made for a `building` issue and runs that issue again from its stage's resume rules (factory-loop F3.4), so there is never a second agent in a worktree.
+- F1.7: Given `budgetUsd` is set, then herdr runs ignore it, and start prints one line saying so.
 
-### F2: Settings that `claude -p` gave for free
-- F2.1: Given `allowedTools`, then the agent is started so it cannot use a tool outside the list, in the same way as today, or the run does not start (a decision, see Open questions 1).
-- F2.2: Given `budgetUsd`, then the run is stopped when its cost passes it, or the setting is removed with a note in the release notes (see Open questions 2).
-- F2.3: Given a new worktree, then it is trusted for Claude before the run starts, without the owner clicking, and without trusting any folder the factory did not create.
+### F2: Trust and tools
+- F2.1: Given a worktree the factory created (a path under `worktreeRoot`), then before the run its path is added to `~/.claude.json` as trusted (a read-modify-write that keeps every other key, done under a lock and skipped if already set). The factory trusts no other folder.
+- F2.2: Given `allowedTools`, then it is passed to the agent as in `claudeArgs` today. A tool outside it makes the agent wait for an answer rather than refuse (see What I checked); the run then ends by F1.5 or the timeout, with the owner able to answer in herdr.
 
-### F3: The dashboard shows and opens the session
-- F3.1: Given a request with a run or an owner-started agent, then its row shows the agent's state from herdr (`working`, `blocked`, `idle`) next to the loop's mark, and a `blocked` agent adds the `needs you` badge.
-- F3.2: Given the request's page, then its Agent area has **Start session** (model, folder as factory-terminal F2) which starts an agent the same way as F1.1 in a tab of that request's worktree, and **Open in herdr**, which opens herdr's own UI at that pane (`herdr attach` for the pane, shown as a command to copy when it cannot be opened from the browser).
-- F3.3: Given the page is reloaded or the factory restarts, then running agents and their marks are still there, because they live in herdr.
-- F3.4: Given the request's repo is stopped, or its issue finishes, then its tab is closed after cleanup (as `cleanup.ts` does for worktrees today), and a tab with a running agent holds the worktree like a session does now (factory-terminal F2.8).
+### F3: The dashboard shows each run
+- F3.1: Given a request with a run, then its row in the sidebar shows the agent's state (`working`, `blocked`, `idle`) beside the loop's mark (the mark of the requests-sidebar spec), and `blocked` adds the `needs you` badge.
+- F3.2: Given the request's page, then its Agent area shows the state and the command to open that tab in herdr (with a copy button). It starts nothing: sessions the owner wants are started in herdr itself.
+- F3.3: Given a page reload or a factory restart, then the states are read from herdr again and no session is lost.
 
-### F4: Remove what herdr replaces
-- F4.1: Given the change is complete, then `node-pty`, `ws`, `xterm`, the terminal websocket route, the `connect-src` and `style-src 'unsafe-inline'` additions to the page security policy, and the Terminal item and page are gone, and the bundle shrinks.
-- F4.2: Given herdr is not installed, then `shipit-factory doctor` (or the start message) says so with the install command, and the factory does not start runs.
+### F4: Remove the old terminal
+- F4.1: Given the change is complete, then `node-pty`, `ws`, `xterm`, the terminal routes and websocket, the Terminal page and item, `folderRepos` and `folderIssues` (if added), and the `connect-src` and `style-src 'unsafe-inline'` additions to the page security policy (factory-terminal) are gone, and `npm run build:ui` still prints the bundle under 300 KB.
 
 ## Approach
 
-`runner.ts` keeps its public shape (`startRun(req, cfg) → { result, logFile, stop }`) and changes its inside: a small `herdr.ts` wraps the CLI (fixed argv, JSON out, a timeout per call, no shell) and a fake `herdr` in `factory/e2e/harness/` lets the e2e suite run without it. The report goes through a file because a pane has no exit code and terminal text wraps. `terminal.ts` is replaced by routes that list herdr agents per request. The dashboard stays a plain page: it shows state and links out; it does not embed a terminal.
+`runner.ts` keeps `startRun(req, cfg) → { result, logFile, stop }` and `RunResult`, with `exitCode` always `null` for herdr runs; `stop()` closes the tab. A small `herdr.ts` wraps the CLI (fixed argv, JSON output, a timeout per call, no shell). A fake `herdr` in `factory/e2e/harness/` runs the e2e suite with no herdr installed. The prompt lines ask for the report file instead of a final reply line (`stages.ts` and `runner.ts`); the `buildit` skill's own "Report line" stays as the content.
 
-Slices to plan: (1) runner on herdr with the report file and the fake herdr, (2) dashboard status and Open in herdr, (3) Start session, (4) removal of the old terminal and `doctor`.
+Security: the herdr socket is local and unauthenticated, and issue text (untrusted) becomes an agent's prompt, as today with `claude -p`. A local process that can reach the socket can already drive any agent. The factory still checks who labelled an issue (`trust.ts`) before any run, and the PR must pass `/security-review`.
+
+Slices to plan: (1) a ready issue is built in herdr and ends in a PR, end to end, with the fake herdr, trust, report file and restart rule; (2) the dashboard shows each run's state and the open command, and the old terminal stack is removed.
 
 Rejected:
-- **Keep our own terminal and also add herdr:** two ways to run an agent.
-- **Embed herdr in the browser:** the community web UIs rely on herdr's private, changing APIs (`herdr-web` says so), so we link out instead.
+- **Keep `claude -p` as a fallback:** two ways to run; herdr is required.
 - **Read the report from terminal text:** wrapped lines and redraws make it unreliable.
+- **Embed herdr in the browser:** community web UIs use herdr's private, changing APIs.
+- **A Start session button:** the owner starts agents in herdr; revisit if needed.
 
 ## Out of scope
 
-- Remote machines, herdr plugins, other agents than Claude, and a herdr-based review loop.
-- Changing GitHub-driven stages, labels or the PR flow.
+- Remote machines, herdr plugins, agents other than Claude, a `shipit-factory doctor` command.
+- Changing stages, labels or the PR flow.
 
 ## Open questions
 
-1. **Tool limits.** An interactive Claude has no `--allowedTools` equivalent we have checked. Options: pass the same `--allowedTools` flags in `agent start … -- <args>` (recommended, to be verified), or use a settings file in the worktree.
-2. **Budget.** `--max-budget-usd` is a `-p` flag. Recommend: keep it if the interactive CLI accepts it, otherwise drop `budgetUsd` for herdr runs and say so.
-3. **Is herdr required?** Recommend yes: no fallback to `claude -p`, so there is one way to run.
+None: herdr is required, the budget is dropped, and the timeout counts blocked time (all decided above).
 
 ## Release notes
 
-The factory now runs its agents in herdr. You can see every run's state in the dashboard and open any of them in herdr to watch or step in, and sessions survive a reload. Install herdr first.
+The factory now runs its builds in herdr. Open any run in herdr to watch it or step in; the dashboard shows each run's state. The Terminal page is gone, and `budgetUsd` no longer applies to builds. Install herdr first (`brew install herdr`).
