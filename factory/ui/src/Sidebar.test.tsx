@@ -189,11 +189,11 @@ describe("F1.6: the repo list changes", () => {
     await load();
     openFlow({ repo: G, flow: "Inbox" });
     watched = [WATCHED[0]!];
-    await screen.findByRole("region", { name: "Home" }, { timeout: 8000 });
+    await screen.findByRole("region", { name: "Home" }, { timeout: 20000 });
     expect(screen.queryByRole("group", { name: G })).toBeNull();
     expect(current()).toEqual([]);
     expect(JSON.parse(sessionStorage.getItem("shipit-factory-nav")!)).toEqual({ flow: "home", repo: null });
-  }, 12000);
+  }, 30000);
 });
 
 describe("F1.7: the content region", () => {

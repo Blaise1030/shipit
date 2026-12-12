@@ -19,7 +19,7 @@ export interface RequestItem {
 const asksOwner = (n: GraphNode) => n.state === "yourTurn" || n.state === "blocked";
 const firstOpen = (nodes: GraphNode[]): GraphNode | undefined => nodes.find((n) => n.state !== "done");
 
-/** A row's nodes split into its feature part and one lane per slice (a slice node, then its PR and merged nodes). */
+/** A row's nodes split into its feature part and one lane per slice (a slice node, then its PR and merged nodes): the order `graph.ts` featureRow builds. */
 function lanes(row: GraphRow): { head: GraphNode[]; lanes: GraphNode[][] } {
   const head: GraphNode[] = [];
   const all: GraphNode[][] = [];

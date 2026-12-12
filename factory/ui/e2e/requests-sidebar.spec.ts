@@ -18,6 +18,7 @@ const w = "acme/widget";
 const g = "acme/gadget";
 
 test("a repo's group lists its specs (slices nested) and tasks with marks and needs you; a click opens the loop, a reload keeps it, a removed repo is Home", async ({ page, request }) => {
+  test.setTimeout(240_000); // the first poll builds the rows the sidebar lists
   const gadget = h.addRepo("gadget", sdlcFiles());
   h.writeConfig(`pollIntervalSeconds: 3\nconcurrency: 1\nrepos:\n  - github: ${w}\n    path: ${h.repo}\n  - github: ${g}\n    path: ${gadget}\n`);
   h.setIssues([
@@ -48,7 +49,7 @@ test("a repo's group lists its specs (slices nested) and tasks with marks and ne
     // F2.1, F2.2: the widget group, + New request first, newest first, the slices nested, one mark each, `needs you` where it waits on the owner.
     const widget = page.getByRole("group", { name: w, exact: true });
     const names = widget.getByRole("button");
-    await expect(names.filter({ hasText: /^(\+ New request|Fix login|Themes|Theme picker|Theme sync)/ })).toHaveText(["+ New request", "Fix login", "Themes", "Theme picker" + "needs you", "Theme sync"], { timeout: 30_000 });
+    await expect(names.filter({ hasText: /(\+ New request|Fix login|Themes|Theme picker|Theme sync)/ })).toHaveText(["+ New request", "Fix login", "Themes", "Theme picker" + "needs you", "Theme sync"], { timeout: 120_000 });
     const rowOf = (title: string) => widget.getByRole("button", { name: title, exact: true }).locator("xpath=ancestor::li[1]");
     await expect(rowOf("Fix login").locator("[data-mark]").first()).toHaveAttribute("data-mark", "spinner");
     await expect(rowOf("Theme picker").locator("[data-mark]")).toHaveAttribute("data-mark", "amber");

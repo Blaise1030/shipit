@@ -198,6 +198,12 @@ describe("F5.2: kept for the tab, dropped when gone", () => {
     expect(await screen.findByText("Pick a request or add a repository.")).toBeTruthy();
   });
 
+  it("falls back to Home when the kept row belongs to another repo than the kept one", async () => {
+    sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "request-page", repo: G, row: `${W}#7`, node: null }));
+    await load();
+    expect(await screen.findByText("Pick a request or add a repository.")).toBeTruthy();
+  });
+
   it("drops the open request and the collapse choice on a 401", async () => {
     sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "request-page", repo: W, row: `${W}#7`, node: null }));
     sessionStorage.setItem("shipit-factory-sidebar", "closed");

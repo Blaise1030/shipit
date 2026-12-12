@@ -57,12 +57,12 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
       return (
         <SidebarMenuSubItem key={x.node}>
           <SidebarMenuSubButton
-            render={<button type="button" />} aria-label={x.title} isActive={active} aria-current={active ? "page" : undefined}
+            render={<button type="button" />} aria-label={x.title} aria-describedby={x.needsYou ? `${x.node}:needs` : undefined} isActive={active} aria-current={active ? "page" : undefined}
             onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: x.node })}
           >
             <Mark state={x.state} />
             <span className="min-w-0 flex-1 truncate">{x.title}</span>
-            {x.needsYou && <Badge variant="outline" className="shrink-0">{NEEDS_YOU}</Badge>}
+            {x.needsYou && <Badge id={`${x.node}:needs`} variant="outline">{NEEDS_YOU}</Badge>}
           </SidebarMenuSubButton>
         </SidebarMenuSubItem>
       );
@@ -70,7 +70,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
     const active = open && (nav.node ?? null) === null;
     return (
       <SidebarMenuItem key={r.id}>
-        <SidebarMenuButton isActive={active} aria-current={active ? "page" : undefined} onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: null })}>
+        <SidebarMenuButton isActive={active} tooltip={r.title} aria-current={active ? "page" : undefined} onClick={() => onNav({ flow: "request-page", repo, row: r.id, node: null })}>
           <Mark state={r.state} />
           <span>{r.title}</span>
         </SidebarMenuButton>
@@ -82,7 +82,7 @@ export function AppSidebar({ nav, onNav, repos, state, lastPollAt }: Props) {
   /** F2.1: the group's first row, which opens the request form for the repo. */
   const newRequest = (repo: string, live: boolean) => (
     <SidebarMenuItem key="new">
-      <SidebarMenuButton disabled={!live} title={!live ? NOT_LIVE : undefined} onClick={() => onNav({ flow: "request", repo })}>
+      <SidebarMenuButton disabled={!live} tooltip="+ New request" title={!live ? NOT_LIVE : undefined} onClick={() => onNav({ flow: "request", repo })}>
         <span>+ New request</span>
       </SidebarMenuButton>
     </SidebarMenuItem>

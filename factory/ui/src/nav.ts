@@ -59,7 +59,7 @@ export function clearKept(): void {
 export function usable(nav: Nav, repos: WatchedRepo[] | null, state: State | null = null): Nav {
   if (nav.repo === null) return nav;
   if (repos === null || !repos.some((r) => r.github === nav.repo)) return HOME;
-  if (nav.flow === "request-page" && state !== null && !state.rows.some((r) => r.id === nav.row)) return HOME;
+  if (nav.flow === "request-page" && state !== null && !state.rows.some((r) => r.id === nav.row && r.repo === nav.repo)) return HOME;
   return nav;
 }
 
