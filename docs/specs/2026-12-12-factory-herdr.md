@@ -1,6 +1,6 @@
 # Factory: run builds in herdr
 
-- Status: draft
+- Status: approved (2026-12-12): the owner merged the spec PR #139
 - Tracker: none yet (filed with the plan)
 - Areas: `factory/src/runner.ts` (the only module that spawns `claude`), `stages.ts` and the prompt lines in `runner.ts` (where the report is written), `blocked.ts` and `status.ts` (they show a run's `logFile`), `poll.ts` (startup resume, concurrency), `cleanup.ts`, `config.ts`, `terminal.ts` and `Terminal.tsx` (removed), the request page of [factory-requests-sidebar](2026-12-12-factory-requests-sidebar.md), `factory/e2e/harness/` (a fake `herdr`), `factory/AGENTS.md`
 - Part 8. Replaces slice 4 of the requests-sidebar plan, and removes the Terminal of [factory-terminal](2026-12-10-factory-terminal.md) (its F2.8 `held` hook stays only if a later spec needs it).
