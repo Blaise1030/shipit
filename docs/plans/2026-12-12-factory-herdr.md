@@ -1,8 +1,8 @@
 # Factory: run builds in herdr: slice plan
 
-- Status: draft
+- Status: approved (2026-12-12)
 - Spec: [docs/specs/2026-12-12-factory-herdr.md](../specs/2026-12-12-factory-herdr.md)
-- Parent: none yet (filed on approval)
+- Parent: #143
 
 ```mermaid
 flowchart LR
@@ -15,7 +15,7 @@ Install herdr (`brew install herdr`) **before merging slice 1**: after it the fa
 
 ## Slice 1: A ready issue is built in herdr and ends in a PR (walking skeleton)
 
-- Tracker: none yet
+- Tracker: #144
 - Depends on: none
 - Flow: Owner labels an issue ready → the factory builds it in a herdr tab in its worktree → a PR opens and the issue moves on, exactly as before; a blocked agent shows in `shipit-factory status`
 - Acceptance criteria:
@@ -39,7 +39,7 @@ Install herdr (`brew install herdr`) **before merging slice 1**: after it the fa
 
 ## Slice 2: Watch a run's state in the dashboard
 
-- Tracker: none yet
+- Tracker: #145
 - Depends on: 1; merge after requests-sidebar slices 2 and 3 are merged or rebase onto them (same sidebar files, not a flow dependency)
 - Flow: Owner opens the dashboard → each request row shows its agent's state, and its page has the command to open that run in herdr
 - Acceptance criteria:
@@ -56,7 +56,7 @@ Install herdr (`brew install herdr`) **before merging slice 1**: after it the fa
 
 ## Slice 3: The old Terminal is gone
 
-- Tracker: none yet
+- Tracker: #146
 - Depends on: 1, 2
 - Flow: Owner opens the dashboard → there is no Terminal page or item; the factory no longer ships its own terminal
 - Acceptance criteria:
