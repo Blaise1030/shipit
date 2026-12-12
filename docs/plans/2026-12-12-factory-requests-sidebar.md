@@ -70,6 +70,8 @@ Slice 1 adds the request list beside the old pages. Slices 2 and 3 can run in pa
 
 ## Slice 4: Run an agent session on a request
 
+- **Superseded** (2026-12-12) by [factory-herdr](2026-12-12-factory-herdr.md): the owner chose herdr to run agents, so this slice is not built.
+
 - Tracker: none yet
 - Depends on: 2, 3
 - Flow: Owner opens a request → Start session (model, folder) → sees the live terminal, and the row shows the agent icon → it ends and the terminal goes; the Terminal item and page are gone
