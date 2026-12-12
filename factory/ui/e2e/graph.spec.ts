@@ -58,6 +58,7 @@ test("the Graph shows a tracking feature's slice lanes and an issue row in fixed
   try {
     const url = await factory.ui;
     await page.goto(url);
+    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
     const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row10 = graph.getByRole("listitem").filter({ hasText: "#10 Themes" });
     const row20 = graph.getByRole("listitem").filter({ hasText: "#20 Fix login" });
@@ -158,6 +159,7 @@ test("Show finished brings back a row that closed while the factory ran", async 
   const factory = h.start(["start"], { timeoutMs: 60_000 });
   try {
     await page.goto(await factory.ui);
+    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
     const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
     await expect.poll(() => nodes(row8), { timeout: 30_000 }).toEqual(["Issue #8:done", "PR #9:yourTurn", "Merged:next"]);

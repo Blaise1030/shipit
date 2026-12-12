@@ -20,6 +20,7 @@ const reposReply = () => new Response("[]", { status: 200 });
 beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.setItem(TOKEN_KEY, "t");
+  sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null })); // Home is the default now; these tests read the Graph.
 });
 afterEach(() => {
   cleanup();

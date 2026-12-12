@@ -45,17 +45,18 @@ test("the sidebar groups the views by repo: each repo's Graph, Inbox, New reques
     await expect(page.getByRole("group")).toHaveCount(4);
     await expect(page.getByRole("group").nth(0)).toHaveAccessibleName("All repos");
     await expect(page.getByRole("group").nth(3)).toHaveAccessibleName("Factory");
-    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["Graph", "Inbox", "New request", "Terminal"]);
-    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["Graph", "Inbox", "New request", "Terminal"]);
+    await expect(page.getByRole("group", { name: g, exact: true }).getByRole("button")).toHaveText(["+ New request", "Themes", "Sync", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
+    await expect(page.getByRole("group", { name: w, exact: true }).getByRole("button")).toHaveText(["+ New request", "Dark mode", "Graph", "Inbox", "New request", "Terminal"], { timeout: 30_000 });
     await expect(page.getByRole("group", { name: "All repos", exact: true }).getByRole("button")).toHaveText(["Graph", "Inbox"]);
     await expect(page.getByRole("group", { name: "Factory", exact: true }).getByRole("button")).toHaveText(["Repos", "Settings"]);
 
-    // F1.4: the first item is current, and a click moves it.
-    await expect(page.getByRole("group", { name: "All repos", exact: true }).getByRole("button", { name: "Graph" })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator('[aria-current="page"]')).toHaveCount(1);
+    // F1.4: nothing is current on Home (requests-sidebar F2.5), and a click moves it.
+    await expect(page.getByText("Pick a request or add a repository.")).toBeVisible();
+    await expect(page.locator('[aria-current="page"]')).toHaveCount(0);
 
     // F2.1: All repos shows every row; a repo's Graph shows only its own.
-    const all = page.getByRole("region", { name: "Graph", exact: true });
+    const all = await openFlow(page, { flow: "Graph" });
+    await expect(page.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(all.getByRole("listitem")).toHaveCount(3, { timeout: 30_000 });
     const gadgetGraph = await openFlow(page, { repo: g, flow: "Graph" });
     await expect(gadgetGraph.getByRole("listitem")).toHaveCount(2);
@@ -69,7 +70,7 @@ test("the sidebar groups the views by repo: each repo's Graph, Inbox, New reques
     const gadgetInbox = await openFlow(page, { repo: g, flow: "Inbox" });
     await expect(gadgetInbox.getByRole("listitem")).toHaveCount(2);
     await expect(gadgetInbox.getByRole("heading", { level: 3 })).toHaveText(["#4 Sync: Spec", "#5 Themes: Spec"]);
-    const badge = (group: string) => page.getByRole("group", { name: group, exact: true }).locator('[data-slot="sidebar-menu-badge"]');
+    const badge = (group: string) => page.getByRole("group", { name: group, exact: true }).getByRole("button", { name: "Inbox", exact: true }).locator("xpath=following-sibling::*[@data-slot='sidebar-menu-badge']");
     await expect(badge(g)).toHaveText("2");
     await expect(badge(w)).toHaveText("1");
     await expect(badge("All repos")).toHaveText("3");

@@ -10,6 +10,7 @@ import { Graph } from "./Graph.tsx";
 import { Inbox } from "./Inbox.tsx";
 import { NewRequest } from "./NewRequest.tsx";
 import { Repos } from "./Repos.tsx";
+import { RequestPage } from "./RequestPage.tsx";
 import { Settings } from "./Settings.tsx";
 import TerminalTab from "./Terminal.tsx";
 import { fetchRepos, fetchState, takeToken, TokenRejected } from "./lib/api.ts";
@@ -95,7 +96,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
   const { state, repos, error, reload } = useFactoryState(token, onRejected);
-  const current = usable(nav, repos);
+  const current = usable(nav, repos, state);
   // Once the list has answered, a kept item whose repo is gone is replaced for good (F1.6).
   useEffect(() => { if (repos !== null && !sameNav(current, nav)) { setNav(current); writeNav(current); } }, [repos, current, nav]);
   useEffect(() => {
@@ -117,6 +118,11 @@ export default function App() {
   const loading = <p className="text-sm text-slate-500">Loading…</p>;
   const view = (() => {
     switch (current.flow) {
+      case "home": return <p className="text-sm text-slate-500">Pick a request or add a repository.</p>;
+      case "request-page": {
+        const row = state?.rows.find((r) => r.id === current.row);
+        return row ? <RequestPage row={row} node={current.node ?? null} /> : loading;
+      }
       case "graph": return state ? <Graph state={state} repo={current.repo} /> : loading;
       case "inbox": return state ? <Inbox state={state} repo={current.repo} token={token} onActed={reload} onRejected={onRejected} /> : loading;
       case "request": return current.repo !== null ? <NewRequest repo={current.repo} token={token} onCreated={reload} onRejected={onRejected} /> : loading;
@@ -125,7 +131,7 @@ export default function App() {
       case "terminal": return null; // below: kept mounted per repo
     }
   })();
-  const name = pageName(current);
+  const name = pageName(current, state?.rows.find((r) => r.id === current.row)?.title);
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={toggle}>
       <AppSidebar nav={current} onNav={go} repos={repos} state={state} lastPollAt={state?.lastPollAt ?? null} />

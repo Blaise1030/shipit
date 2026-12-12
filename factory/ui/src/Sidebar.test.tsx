@@ -97,7 +97,7 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-const items = (group: HTMLElement) => within(group).getAllByRole("button").map((b) => b.textContent!.trim());
+const items = (group: HTMLElement) => within(group).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent!.trim());
 const group = (name: string) => screen.getByRole("group", { name });
 const current = () => screen.getAllByRole("button").filter((b) => b.getAttribute("aria-current") === "page");
 
@@ -111,19 +111,19 @@ describe("F1.1: the sidebar replaces the tab bar", () => {
     expect(within(side as HTMLElement).getByText("shipit factory")).toBeTruthy();
     expect(within(side as HTMLElement).getByText(`Last poll ${new Date(STATE.lastPollAt!).toLocaleTimeString()}`)).toBeTruthy();
     const inset = document.querySelector('[data-slot="sidebar-inset"]') as HTMLElement;
-    expect(within(inset).getByRole("heading", { name: "Graph" })).toBeTruthy();
+    expect(within(inset).getByRole("heading", { name: "Home" })).toBeTruthy();
     expect(within(inset).getByRole("button", { name: "Toggle Sidebar" })).toBeTruthy();
   });
 });
 
 describe("F1.2, F1.3: the groups", () => {
-  it("lists All repos (Graph, Inbox), then a group per repo in the API's order (four items), then Factory (Repos, Settings)", async () => {
+  it("lists All repos (Graph, Inbox), then a group per repo in the API's order (+ New request, its requests, then the four old items), then Factory (Repos, Settings)", async () => {
     await load();
     const names = screen.getAllByRole("group").map((g) => g.getAttribute("aria-label"));
     expect(names).toEqual(["All repos", W, G, "Factory"]);
     expect(items(group("All repos"))).toEqual(["Graph", "Inbox"]);
-    expect(items(group(W))).toEqual(["Graph", "Inbox", "New request", "Terminal"]);
-    expect(items(group(G))).toEqual(["Graph", "Inbox", "New request", "Terminal"]);
+    expect(items(group(W))).toEqual(["+ New request", "Export", "Dark mode", "Graph", "Inbox", "New request", "Terminal"]);
+    expect(items(group(G))).toEqual(["+ New request", "Sync", "Slice #20", "Graph", "Inbox", "New request", "Terminal"]);
     expect(items(group("Factory"))).toEqual(["Repos", "Settings"]);
   });
 
@@ -138,10 +138,10 @@ describe("F1.2, F1.3: the groups", () => {
 });
 
 describe("F1.4: the current item", () => {
-  it("starts at All repos > Graph, and a click moves aria-current to that one item and shows its view", async () => {
+  it("starts at Home with no item current, and a click moves aria-current to that one item and shows its view", async () => {
     await load();
-    expect(current().map((b) => b.textContent!.trim())).toEqual(["Graph"]);
-    expect(within(group("All repos")).getByRole("button", { name: "Graph" }).getAttribute("aria-current")).toBe("page");
+    expect(current()).toEqual([]);
+    expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
     const region = openFlow({ repo: G, flow: "Inbox" });
     expect(region.getAttribute("aria-label")).toBe(`${G} · Inbox`);
     expect(current()).toHaveLength(1);
@@ -170,36 +170,36 @@ describe("F1.5, F1.6: collapse and the kept current item", () => {
     expect(screen.getByRole("region", { name: `${G} · Inbox` })).toBeTruthy();
   });
 
-  it("shows All repos > Graph until GET /api/repos has answered, and when the kept repo is gone", async () => {
+  it("shows Home until GET /api/repos has answered, and when the kept repo is gone", async () => {
     sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "inbox", repo: G }));
     stub({ repos: "never" });
     const first = render(<App />);
-    await screen.findByRole("region", { name: "Graph" });
+    await screen.findByRole("region", { name: "Home" });
     expect(screen.queryByRole("region", { name: `${G} · Inbox` })).toBeNull();
     first.unmount();
     sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "inbox", repo: "acme/gone" }));
     await load();
-    await screen.findByRole("region", { name: "Graph" });
-    expect(current().map((b) => b.textContent!.trim())).toEqual(["Graph"]);
+    await screen.findByRole("region", { name: "Home" });
+    expect(current()).toEqual([]);
   });
 });
 
 describe("F1.6: the repo list changes", () => {
-  it("falls back to All repos > Graph when the current item's repo leaves the list (Stop watching), and keeps that", async () => {
+  it("falls back to Home when the current item's repo leaves the list (Stop watching), and keeps that", async () => {
     await load();
     openFlow({ repo: G, flow: "Inbox" });
     watched = [WATCHED[0]!];
-    await screen.findByRole("region", { name: "Graph" }, { timeout: 8000 });
+    await screen.findByRole("region", { name: "Home" }, { timeout: 20000 });
     expect(screen.queryByRole("group", { name: G })).toBeNull();
-    expect(current().map((b) => b.textContent!.trim())).toEqual(["Graph"]);
-    expect(JSON.parse(sessionStorage.getItem("shipit-factory-nav")!)).toEqual({ flow: "graph", repo: null });
-  }, 12000);
+    expect(current()).toEqual([]);
+    expect(JSON.parse(sessionStorage.getItem("shipit-factory-nav")!)).toEqual({ flow: "home", repo: null });
+  }, 30000);
 });
 
 describe("F1.7: the content region", () => {
   it("is named for the page: <Flow> for All repos and Factory pages, <owner/name> · <Flow> for a repo", async () => {
     await load();
-    expect(screen.getByRole("region", { name: "Graph" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
     const name = (el: HTMLElement) => el.getAttribute("aria-label");
     expect(name(openFlow({ flow: "Inbox" }))).toBe("Inbox");
     expect(name(openFlow({ repo: W, flow: "Graph" }))).toBe(`${W} · Graph`);
@@ -213,7 +213,7 @@ describe("F1.7: the content region", () => {
 describe("F2.1: Graph for a repo", () => {
   it("shows only that repo's rows, All repos shows every row, and the repo dropdown is gone", async () => {
     await load();
-    const all = within(screen.getByRole("region", { name: "Graph" }));
+    const all = within(openFlow({ flow: "Graph" }));
     expect(all.getByText("#7 Dark mode")).toBeTruthy();
     expect(all.getByText("#4 Sync")).toBeTruthy();
     expect(all.queryByRole("combobox")).toBeNull();
@@ -295,7 +295,7 @@ describe("F2.3: a draft stays with its repo", () => {
 });
 
 describe("F3.2: a new token after a restart starts at the beginning", () => {
-  it("shows All repos > Graph, with no Terminal kept from before, once the new URL's token is taken", async () => {
+  it("shows Home, with no Terminal kept from before, once the new URL's token is taken", async () => {
     await load();
     openFlow({ repo: G, flow: "Terminal" });
     await within(screen.getByRole("region", { name: `${G} · Terminal` })).findByRole("combobox", { name: "Folder" });
@@ -307,7 +307,7 @@ describe("F3.2: a new token after a restart starts at the beginning", () => {
     window.location.hash = "#token=ab";
     await act(async () => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
     await screen.findByRole("group", { name: "Factory" });
-    expect(screen.getByRole("region", { name: "Graph" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Home" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: `${G} · Terminal` })).toBeNull();
     view.unmount();
     window.history.replaceState(null, "", "/");

@@ -22,6 +22,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/");
   sessionStorage.setItem(TOKEN_KEY, "old");
+  sessionStorage.setItem("shipit-factory-nav", JSON.stringify({ flow: "graph", repo: null })); // Home is the default now; these tests read the Graph.
 });
 afterEach(() => {
   cleanup();
@@ -86,7 +87,8 @@ describe("F1.7: the factory restarted", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(fetch.mock.calls[2]).toEqual(["/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } })]);
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    // A restart starts again at Home (requests-sidebar F5.2): the Graph shows the state.
+    expect(within(openFlow({ flow: "Graph" })).getByText("No requests yet.")).toBeTruthy();
   });
 
   it("opening the new URL in the same tab (only the fragment changes, no reload) takes its token and shows the state", async () => {
@@ -104,7 +106,8 @@ describe("F1.7: the factory restarted", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText("No requests yet.")).toBeTruthy();
+    // A restart starts again at Home (requests-sidebar F5.2): the Graph shows the state.
+    expect(within(openFlow({ flow: "Graph" })).getByText("No requests yet.")).toBeTruthy();
     expect(fetch).toHaveBeenLastCalledWith("/api/state", expect.objectContaining({ headers: { "X-Shipit-Token": "beef" } }));
     expect(sessionStorage.getItem(TOKEN_KEY)).toBe("beef");
     expect(window.location.hash).toBe("");

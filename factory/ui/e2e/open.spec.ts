@@ -2,6 +2,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openFlow } from "./openFlow.ts";
 import { createHarness, type Harness } from "../../e2e/harness/index.ts";
 
 const DONE = "DONE: PR https://github.com/acme/widget/pull/9; e2e x; review passes 1; fixed/rejected 0/0; shared seams none; demo n/a; deploy merge only";
@@ -46,6 +47,8 @@ test("start prints the UI URL; the Graph shows each request, refreshes, and the 
     await expect.poll(() => page.url()).toBe(`${origin}/`);
     expect(await page.evaluate(() => sessionStorage.getItem("shipit-token"))).toBe(token);
 
+    // Home is the first page (requests-sidebar F2.5): open the Graph.
+    await openFlow(page, { flow: "Graph" }, { timeout: 15_000 });
     const graph = page.getByRole("region", { name: "Graph", exact: true });
     const row7 = graph.getByRole("listitem").filter({ hasText: "#7 Dark mode" });
     const row8 = graph.getByRole("listitem").filter({ hasText: "#8 Export to CSV" });
