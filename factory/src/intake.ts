@@ -1,5 +1,6 @@
 // Intake (F1): turns the owner's request into an issue labelled request, which the queue then
 // claims like a ready issue. `shipit-factory request` calls it, and part 3's UI will too.
+import { imagesSection, type ImageLine } from "./attachments.ts";
 import type { FactoryConfig } from "./config.ts";
 import type { GitHub } from "./github.ts";
 import { isModelName } from "./models.ts";
@@ -13,10 +14,14 @@ export interface RequestInput { repo: string; title: string; text: string; build
 
 export type RequestOutcome = { ok: true; number: number; url: string } | { ok: false; reason: string };
 
-/** The issue body: the Models line first (models.ts reads the first one), then the text under `## Request`. */
-export function requestBody(text: string, buildModel?: string): string {
+/**
+ * The issue body: the Models line first (models.ts reads the first one), then the text under `## Request`, then, with
+ * images, the `## Images` section (images F1.2), last so that its parser finds it after any the text has.
+ */
+export function requestBody(text: string, buildModel?: string, images: ImageLine[] = []): string {
   const models = buildModel === undefined ? "" : `Models: build ${buildModel}\n\n`;
-  return `${models}## Request\n\n${text.trimEnd()}\n`;
+  const section = images.length === 0 ? "" : `\n${imagesSection(images)}`;
+  return `${models}## Request\n\n${text.trimEnd()}\n${section}`;
 }
 
 /**
