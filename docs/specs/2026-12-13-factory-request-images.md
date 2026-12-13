@@ -1,6 +1,6 @@
 # Factory: images on a request
 
-- Status: draft (revision 2: images now upload with `gh --attach`. Revision 1 was approved on 2026-12-13 and stored them on a `shipit-attachments` branch; none of it was built)
+- Status: approved (2026-12-13), revision 2: `gh --attach` (revision 1, a `shipit-attachments` branch, was approved earlier the same day and never built)
 - Tracker: #147
 - Areas:
   - the form: `factory/ui/src/NewRequest.tsx`, `factory/ui/src/lib/api.ts`

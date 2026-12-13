@@ -1,6 +1,6 @@
 # Factory: images on a request: slice plan
 
-- Status: draft (revision 2, for spec revision 2: `gh --attach`. Revision 1 was approved on 2026-12-13; none of it was built)
+- Status: approved (2026-12-13), revision 2: `gh --attach` (revision 1, a `shipit-attachments` branch, was approved earlier the same day and never built)
 - Spec: [docs/specs/2026-12-13-factory-request-images.md](../specs/2026-12-13-factory-request-images.md)
 - Parent: #147
 - Cost: $unknown · model claude-opus-5-5 · review claude-opus-5-5 · generated 2026-12-13
