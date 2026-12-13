@@ -250,3 +250,42 @@ describe("images on the New request form", () => {
     expect(screen.getByRole("status").textContent).toContain("remove the label to start the run.");
   });
 });
+
+describe("images on the New request form, while reading and sending", () => {
+  it("images F1.4: an image added while a request is being sent stays for the next one; only the sent ones clear", async () => {
+    let answer: (r: Response) => void = () => {};
+    const fetch = vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    vi.stubGlobal("fetch", fetch);
+    await open();
+    await pick(image("sent.png", 1));
+    type("Title", "T");
+    type("Request", "x");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); });
+    await act(async () => { fireEvent.paste(screen.getByLabelText("Title"), { clipboardData: { files: [image("later.png", 2)] } }); });
+    await waitFor(() => expect(thumbnails()).toHaveLength(2));
+    await act(async () => { answer(new Response(JSON.stringify({ number: 12, url: "u" }), { status: 201 })); });
+    await waitFor(() => expect(screen.getByRole("link", { name: "#12" })).toBeTruthy());
+    expect(thumbnails().map((t) => t.getAttribute("alt"))).toEqual(["later.png"]);
+  });
+
+  it("images F1.1: a file that can't be read is named, and the others from the same drop are kept, until a request is created", async () => {
+    const real = FileReader.prototype.readAsDataURL;
+    vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementation(function (this: FileReader, blob: Blob) {
+      if ((blob as File).name === "bad.png") { setTimeout(() => this.onerror?.(new ProgressEvent("error") as ProgressEvent<FileReader>)); return; }
+      real.call(this, blob);
+    });
+    stubApi([{ status: 502, body: { error: "gh: boom" } }, { status: 201, body: { number: 12, url: "u" } }]);
+    await open();
+    await act(async () => { fireEvent.drop(imagesField(), { dataTransfer: { files: [image("a.png", 1), image("bad.png", 2), image("c.png", 3)] } }); });
+    await waitFor(() => expect(thumbnails().map((t) => t.getAttribute("alt"))).toEqual(["a.png", "c.png"]));
+    expect(imagesField().textContent).toContain("Couldn't read bad.png");
+    type("Title", "T");
+    type("Request", "x");
+    await submit();
+    // A failed send keeps the message, so the owner still knows that image isn't in the request.
+    expect(imagesField().textContent).toContain("Couldn't read bad.png");
+    await submit();
+    expect(imagesField().textContent).not.toContain("Couldn't read bad.png");
+    vi.restoreAllMocks();
+  });
+});

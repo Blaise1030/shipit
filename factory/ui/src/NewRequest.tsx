@@ -45,16 +45,17 @@ export function NewRequest({ repo, token, onCreated, onRejected }: { repo: strin
   const nextId = useRef(0);
   const update = (next: Added[]) => { latest.current = next; setImages(next); };
 
+  // A file that can't be read is named here and left out; the others from the same pick, drop or paste are kept.
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const add = (files: FileList | File[] | null | undefined) => {
     const list = [...(files ?? [])];
     if (list.length === 0) return;
     reading.current = reading.current.then(async () => {
-      try {
-        const read = await Promise.all(list.map(async (f) => ({ id: nextId.current++, name: f.name, dataUrl: await readAsDataUrl(f) })));
-        update([...latest.current, ...read]);
-      } catch (err) {
-        setError((err as Error).message);
-      }
+      const results = await Promise.allSettled(list.map(readAsDataUrl));
+      const read = results.flatMap((r, i) => (r.status === "fulfilled" ? [{ id: nextId.current++, name: list[i]!.name, dataUrl: r.value }] : []));
+      const failed = results.flatMap((r, i) => (r.status === "rejected" ? [list[i]!.name] : []));
+      update([...latest.current, ...read]);
+      if (failed.length) setUnreadable((u) => [...u, ...failed]);
     });
   };
   const remove = (id: number) => update(latest.current.filter((i) => i.id !== id));
@@ -76,7 +77,8 @@ export function NewRequest({ repo, token, onCreated, onRejected }: { repo: strin
     setError(null);
     try {
       await reading.current;
-      const sent = latest.current.map((i) => ({ name: i.name, data: i.dataUrl.slice(i.dataUrl.indexOf(",") + 1) }));
+      const sending = latest.current;
+      const sent = sending.map((i) => ({ name: i.name, data: i.dataUrl.slice(i.dataUrl.indexOf(",") + 1) }));
       const out = await postRequest(token, {
         repo, title, text, ...(model === REPO_DEFAULT ? {} : { buildModel: model }), ...(sent.length ? { images: sent } : {}),
       });
@@ -84,7 +86,9 @@ export function NewRequest({ repo, token, onCreated, onRejected }: { repo: strin
       setCreated(out);
       setTitle("");
       setText("");
-      update([]);
+      // Only the images sent: one added while this request was on its way stays for the next.
+      update(latest.current.filter((i) => !sending.includes(i)));
+      setUnreadable([]);
       onCreated();
     } catch (err) {
       if (err instanceof TokenRejected) return onRejected();
@@ -116,6 +120,7 @@ export function NewRequest({ repo, token, onCreated, onRejected }: { repo: strin
             onChange={(e) => { add(e.target.files); e.target.value = ""; }}
           />
           <FieldDescription>Choose, drop or paste screenshots and mockups.</FieldDescription>
+          {unreadable.length > 0 && <FieldError>Couldn't read {unreadable.join(", ")}: add it again.</FieldError>}
           {images.length > 0 && (
             <ul className="flex flex-wrap gap-3">
               {images.map((i) => (
