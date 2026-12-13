@@ -55,7 +55,7 @@ const HEADERS = {
  * inline styles, so styles may be inline; scripts may not (`script-src` falls back to `default-src 'self'`).
  */
 function contentSecurityPolicy(hosts: string[]): string {
-  return `default-src 'self'; connect-src 'self' ${hosts.map((h) => `ws://${h}`).join(" ")}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+  return `default-src 'self'; img-src 'self' data:; connect-src 'self' ${hosts.map((h) => `ws://${h}`).join(" ")}; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 }
 
 /** Compares in constant time, so the answer's timing says nothing about how much of a guess was right. */

@@ -269,6 +269,32 @@ describe("the UI server", () => {
     expect(JSON.parse(changed.body)).toMatchObject({ rows: [{ issue: 7 }] });
   });
 
+  it("images: POST /api/requests takes a body up to 36 MB (5 images of 5 MB in base64), other routes keep 256 KB", async () => {
+    const { github, calls } = countingGitHub();
+    const port = await serve(factory(github));
+    // Each on its own connection: the server stops reading a body that's too big, so that connection is done.
+    const t = { "X-Shipit-Token": TOKEN, "Content-Type": "application/json", Connection: "close" };
+    const request = (data: string) => JSON.stringify({ repo: "acme/widget", title: "T", text: "x", images: [{ name: "x.svg", data }] });
+    // 2 MB reaches the image checks (400 naming the image), not the size limit; nothing reaches GitHub.
+    const checked = await get(port, "/api/requests", t, "POST", request(Buffer.alloc(1_500_000, 0x20).toString("base64")));
+    expect(checked.status).toBe(400);
+    expect(JSON.parse(checked.body)).toEqual({ error: "x.svg: not a PNG, JPEG, GIF or WebP image" });
+    // Just under 36 MB reaches the checks too.
+    expect((await get(port, "/api/requests", t, "POST", request("A".repeat(36 * 1024 * 1024 - 1024)))).status).toBe(400);
+    // Over it, the server answers 413 and stops reading, so the client may see the reset before the answer.
+    const over = await get(port, "/api/requests", t, "POST", request("A".repeat(37 * 1024 * 1024))).then((r) => r.status, (err: Error) => err.message);
+    expect([413, "read ECONNRESET", "write EPIPE"]).toContain(over);
+    expect((await get(port, "/api/actions", t, "POST", JSON.stringify({ repo: "acme/widget", issue: 7, action: "answer", text: "x".repeat(300_000) }))).status).toBe(413);
+    expect(calls()).toBe(0);
+  }, 30_000);
+
+  it("images F1.1: the page may show the form's thumbnails as data: images, and nothing else changes", async () => {
+    const port = await serve(factory(countingGitHub().github));
+    const csp = String((await get(port, "/")).headers["content-security-policy"]);
+    expect(csp.split(";").map((d) => d.trim())).toContain("img-src 'self' data:");
+    expect(csp).toContain("default-src 'self';");
+  });
+
   it("POST /api/actions: behind the token, Host and Origin checks; JSON only; answers what the action did, and the next state shows it pending", async () => {
     const { github, calls } = countingGitHub();
     const f = factory(github);

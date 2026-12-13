@@ -39,6 +39,9 @@ function getState(f: Factory, req: IncomingMessage, res: ServerResponse): void {
 /** The largest body a write takes: an action's text is at most 60,000 characters. */
 const MAX_BODY = 256 * 1024;
 
+/** POST /api/requests takes more (images spec): 5 images of 5 MB are about 33.3 MB in base64, plus room for the JSON. */
+const MAX_REQUEST_BODY = 36 * 1024 * 1024;
+
 class BodyError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -51,14 +54,14 @@ class BodyError extends Error {
  * The request's JSON body. Only `application/json`: a cross-site form can't send it, and a cross-site
  * fetch needs a preflight this server never answers. Too big: 413; not JSON: 400.
  */
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readJson(req: IncomingMessage, max: number): Promise<unknown> {
   const type = (req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
   if (type !== "application/json") throw new BodyError(415, "Content-Type must be application/json");
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new BodyError(413, "body too large");
+    if (size > max) throw new BodyError(413, "body too large");
     chunks.push(chunk);
   }
   try {
@@ -69,9 +72,9 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 /** The body, or null once it has answered 415, 413 or 400 for a body it can't take. */
-async function bodyOf(req: IncomingMessage, res: ServerResponse): Promise<{ body: unknown } | null> {
+async function bodyOf(req: IncomingMessage, res: ServerResponse, max = MAX_BODY): Promise<{ body: unknown } | null> {
   try {
-    return { body: await readJson(req) };
+    return { body: await readJson(req, max) };
   } catch (err) {
     if (err instanceof BodyError) {
       json(res, err.status, { error: err.message });
@@ -121,9 +124,9 @@ async function postAction(f: Factory, req: IncomingMessage, res: ServerResponse)
   json(res, reply.status, reply.body);
 }
 
-/** POST /api/requests (F4, terminal F1): 201 with the new issue's number and link, 400, 422 or 502. */
+/** POST /api/requests (F4, terminal F1, images): 201 with the new issue's number and link, 400, 422 or 502; 413 over 36 MB. */
 async function postRequest(f: Factory, req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const got = await bodyOf(req, res);
+  const got = await bodyOf(req, res, MAX_REQUEST_BODY);
   if (got === null) return;
   const reply = await createRequest(f, got.body);
   json(res, reply.status, reply.body);
