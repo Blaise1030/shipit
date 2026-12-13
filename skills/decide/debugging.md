@@ -1,9 +1,6 @@
 # Debugging: root cause before a fix
 
 <!-- From obra/superpowers `systematic-debugging` (MIT, © 2025 Jesse Vincent) -->
-```
-NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST
-```
 
 Use it for any test failure, bug, unexpected behaviour, performance problem or build failure. **Especially** under time pressure, when "just one quick fix" seems obvious, or when a fix already didn't work. Simple bugs have root causes too.
 

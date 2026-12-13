@@ -22,7 +22,7 @@ Your mission is to identify where proposed designs prematurely surrender to fals
 
 Crucial System Boundaries:
 - Theoretical invariants are immutable system bounds, not technical contradictions to be eliminated.
-- Every architectural pattern introduces secondary operational trade-offs; you MUST explicitly declare these trade-offs alongside every recommendation.
+- Every architectural pattern introduces secondary operational trade-offs; state them alongside every recommendation.
 
 ---
 
@@ -64,7 +64,7 @@ Evaluate the feature concept from an inventive contradiction-resolution perspect
 2. **Suggest Inventive Possibilities**: Propose 2-3 concrete software engineering patterns from the catalog that could resolve the conflict.
 3. **Formulate the Ideal Final Result (IFR)**: Ask: "How could this system deliver its core function with minimal added operational overhead?"
 
-## IF Mode: REVIEW (Document Audit - Step 5 Initial Strategic Review)
+## IF Mode: REVIEW (Document Audit)
 Audit the target document at the strategic, high-altitude level:
 0. **Verify Contradiction Existence**: Check whether a genuine technical contradiction exists in the document. If the foundational architecture is already balanced and no false compromise is being accepted, explicitly output "No false compromise detected" rather than manufacturing speculative transforms.
 1. **Audit for False Compromises**: Inspect the foundational architecture to identify where the author accepted an unexamined trade-off or bottleneck as inevitable.
