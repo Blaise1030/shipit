@@ -1,8 +1,8 @@
 # Factory: images on a request: slice plan
 
-- Status: draft
+- Status: approved (2026-12-13)
 - Spec: [docs/specs/2026-12-13-factory-request-images.md](../specs/2026-12-13-factory-request-images.md)
-- Parent: <filed when tracked>
+- Parent: #147
 - Cost: $unknown · model claude-opus-5-5 · review claude-opus-5-5 · generated 2026-12-13
 
 ```mermaid
@@ -13,11 +13,11 @@ flowchart LR
 
 Slices 2 and 3 run in parallel once slice 1 is merged ([branching.md](../conventions/branching.md): no building on unmerged work). Slice 2 touches `runner.ts`, `stages.ts`, `poll.ts`, `queue.ts`, `resume.ts` and `blocked.ts`. The herdr slices (#144–#146) change most of these files too. Whichever merges second rebases onto the other. Neither waits for the other, because both runners pass the run's flags to `claude` the same way.
 
-**Before slice 1 starts:** check that a `blob/…?raw=true` link shows inline in a private repo's issue for a member (spec § Approach, "Not checked yet"). The link form is then settled before slice 1 writes it and slice 2 parses it. If it doesn't show, the spec's fallback link form is used from the start.
+**Link form, checked before slice 1:** the `blob/…?raw=true` form renders as an inline image in a private repo's issue (spec § Approach). Slices 1 and 2 use it.
 
 ## Slice 1: Attach images to a request and see them on the issue (walking skeleton)
 
-- Tracker: <filed when tracked>
+- Tracker: #148
 - Depends on: none
 - Flow: owner adds images to the New request form and sends it → sees the new issue on GitHub with the images in its body
 - Acceptance criteria:
@@ -39,7 +39,7 @@ Slices 2 and 3 run in parallel once slice 1 is merged ([branching.md](../convent
 
 ## Slice 2: The run sees the images
 
-- Tracker: <filed when tracked>
+- Tracker: #149
 - Depends on: 1
 - Flow: the factory starts a run on an issue with images → the agent reads them from disk as part of the request
 - Acceptance criteria:
@@ -58,7 +58,7 @@ Slices 2 and 3 run in parallel once slice 1 is merged ([branching.md](../convent
 
 ## Slice 3: Refused images and failed pushes
 
-- Tracker: <filed when tracked>
+- Tracker: #150
 - Depends on: 1
 - Flow: owner adds an image the factory won't take, or sends while a push fails or races another → sees which image and why, and nothing half-made
 - Acceptance criteria:

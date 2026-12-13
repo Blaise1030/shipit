@@ -1,7 +1,7 @@
 # Factory: images on a request
 
-- Status: approved (2026-12-13); F4.1 and F4.3 amended at the plan gate (2026-12-13), awaiting the owner
-- Tracker: none yet (filed with the plan)
+- Status: approved (2026-12-13), with the F4.1 and F4.3 amendments of the plan review (approved 2026-12-13)
+- Tracker: #147
 - Areas:
   - the form: `factory/ui/src/NewRequest.tsx`, `factory/ui/src/lib/api.ts`
   - the request API: `factory/src/requests.ts`, `factory/src/api.ts` (its body limit), `factory/src/intake.ts` (the issue body)
@@ -94,7 +94,7 @@ interface RequestBody { repo: string; title: string; text: string; buildModel?: 
 Images: /Users/<you>/.shipit/logs/<owner>-<repo>/issue-<n>.images/<sha256>.png, …   (CHANGED: a new prompt line)
 ```
 
-**Not checked yet:** that a `blob/…?raw=true` link shows inline in a private repo's issue for its members. Slice 1 checks this on a private repo before anything else. If it doesn't show, the link becomes the image's page on GitHub (no `?raw=true`), and the agent is unaffected.
+**Checked (2026-12-13, a throwaway private repo):** GitHub renders a `blob/…?raw=true` link in a private repo's issue as an inline `<img>` with that same `src` (not proxied), so a member's browser loads it with their GitHub session. Without a login the link answers 404. Not yet seen in a logged-in browser: the owner was asked to confirm. If it ever doesn't show, the link becomes the image's page on GitHub (no `?raw=true`), and the agent is unaffected.
 
 **Security:** images come only from the token holder through the form (`server.ts` checks the token, Host and Origin). The type comes from the bytes, SVG is refused, and file names never become paths. A run reads only content-addressed files from its own repo's attachments branch, and checks each hash. The PR runs `/security-review`, as every `factory/` PR does.
 
