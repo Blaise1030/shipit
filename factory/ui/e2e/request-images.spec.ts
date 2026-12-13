@@ -15,7 +15,7 @@ const LINK = /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}$/;
 // Tiny real images; a trailing byte tells two PNGs apart (decoders ignore it).
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const png = (n: number) => Buffer.concat([PNG, Buffer.from([n])]);
-const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0xff, 0xd9]);
+const JPEG = Buffer.from("/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYzLjI0LjEwMAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABMAAEBAAAAAAAAAAAAAAAAAAAABgEBAQAAAAAAAAAAAAAAAAAABgcQAQAAAAAAAAAAAAAAAAAAAAARAQAAAAAAAAAAAAAAAAAAAAD/wAARCAACAAIDASIAAhEAAxEA/9oADAMBAAIRAxEAPwCLAE1/f//Z", "base64");
 const GIF = Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64");
 
 interface Picked { name: string; mimeType: string; buffer: Buffer }
@@ -78,6 +78,8 @@ test("images picked, dropped and pasted reach the issue through gh --attach; a f
     for (const name of ["login-bug.png", "unused.png", "mockup.jpg", "spinner.gif"]) {
       await expect(images.getByRole("img", { name })).toBeVisible();
       await expect(images.getByText(name, { exact: true })).toBeVisible();
+      // The thumbnail shows the image itself, not a broken image's alt text.
+      await expect.poll(() => images.getByRole("img", { name }).evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
     }
     await images.getByRole("button", { name: "Remove unused.png" }).click();
     await expect(images.getByRole("img")).toHaveCount(3);

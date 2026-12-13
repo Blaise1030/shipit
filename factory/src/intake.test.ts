@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseImages, type CheckedImage } from "./attachments.ts";
+import type { CheckedImage } from "./attachments.ts";
 import { DEFAULT_LABELS, type FactoryConfig } from "./config.ts";
 import type { BodyFile, GitHub } from "./github.ts";
-import { requestBody, submitRequest, type IntakeDeps } from "./intake.ts";
+import { submitRequest, type IntakeDeps } from "./intake.ts";
 
 const LABELS = { ...DEFAULT_LABELS, request: "q:request", ready: "q:ready", blocked: "q:blocked" };
 const cfg = { labels: LABELS, repos: [{ github: "acme/widget", path: "/src/widget" }] } as FactoryConfig;
@@ -61,7 +61,6 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 2]);
 const images: CheckedImage[] = [{ alt: "login bug.png", ext: "png", bytes: PNG }, { alt: "mockup.jpg", ext: "jpg", bytes: JPEG }];
 const withImages = { repo: "acme/widget", title: "Fix login", text: "The error overlaps.", images };
-const LINK = /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}$/;
 
 describe("submitRequest", () => {
   it("F1.1: creates an issue titled <t> in the repo, labelled request, with <text> under ## Request, and returns its URL", async () => {
@@ -129,18 +128,14 @@ describe("submitRequest", () => {
 
 describe("submitRequest with images", () => {
   it("F1.2: writes each image as <n>.<ext> and a body file with ## Images after ## Request into one folder, and creates the issue from it with --attach", async () => {
-    const { d, created, uploads } = deps();
+    const { d, uploads } = deps();
     await submitRequest(cfg, withImages, d);
     expect(uploads).toHaveLength(1);
     const u = uploads[0]!;
     expect(isAbsolute(u.file) && basename(u.file)).toBe("body.md");
     expect(u.attach.map((f) => [dirname(f), basename(f)])).toEqual([[dirname(u.file), "1.png"], [dirname(u.file), "2.jpg"]]);
     expect(u.bytes).toEqual([PNG, JPEG]);
-    expect(u.bodyFile).toBe(requestBody("The error overlaps.", undefined, [{ alt: "login bug.png", link: "./1.png" }, { alt: "mockup.jpg", link: "./2.jpg" }]));
     expect(u.bodyFile).toBe("## Request\n\nThe error overlaps.\n\n## Images\n\n![login bug.png](./1.png)\n![mockup.jpg](./2.jpg)\n");
-    // gh rewrote each reference to its attachment link, in the order added.
-    expect(parseImages(created[0]!.body).map((l) => l.alt)).toEqual(["login bug.png", "mockup.jpg"]);
-    expect(parseImages(created[0]!.body).every((l) => LINK.test(l.link))).toBe(true);
   });
 
   it("F1.2: removes the folder once the issue is created, and when creating it fails", async () => {
@@ -218,7 +213,7 @@ describe("submitRequest with images", () => {
     }
   });
 
-  it("F2.2: refuses an unwatched repo before writing or uploading anything", async () => {
+  it("the repo check: refuses an unwatched repo before writing or uploading anything", async () => {
     const { d, uploads, created } = deps({ missing: ["q:request"] });
     expect((await submitRequest(cfg, withImages, d)).ok).toBe(false);
     expect(uploads).toEqual([]);

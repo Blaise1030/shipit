@@ -57,7 +57,8 @@ describe("checkImages (F2.2): what POST /api/requests takes", () => {
   });
 
   it("refuses an image over 5 MB and takes one of exactly 5 MB", () => {
-    const at = Buffer.concat([PNG, Buffer.alloc(MAX_IMAGE_BYTES - PNG.length)]);
+    expect(MAX_IMAGE_BYTES).toBe(5 * 1024 * 1024);
+    const at = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024 - PNG.length)]);
     expect(checkImages([{ name: "big.png", data: b64(at) }]).ok).toBe(true);
     expect(checkImages([{ name: "big.png", data: b64(Buffer.concat([at, Buffer.from([0])])) }])).toEqual({ ok: false, error: "big.png: over 5 MB" });
   });
@@ -77,6 +78,11 @@ describe("checkImages (F2.2): what POST /api/requests takes", () => {
   it("no images, or an empty list, is no images (F1.3)", () => {
     expect(checkImages(undefined)).toEqual({ ok: true, images: [] });
     expect(checkImages([])).toEqual({ ok: true, images: [] });
+  });
+
+  it("a valid image's file name becomes safe alt text, so it can't end the alt text or start a link", () => {
+    const out = checkImages([{ name: "a](https://example.com)`\n.png", data: b64(PNG) }]);
+    expect(out).toEqual({ ok: true, images: [{ alt: "a__https___example.com___.png", ext: "png", bytes: PNG }] });
   });
 
   it("the owner's file name becomes safe alt text, in the error too", () => {

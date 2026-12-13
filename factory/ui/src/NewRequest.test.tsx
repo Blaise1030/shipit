@@ -235,6 +235,9 @@ describe("images on the New request form", () => {
     expect(status.textContent).toContain("broken.png");
     expect(status.textContent).not.toContain("works.png");
     expect(status.textContent).toContain("#12 keeps factory:blocked: remove the label to start the run.");
+    // F1.4: the issue was created, so the form clears; sending again would make a second issue.
+    expect(thumbnails()).toEqual([]);
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("");
   });
 
   it("images F1.5: removing blocked failed: shows the reply's message to remove the label", async () => {

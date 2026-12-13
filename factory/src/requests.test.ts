@@ -131,6 +131,13 @@ describe("POST /api/requests with images", () => {
     expect(edits).toEqual([{ add: [], remove: [DEFAULT_LABELS.blocked] }]);
   });
 
+  it("F2.2: a valid image's hostile file name reaches the issue only as safe alt text", async () => {
+    const { f, created } = setup();
+    expect((await createRequest(f, { ...ok, images: [img("a](https://example.com)`\n.png", PNG)] })).status).toBe(201);
+    expect(created[0]!.body).toMatch(/^!\[a__https___example\.com___\.png\]\(https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\)$/m);
+    expect(created[0]!.body).not.toContain("example.com)");
+  });
+
   it("F1.3: no images, or an empty list, answers as today, with a text body and only request", async () => {
     for (const images of [undefined, []]) {
       const { f, created, edits } = setup();
