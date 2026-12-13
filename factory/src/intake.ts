@@ -11,6 +11,10 @@ import { checkRepo, describeState, type HealthDeps } from "./repoHealth.ts";
 
 export interface IntakeDeps extends Omit<HealthDeps, "github"> {
   github: Pick<GitHub, "createIssue" | "missingLabels" | "issue" | "setLabels" | "comment">;
+  /** Where the images' temporary folder goes: the system's by default. */
+  tmpRoot?: string;
+  /** The factory log's warning: why an issue with images stays blocked. */
+  warn?: (message: string) => void;
 }
 
 /** `images`: already checked (attachments.ts's checkImages), in the order the owner added them. */
@@ -83,7 +87,22 @@ function missingImages(images: CheckedImage[], found: ImageLine[]): string[] {
  */
 async function createWithImages(cfg: FactoryConfig, repo: string, input: RequestInput, images: CheckedImage[], deps: IntakeDeps): Promise<RequestOutcome> {
   const { request, blocked } = cfg.labels;
-  const dir = await mkdtemp(join(tmpdir(), "shipit-request-"));
+  const dir = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), "shipit-request-"));
+  // gh reads `--attach <file>#<alt>`, so a '#' in the path would make every upload fail.
+  if (dir.includes("#")) {
+    await rm(dir, { recursive: true, force: true });
+    throw new Error(`the temporary folder ${dir} has a '#', which gh --attach can't take: set TMPDIR to a folder without one`);
+  }
+  // Stays blocked: say why on the issue and in the log, and in the reply (F1.5).
+  const stayBlocked = async (n: number, why: string, comment = why): Promise<string> => {
+    deps.warn?.(`${repo}#${n} keeps ${blocked}: ${why}`);
+    try {
+      await deps.github.comment(repo, n, comment);
+    } catch (err) {
+      deps.warn?.(`${repo}#${n}: commenting failed (${(err as Error).message}), so only this log says why it keeps ${blocked}: ${why}`);
+    }
+    return why;
+  };
   try {
     const files = images.map((img, i) => join(dir, `${i + 1}.${img.ext}`));
     await Promise.all(images.map((img, i) => writeFile(files[i]!, img.bytes)));
@@ -96,24 +115,24 @@ async function createWithImages(cfg: FactoryConfig, repo: string, input: Request
     let missing: string[];
     try {
       missing = missingImages(images, parseImages((await deps.github.issue(repo, n)).body));
-    } catch {
-      return { ok: true, ...created, blocked: `Couldn't read #${n} back to check its images, so it keeps ${blocked}. Check them in GitHub, then remove the label to start the run.` };
+    } catch (err) {
+      return { ok: true, ...created, blocked: await stayBlocked(n, `Couldn't read #${n} back to check its images (${(err as Error).message}), so it keeps ${blocked}. Check them in GitHub, then remove the label to start the run.`) };
     }
 
     if (missing.length > 0) {
       const names = missing.map((m) => `\`${m}\``).join(", ");
-      try {
-        await deps.github.comment(repo, n, `Some images didn't upload: ${names}.\n\nThis issue keeps \`${blocked}\`, so no run starts without them. To add one, edit this issue in GitHub and drop the image into its \`## Images\` section. Then remove \`${blocked}\` to start the run with the images the issue has.`);
-      } catch {
-        // The reply still names them, and the form shows it.
-      }
-      return { ok: true, ...created, missingImages: missing, blocked: `#${n} keeps ${blocked} because some images didn't upload: add them to its ## Images section in GitHub if you want them, then remove the label to start the run.` };
+      const why = await stayBlocked(
+        n,
+        `#${n} keeps ${blocked} because some images didn't upload (${missing.join(", ")}): add them to its ## Images section in GitHub if you want them, then remove the label to start the run.`,
+        `Some images didn't upload: ${names}.\n\nThis issue keeps \`${blocked}\`, so no run starts without them. To add one, edit this issue in GitHub and drop the image into its \`## Images\` section. Then remove \`${blocked}\` to start the run with the images the issue has.`,
+      );
+      return { ok: true, ...created, missingImages: missing, blocked: why };
     }
 
     try {
       await deps.github.setLabels(repo, n, [], [blocked]);
-    } catch {
-      return { ok: true, ...created, blocked: `Removing ${blocked} from #${n} failed, so it stays blocked: remove the label to start the run.` };
+    } catch (err) {
+      return { ok: true, ...created, blocked: await stayBlocked(n, `Removing ${blocked} from #${n} failed (${(err as Error).message}), so it stays blocked: remove the label to start the run.`) };
     }
     return { ok: true, ...created };
   } finally {

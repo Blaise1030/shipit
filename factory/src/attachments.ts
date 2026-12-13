@@ -37,7 +37,8 @@ export function imageType(bytes: Uint8Array): ImageType | null {
  * so it can't end the alt text, start a link or break the line. It is never a path or a `gh` argument.
  */
 export function safeAlt(name: string): string {
-  return name.replace(/[^\p{L}\p{Nd} ._-]/gu, "_");
+  // NFC first: macOS may store "é" as "e" and a combining mark, which isn't a letter on its own.
+  return name.normalize("NFC").replace(/[^\p{L}\p{Nd} ._-]/gu, "_");
 }
 
 const ATTACHMENT_LINK = /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}$/;

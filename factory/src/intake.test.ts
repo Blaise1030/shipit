@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { basename, dirname, isAbsolute } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { CheckedImage } from "./attachments.ts";
@@ -218,5 +220,48 @@ describe("submitRequest with images", () => {
     expect((await submitRequest(cfg, withImages, d)).ok).toBe(false);
     expect(uploads).toEqual([]);
     expect(created).toEqual([]);
+  });
+});
+
+describe("submitRequest with images: what's left on the issue and in the log when it stays blocked", () => {
+  it("F1.5: if the issue can't be read back, it says so on the issue too, and warns", async () => {
+    const { d, github, comments } = deps();
+    const warned: string[] = [];
+    d.warn = (m) => warned.push(m);
+    github.issue = async () => { throw new Error("HTTP 502"); };
+    await submitRequest(cfg, withImages, d);
+    expect(comments).toEqual([{ issue: 7, body: expect.stringMatching(/q:blocked.*remove the label to start the run/) }]);
+    expect(warned).toEqual([expect.stringMatching(/^acme\/widget#7 .*q:blocked/)]);
+  });
+
+  it("F1.5: if removing blocked fails, it says so on the issue too, and warns", async () => {
+    const { d, github, comments } = deps();
+    const warned: string[] = [];
+    d.warn = (m) => warned.push(m);
+    github.setLabels = async () => { throw new Error("HTTP 502"); };
+    await submitRequest(cfg, withImages, d);
+    expect(comments).toEqual([{ issue: 7, body: expect.stringMatching(/q:blocked.*remove the label to start the run/) }]);
+    expect(warned).toEqual([expect.stringMatching(/^acme\/widget#7 .*q:blocked/)]);
+  });
+
+  it("F2.3: if the comment naming the missing images can't be posted, it warns with their names", async () => {
+    const { d, github } = deps({ failUploads: ["2.jpg"] });
+    const warned: string[] = [];
+    d.warn = (m) => warned.push(m);
+    github.comment = async () => { throw new Error("HTTP 502"); };
+    await submitRequest(cfg, withImages, d);
+    expect(warned).toContainEqual(expect.stringMatching(/^acme\/widget#7(?=.*mockup\.jpg)(?=.*HTTP 502)/));
+  });
+
+  it("refuses a temporary folder whose path has '#', which gh --attach reads as the start of alt text, before creating anything", async () => {
+    const { d, created } = deps();
+    const root = mkdtempSync(join(tmpdir(), "a#b-"));
+    try {
+      d.tmpRoot = root;
+      await expect(submitRequest(cfg, withImages, d)).rejects.toThrow(/'#'/);
+      expect(created).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

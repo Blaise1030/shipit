@@ -35,7 +35,7 @@ export async function createRequest(f: Factory, body: unknown): Promise<RequestR
     const out = await submitRequest(
       f.config,
       { repo, title, text, ...(buildModel === undefined ? {} : { buildModel }), images: checked.images },
-      { github: f.github, fetchDefaultTip: f.fetchDefaultTip, readAtCommit: f.readAtCommit },
+      { github: f.github, fetchDefaultTip: f.fetchDefaultTip, readAtCommit: f.readAtCommit, warn: f.warn },
     );
     if (!out.ok) return { status: 422, body: { error: out.reason } };
     const { number, url, missingImages, blocked } = out;

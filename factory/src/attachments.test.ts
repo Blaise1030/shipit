@@ -100,6 +100,10 @@ describe("safeAlt (F2.2)", () => {
     expect(safeAlt("](https://example.com)")).toBe("__https___example.com_");
     expect(safeAlt("../../etc/passwd")).toBe(".._.._etc_passwd");
   });
+
+  it("keeps an accented letter that macOS stores as a letter and a combining mark", () => {
+    expect(safeAlt("re\u0301sume\u0301.png")).toBe("r\u00e9sum\u00e9.png");
+  });
 });
 
 describe("isAttachmentLink", () => {
