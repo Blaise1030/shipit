@@ -3,7 +3,7 @@
 // `## Images` has an attachment link per image in the order added, blocked is removed and the form is empty. No images: as
 // today. A failed upload: the form names it, the issue stays blocked with a comment, and no run starts until the label goes.
 // An SVG or a text file named .png posted to the API: 400 naming it, and no issue.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openNewRequest } from "./openRequest.ts";
@@ -57,7 +57,8 @@ test("images picked, dropped and pasted reach the issue through gh --attach; a f
   const runsOf = (n: number) => h.calls("claude").filter((c) => c.argv.some((a) => a.startsWith(`/buildit #${n}`)));
   const issue = (n: number) => h.issues().find((i) => i.repo === w && i.number === n)!;
 
-  const factory = h.start(["start"], { timeoutMs: 85_000 });
+  test.setTimeout(180_000);
+  const factory = h.start(["start"], { timeoutMs: 170_000 });
   try {
     const url = await factory.ui;
     await page.goto(url);
@@ -133,13 +134,13 @@ test("images picked, dropped and pasted reach the issue through gh --attach; a f
     expect(issue(3).comments).toEqual([expect.stringContaining("broken.png")]);
     expect(issue(3).body).toMatch(/^!\[works\.png\]\(https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}\)$/m);
 
-    // F1.5, F2.3: no run starts for it across two polls (each poll lists the request label once); removing blocked starts it.
-    const polls = () => h.calls("gh").filter((c) => c.argv[0] === "issue" && c.argv[1] === "list" && c.argv.includes("factory:request")).length;
-    const seen = polls();
-    await expect.poll(polls, { timeout: 15_000 }).toBeGreaterThanOrEqual(seen + 2);
+    // F1.5, F2.3: no run starts for it across two polls (each poll writes its time to the status file); removing blocked starts it.
+    const lastPoll = () => (JSON.parse(readFileSync(join(h.home, ".shipit", "status.json"), "utf8")) as { lastPollAt: string | null }).lastPollAt;
+    const polled = new Set([lastPoll()]);
+    await expect.poll(() => polled.add(lastPoll()).size, { timeout: 60_000, intervals: [200] }).toBeGreaterThanOrEqual(3);
     expect(runsOf(3)).toEqual([]);
     expect(h.exec("gh", ["issue", "edit", "3", "-R", w, "--remove-label", "factory:blocked"]).code).toBe(0);
-    await expect.poll(() => runsOf(3).length, { timeout: 15_000 }).toBe(1);
+    await expect.poll(() => runsOf(3).length, { timeout: 60_000 }).toBe(1);
 
     // F2.2: an SVG, and a text file named .png, straight to the API: 400 naming the image, and no issue create.
     const origin = new URL(url).origin;

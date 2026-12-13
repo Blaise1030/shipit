@@ -85,21 +85,31 @@ export async function fetchSettings(token: string): Promise<Settings> {
 
 export interface FieldError { path: string; message: string }
 
-export interface RequestBody { repo: string; title: string; text: string; buildModel?: string }
+/** `images` (images spec): each image's file name and its bytes in base64, in the order added; left out when there are none. */
+export interface RequestBody { repo: string; title: string; text: string; buildModel?: string; images?: { name: string; data: string }[] }
 
 /**
- * POST /api/requests with the token (terminal F1, F4.2). Resolves to the new issue's number and link, or
+ * The created issue. With images, `missingImages` names those whose upload failed (images F2.3), and `blocked` says why the
+ * issue keeps the blocked label and to remove it to start the run (F1.5).
+ */
+export interface Created { number: number; url: string; missingImages?: string[]; blocked?: string }
+
+/**
+ * POST /api/requests with the token (terminal F1, F4.2). Resolves to the new issue, or
  * to the API's own error word for word (F4.4, F4.3). Throws TokenRejected on 401 (F1.7).
  */
-export async function postRequest(token: string, body: RequestBody): Promise<{ number: number; url: string } | { error: string }> {
+export async function postRequest(token: string, body: RequestBody): Promise<Created | { error: string }> {
   const res = await fetch("/api/requests", {
     method: "POST",
     headers: { "X-Shipit-Token": token, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   checkToken(res, token);
-  const reply = (await res.json().catch(() => ({}))) as { number?: number; url?: string; error?: string };
-  if (res.status === 201 && reply.number !== undefined && reply.url !== undefined) return { number: reply.number, url: reply.url };
+  const reply = (await res.json().catch(() => ({}))) as Partial<Created> & { error?: string };
+  if (res.status === 201 && reply.number !== undefined && reply.url !== undefined) {
+    const { number, url, missingImages, blocked } = reply;
+    return { number, url, ...(missingImages?.length ? { missingImages } : {}), ...(blocked ? { blocked } : {}) };
+  }
   return { error: reply.error ?? `POST /api/requests: ${res.status}` };
 }
 
