@@ -38,7 +38,9 @@ function memoryGitHub(issues: FakeIssue[]) {
       const i = find(n);
       i.labels = [...i.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !i.labels.includes(l))];
     },
-    async createIssue(_repo, title, body, labels, parent) {
+    async createIssue(_repo, title, text, labels, parent) {
+      if (typeof text !== "string") throw new Error("questions never attach files");
+      const body = text;
       const number = Math.max(...issues.map((i) => i.number)) + 1;
       created.push({ title, body, labels, parent });
       issues.push(issue(number, labels, { title, body, author: "factory-bot" }));

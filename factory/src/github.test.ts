@@ -71,3 +71,29 @@ describe("repoExists (F2.4)", () => {
     await expect(createGitHub().repoExists("o/n")).rejects.toThrow(/^error connecting to api.github.com$/);
   });
 });
+
+describe("createIssue with a body file and attachments (images F1.2, F2.3)", () => {
+  const files = { file: "/tmp/req-x/body.md", attach: ["/tmp/req-x/1.png", "/tmp/req-x/2.jpg"] };
+
+  it("passes the body file and each attachment as their own absolute path arguments, and the labels together", async () => {
+    const calls = fakeGh(`console.log("https://github.com/o/n/issues/9");`);
+    expect(await createGitHub().createIssue("o/n", "-T", files, ["factory:request", "factory:blocked"])).toEqual({ number: 9, url: "https://github.com/o/n/issues/9" });
+    expect(calls()).toEqual([["issue", "create", "-R", "o/n", "--title=-T", "--body-file", "/tmp/req-x/body.md", "--attach", "/tmp/req-x/1.png", "--attach", "/tmp/req-x/2.jpg", "--label", "factory:request,factory:blocked"]]);
+  });
+
+  it("F2.3: a non-zero exit that still printed the issue's URL is the created issue: some uploads failed", async () => {
+    fakeGh(`console.log("https://github.com/o/n/issues/9"); process.stderr.write("failed to upload 2.jpg\\n"); process.exit(1);`);
+    expect(await createGitHub().createIssue("o/n", "T", files, ["factory:request"])).toEqual({ number: 9, url: "https://github.com/o/n/issues/9" });
+  });
+
+  it("a non-zero exit with no issue URL is a failure", async () => {
+    fakeGh(`process.stderr.write("HTTP 502\\n"); process.exit(1);`);
+    await expect(createGitHub().createIssue("o/n", "T", files, ["factory:request"])).rejects.toThrow(/HTTP 502/);
+  });
+
+  it("F1.3: with a text body, as today: --body=, no --attach, and a non-zero exit fails even with a URL printed", async () => {
+    const calls = fakeGh(`console.log("https://github.com/o/n/issues/9"); process.exit(1);`);
+    await expect(createGitHub().createIssue("o/n", "T", "## Request\n\nx\n", ["factory:request"])).rejects.toThrow();
+    expect(calls()).toEqual([["issue", "create", "-R", "o/n", "--title=T", "--body=## Request\n\nx\n", "--label", "factory:request"]]);
+  });
+});

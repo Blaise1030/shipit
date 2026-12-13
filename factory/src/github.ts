@@ -7,6 +7,9 @@ const run = promisify(execFile);
 /** `author`: the login that opened it, when listed (a deleted account has none). */
 export interface Issue { number: number; title: string; body: string; createdAt: string; labels: string[]; author?: string }
 
+/** A body file and the files `gh issue create --attach` uploads, all absolute paths in one folder the factory made. */
+export interface BodyFile { file: string; attach: string[] }
+
 export interface LinkedPr { url: string; state: "OPEN" | "MERGED" | "CLOSED" }
 
 /**
@@ -29,8 +32,11 @@ export interface GitHub {
   /**
    * Creates an issue in `repo` with each of `labels`: one `gh issue create` call. With `parent`, it
    * then links it as a sub-issue of `parent` (two `gh api` calls). intake.ts and the question step call this.
+   * `body` is the text, or a body file with files to attach (images F1.2): gh uploads each and rewrites the body's
+   * `./<name>` reference to it. Then a non-zero exit that printed the issue's URL is the issue, with the uploads
+   * that worked (F2.3).
    */
-  createIssue(repo: string, title: string, body: string, labels: string[], parent?: number): Promise<{ number: number; url: string }>;
+  createIssue(repo: string, title: string, body: string | BodyFile, labels: string[], parent?: number): Promise<{ number: number; url: string }>;
   /** Links `child` as a sub-issue of `parent`: two `gh api` calls (its id, then the link). */
   addSubIssue(repo: string, parent: number, child: number): Promise<void>;
   /** `parent`'s sub-issues, open and closed: one `gh api` call per 100. */
@@ -94,6 +100,9 @@ const LINKED_PRS = `query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
+/** The URL `gh issue create` prints for the issue it made. */
+const ISSUE_URL = /^https:\/\/\S+\/issues\/\d+$/;
+
 const PR_PRECEDENCE: LinkedPr["state"][] = ["OPEN", "MERGED", "CLOSED"];
 
 async function gh(args: string[]): Promise<string> {
@@ -134,9 +143,22 @@ export function createGitHub(): GitHub & RepoCatalog {
     },
     async createIssue(repo, title, body, labels, parent) {
       // `--flag=value` keeps a title or body that starts with "-" from being read as a flag.
-      const args = ["issue", "create", "-R", repo, `--title=${title}`, `--body=${body}`];
+      const args = ["issue", "create", "-R", repo, `--title=${title}`];
+      // A body file's paths are absolute, made by the factory (images F2.2), so they can't be read as a flag.
+      if (typeof body === "string") args.push(`--body=${body}`);
+      else args.push("--body-file", body.file, ...body.attach.flatMap((f) => ["--attach", f]));
       if (labels.length) args.push("--label", labels.join(","));
-      const url = (await gh(args)).trim().split("\n").at(-1)!;
+      let out: string;
+      try {
+        out = await gh(args);
+      } catch (err) {
+        // Images F2.3: when some uploads fail, gh still creates the issue with the others, prints its URL and exits
+        // non-zero. The caller checks the created body for the images it lacks.
+        const stdout = (err as { stdout?: unknown }).stdout;
+        if (typeof body === "string" || typeof stdout !== "string" || !ISSUE_URL.test(stdout.trim().split("\n").at(-1)!)) throw err;
+        out = stdout;
+      }
+      const url = out.trim().split("\n").at(-1)!;
       const number = /\/issues\/(\d+)$/.exec(url)?.[1];
       if (number === undefined) throw new Error(`gh issue create printed no issue URL: ${url}`);
       if (parent !== undefined) await addSubIssue(repo, parent, Number(number));
