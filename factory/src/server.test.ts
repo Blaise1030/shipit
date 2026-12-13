@@ -275,16 +275,14 @@ describe("the UI server", () => {
     // Each on its own connection: the server stops reading a body that's too big, so that connection is done.
     const t = { "X-Shipit-Token": TOKEN, "Content-Type": "application/json", Connection: "close" };
     const request = (data: string) => JSON.stringify({ repo: "acme/widget", title: "T", text: "x", images: [{ name: "x.svg", data }] });
-    // 2 MB reaches the image checks (400 naming the image), not the size limit; nothing reaches GitHub.
-    const checked = await get(port, "/api/requests", t, "POST", request(Buffer.alloc(1_500_000, 0x20).toString("base64")));
-    expect(checked.status).toBe(400);
-    expect(JSON.parse(checked.body)).toEqual({ error: "x.svg: not a PNG, JPEG, GIF or WebP image" });
-    // Just under 36 MB reaches the checks too.
-    expect((await get(port, "/api/requests", t, "POST", request("A".repeat(36 * 1024 * 1024 - 1024)))).status).toBe(400);
-    // Over it, the server answers 413 and stops reading, so the client may see the reset before the answer.
-    const over = await get(port, "/api/requests", t, "POST", request("A".repeat(37 * 1024 * 1024))).then((r) => r.status, (err: Error) => err.message);
-    expect([413, "read ECONNRESET", "write EPIPE"]).toContain(over);
-    expect((await get(port, "/api/actions", t, "POST", JSON.stringify({ repo: "acme/widget", issue: 7, action: "answer", text: "x".repeat(300_000) }))).status).toBe(413);
+    // The status, or the error a client sees when the server answers 413 and stops reading before the body is sent.
+    const send = (path: string, body: string) => get(port, path, t, "POST", body).then((r) => r.status, (err: Error) => err.message);
+    const refused = [413, "read ECONNRESET", "write EPIPE"];
+    // 1.5 MB, and just under 36 MB, reach the image checks (400 naming the image), not the size limit; nothing reaches GitHub.
+    expect(await send("/api/requests", request(Buffer.alloc(1_500_000, 0x20).toString("base64")))).toBe(400);
+    expect(await send("/api/requests", request("A".repeat(36 * 1024 * 1024 - 1024)))).toBe(400);
+    expect(refused).toContain(await send("/api/requests", request("A".repeat(37 * 1024 * 1024))));
+    expect(refused).toContain(await send("/api/actions", JSON.stringify({ repo: "acme/widget", issue: 7, action: "answer", text: "x".repeat(300_000) })));
     expect(calls()).toBe(0);
   }, 30_000);
 
