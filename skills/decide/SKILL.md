@@ -10,24 +10,11 @@ description: >
 
 ## Evidence before claims
 
-<!-- From obra/superpowers `verification-before-completion` (MIT, © 2025 Jesse Vincent) -->
-```
-NO COMPLETION CLAIMS WITHOUT FRESH VERIFICATION EVIDENCE
-```
+<!-- Adapted from obra/superpowers `verification-before-completion` (MIT, © 2025 Jesse Vincent) -->
 
 If you haven't run the verification command in this message, you cannot claim it passes.
 
-```
-BEFORE claiming any status or expressing satisfaction:
-
-1. IDENTIFY: What command proves this claim?
-2. RUN: Execute the FULL command (fresh, complete)
-3. READ: Full output, check exit code, count failures
-4. VERIFY: Does output confirm the claim?
-   - If NO: State actual status with evidence
-   - If YES: State claim WITH evidence
-5. ONLY THEN: Make the claim
-```
+Before you claim any status, name the command that proves it, run all of it, and read the whole output: the exit code and the failure count. Claim what the output shows, and give it as the evidence.
 
 | Claim | Requires | Not sufficient |
 |---|---|---|

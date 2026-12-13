@@ -19,7 +19,7 @@ Organised by the four governing principles of plain language in ISO 24495-1: the
 <!-- From obra/superpowers `brainstorming` § The Conversation and § Your First Message (MIT, © 2025 Jesse Vincent) -->
 > Be clear and concise. Lead with what matters. Avoid jargon. When you report what you found, give them the most important findings and offer the rest.
 
-- **About 200 words** for a message that confirms a request: echo it back in your own words (what they want, who it's for, why, as far as they've said) so they can see whether you've got its shape, add what you found that bears on it, and say plainly if you found a constraint, a conflict or a cheaper path they may not have considered. End with one line inviting corrections.
+- **Keep it short enough to read in one pass** for a message that confirms a request: echo it back in your own words (what they want, who it's for, why, as far as they've said) so they can see whether you've got its shape, add what you found that bears on it, and say plainly if you found a constraint, a conflict or a cheaper path they may not have considered. End with one line inviting corrections.
 
 ## 2. Findable: let them find it fast
 

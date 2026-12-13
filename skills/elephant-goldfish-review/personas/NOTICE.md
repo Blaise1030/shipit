@@ -10,5 +10,7 @@ Changed here:
   `resources/document_standards/`.
 - `comprehension.md` adds a "readable for a human gate" audit so dense prose
   that hides the behaviour change gets flagged before approval.
+- `zoom_out.md` and `inventive_catalyst.md` state two instructions without
+  all-caps emphasis; `inventive_catalyst.md` drops a reference to a "Step 5".
 
 `test_critic.md` was written for the shipit plugin (not part of Google's bundle), in the same format.
