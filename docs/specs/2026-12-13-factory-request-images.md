@@ -1,6 +1,6 @@
 # Factory: images on a request
 
-- Status: draft
+- Status: approved (2026-12-13); F4.1 and F4.3 amended at the plan gate (2026-12-13), awaiting the owner
 - Tracker: none yet (filed with the plan)
 - Areas:
   - the form: `factory/ui/src/NewRequest.tsx`, `factory/ui/src/lib/api.ts`
@@ -57,9 +57,9 @@ flowchart LR
 ### F4: The run sees the images
 `the factory starts a run on an issue with images → the agent reads them from disk as part of the request`
 
-- F4.1: Given any run whose issue body has a `## Images` section, then before the run starts, the factory copies each image it links into `<logDir>/<owner>-<repo>/issue-<n>.images/`. The run's prompt then has the line `Images: <absolute path>, …`, in the order of the issue body.
+- F4.1: Given any run whose issue body has a `## Images` section, then before the run starts, the factory empties `<logDir>/<owner>-<repo>/issue-<n>.images/` and copies each image it links into it, so the folder holds only those images. The run's prompt then has the line `Images: <absolute path>, …`, in the order of the issue body.
 - F4.2: Given a line in `## Images` that doesn't link to this repo's attachments branch at `images/<sha256>.<ext>`, then the factory ignores it, logs why and never fetches it.
-- F4.3: Given a factory link that can't be read from the branch, or whose bytes don't hash to its name, then the run doesn't start. The issue gets the blocked label and a comment naming the image and the reason, as a failed run does (`blocked.ts`), and removing the label retries it.
+- F4.3: Given a factory link whose file isn't on the branch, or whose bytes don't hash to its name, then the run doesn't start. The issue gets the blocked label and a comment naming the image and the reason, as an unstartable run does (`blocked.ts`'s `blockUnstartable`), and removing the label retries it. Given a fetch of the branch that fails (a network or auth error), then the run doesn't start and the issue isn't blocked: the next poll tries again, as for other failures a retry can fix.
 - F4.4: Given a run with an `Images:` line, then `claude` gets `--add-dir <that folder>`, so the agent reads the images without a permission prompt. It is given no other folder outside the worktree.
 - F4.5: Given the `buildit` and `shipit` skills, then each says that an `Images:` prompt line lists images that are part of the request, to read before starting the work (as each already says for the `Answers:` line).
 
@@ -108,11 +108,7 @@ Images: /Users/<you>/.shipit/logs/<owner>-<repo>/issue-<n>.images/<sha256>.png, 
 
 ## Open questions
 
-The owner chose images on factory requests. These three come from my recommendations, and the owner hasn't confirmed them:
-
-1. **Where images live:** the `shipit-attachments` branch in the request's repo. ➡️ Recommended: it's the only store that both the owner (on GitHub) and the agent (on disk) can see, that works for private repos, and that survives a move.
-2. **Which forms take images:** the New request form only. ➡️ Recommended: that's where a picture starts a piece of work. Answers can come later.
-3. **Limits:** PNG, JPEG, GIF or WebP; at most 5 images; at most 5 MB each. ➡️ Recommended: these cover screenshots and mockups, and keep a request under GitHub's comfortable file sizes.
+None. The owner approved the spec with these recommendations (2026-12-13): images live on the `shipit-attachments` branch of the request's repo; only the New request form takes them; the limits are PNG, JPEG, GIF or WebP, at most 5 images, at most 5 MB each.
 
 ## Release notes
 
