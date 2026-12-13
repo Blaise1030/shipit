@@ -12,7 +12,7 @@ description: >
 
 <!-- Adapted from obra/superpowers `verification-before-completion` (MIT, © 2025 Jesse Vincent) -->
 
-If you haven't run the verification command in this message, you cannot claim it passes.
+If you haven't run the verification command in this session, you cannot claim it passes.
 
 Before you claim any status, name the command that proves it, run all of it, and read the whole output: the exit code and the failure count. Claim what the output shows, and give it as the evidence.
 

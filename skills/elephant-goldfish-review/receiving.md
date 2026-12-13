@@ -14,6 +14,8 @@ Read all of the feedback before acting on any of it. Restate each item in your o
 
 If any item is unclear, ask about it before implementing any item: items may be related, and a partial understanding leads to a wrong implementation.
 
+Under an orchestrator (its prompt says not to ask the human), don't ask: treat an unclear or unverifiable item as contested, reply with what is unclear, and leave it for the human.
+
 The human says "Fix 1–6"; you understand 1, 2, 3 and 6.
 - ❌ Implement 1, 2, 3, 6 now, ask about 4 and 5 later.
 - ✅ "I understand items 1, 2, 3 and 6. Need clarification on 4 and 5 before proceeding."
