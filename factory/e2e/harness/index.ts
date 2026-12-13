@@ -2,6 +2,7 @@
 // fake `gh` and `claude` first on PATH, and `shipit-factory` linked the way
 // `npm link` would. Every fake records each call to <root>/calls/<name>.jsonl.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
@@ -88,6 +89,10 @@ export interface Harness {
    * one in `exists`, else fails like gh does for a missing repo. `listError` makes every `gh repo list` fail with that message.
    */
   setGithubRepos(github: FakeGithub): void;
+  /** Makes the fake `gh issue create --attach` fail to upload any file with one of these contents (images spec F2.3). */
+  failUploads(contents: Uint8Array[]): void;
+  /** What `gh issue create --attach` uploaded so far: each attachment link and the bytes it holds. */
+  attachments(): Record<string, Buffer>;
   /**
    * Another local clone with its own bare origin, holding `files` in one commit on `main`, pushed.
    * Returns the clone's path.
@@ -179,7 +184,7 @@ const DEFAULT_REPO_LABELS = [
   "factory:answered", "factory:awaiting-approval", "factory:approved", "factory:changes-requested",
 ];
 
-function fakeGh(log: string, state: string, labelState: string, permState: string, githubState: string): string {
+function fakeGh(log: string, state: string, labelState: string, permState: string, githubState: string, uploadState: string, attachmentsDir: string): string {
   return `#!/usr/bin/env node
 ${RECORD(log)}
 const fs = require("node:fs");
@@ -246,15 +251,34 @@ if (args[0] === "issue" && args[1] === "list") {
   issue.labels = [...new Set([...issue.labels.filter((l) => !remove.includes(l)), ...list("--add-label")])];
   fs.writeFileSync(${state}, JSON.stringify(state));
 } else if (args[0] === "issue" && args[1] === "create") {
-  // gh issue create -R <repo> --title <t> --body <b> --label <a,b>: the next number in the repo, its URL printed.
+  // gh issue create -R <repo> --title <t> (--body <b> | --body-file <f>) [--attach <file>]… --label <a,b>: the next number in
+  // the repo, its URL printed. Like gh 2.99+, each --attach is uploaded (its bytes kept under <fixtures>/attachments/<id>), and a
+  // body reference to it, relative to the body file's folder (\`](./1.png)\`), becomes its attachment link. An upload whose bytes'
+  // sha256 failUploads() named fails: its reference stays, the issue is still created, its URL printed, and gh exits 1.
   const flag = (name) => args.find((a) => a.startsWith(name + "="))?.slice(name.length + 1) ?? values(name)[0];
   const title = flag("--title");
-  const body = flag("--body");
+  const bodyFile = flag("--body-file");
+  let body = bodyFile === undefined ? flag("--body") : fs.readFileSync(bodyFile, "utf8");
   if (title === undefined || body === undefined) { process.stderr.write("fake gh: issue create needs --title and --body\\n"); process.exit(1); }
+  const path = require("node:path");
+  const crypto = require("node:crypto");
+  const uploads = fs.existsSync(${uploadState}) ? JSON.parse(fs.readFileSync(${uploadState}, "utf8")) : { fail: [] };
+  const failed = [];
+  for (const file of values("--attach")) {
+    const bytes = fs.readFileSync(file);
+    const ref = "](./" + path.relative(path.dirname(bodyFile ?? process.cwd()), file) + ")";
+    if (uploads.fail.includes(crypto.createHash("sha256").update(bytes).digest("hex"))) { failed.push(path.basename(file)); continue; }
+    const id = crypto.randomUUID();
+    fs.mkdirSync(${attachmentsDir}, { recursive: true });
+    fs.writeFileSync(path.join(${attachmentsDir}, id), bytes);
+    const link = "https://github.com/user-attachments/assets/" + id;
+    body = body.includes(ref) ? body.replaceAll(ref, "](" + link + ")") : body + "\\n" + link + "\\n";
+  }
   const number = Math.max(0, ...state.issues.filter((i) => i.repo === repo).map((i) => i.number)) + 1;
   state.issues.push({ repo, number, title, body, createdAt: new Date().toISOString(), labels: list("--label"), author: "factory-bot" });
   fs.writeFileSync(${state}, JSON.stringify(state));
   process.stdout.write("https://github.com/" + repo + "/issues/" + number + "\\n");
+  if (failed.length) { process.stderr.write("failed to upload " + failed.join(", ") + "\\n"); process.exit(1); }
 } else if (args[0] === "issue" && args[1] === "comment") {
   const issue = state.issues.find((i) => i.repo === repo && i.number === Number(args[2]));
   if (!issue) { process.stderr.write("fake gh: no issue " + repo + "#" + args[2] + "\\n"); process.exit(1); }
@@ -466,6 +490,8 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
   const ghLabels = join(fixturesDir, "gh-labels.json");
   const ghPermissions = join(fixturesDir, "gh-permissions.json");
   const ghGithub = join(fixturesDir, "gh-github.json");
+  const ghUploads = join(fixturesDir, "gh-uploads.json");
+  const attachmentsDir = join(fixturesDir, "attachments");
   const claudeRunning = join(root, "running");
   const claudePeakFile = join(callsDir, "claude-peak.txt");
   mkdirSync(claudeRunning);
@@ -492,7 +518,7 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
 
   const fakes = {
     claude: fakeClaude(JSON.stringify(join(callsDir, "claude.jsonl")), JSON.stringify(fixturesDir), JSON.stringify(claudeRunning), JSON.stringify(claudePeakFile)),
-    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels), JSON.stringify(ghPermissions), JSON.stringify(ghGithub)),
+    gh: fakeGh(JSON.stringify(join(callsDir, "gh.jsonl")), JSON.stringify(ghState), JSON.stringify(ghLabels), JSON.stringify(ghPermissions), JSON.stringify(ghGithub), JSON.stringify(ghUploads), JSON.stringify(attachmentsDir)),
   };
   for (const [name, script] of Object.entries(fakes)) {
     const path = join(binDir, name);
@@ -589,6 +615,9 @@ export function createHarness(opts: HarnessOptions = {}): Harness {
       writeFileSync(ghPermissions, JSON.stringify({ ...repos, [repoName]: users }));
     },
     setGithubRepos: (github) => writeFileSync(ghGithub, JSON.stringify(github)),
+    failUploads: (contents) => writeFileSync(ghUploads, JSON.stringify({ fail: contents.map((c) => createHash("sha256").update(c).digest("hex")) })),
+    attachments: () =>
+      Object.fromEntries((existsSync(attachmentsDir) ? readdirSync(attachmentsDir) : []).map((id) => [`https://github.com/user-attachments/assets/${id}`, readFileSync(join(attachmentsDir, id))])),
     addRepo,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
   };
