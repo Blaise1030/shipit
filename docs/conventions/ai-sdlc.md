@@ -17,10 +17,10 @@ How a feature goes from idea to release when agents do the work, with the `/ship
 | Commit and PR format, tracker linking, how a PR requests review | [git.md](git.md) |
 | Required checks and known-flaky tests | [verification.md](verification.md) |
 | Tests and end-to-end location | [testing.md](testing.md) |
-| Area conventions | [README.md](../../README.md) for the plugin layout; [factory/AGENTS.md](../../factory/AGENTS.md) for the factory |
+| Area conventions | [README.md](../../README.md) for the plugin layout |
 | Owners and shared seams | One owner (Blaise1030) for every path. No shared seams |
 | Code review | `elephant-goldfish-review` skill, then `/code-review` |
-| Security | `/security-review` on every PR that touches `factory/` |
+| Security | not set (it covered only `factory/`, now removed) |
 | Release checklist | Release section below |
 | Deployment: how changes reach production, and in what order | Merging to `main` deploys: the plugin marketplace installs from GitHub |
 

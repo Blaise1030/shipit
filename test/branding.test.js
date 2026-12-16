@@ -44,7 +44,7 @@ test("the old commands stay as deprecated aliases for the new skills", () => {
   }
 });
 
-test("routing, readme and factory prompts use the new names", () => {
+test("routing and readme use the new names", () => {
   const hook = read("hooks/session-start.sh");
   assert.match(hook, /\bshipit\b/);
   assert.match(hook, /\bbuildit\b/);
@@ -55,8 +55,4 @@ test("routing, readme and factory prompts use the new names", () => {
   assert.match(readme, /\/shipit/);
   assert.match(readme, /\/buildit/);
   assert.match(readme, /\/showit/);
-
-  const stages = read("factory/src/stages.ts");
-  assert.match(stages, /\/shipit \$\{stage\}/);
-  assert.match(stages, /\/buildit #/);
 });
