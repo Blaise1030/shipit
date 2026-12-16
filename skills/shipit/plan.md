@@ -40,7 +40,7 @@ Present the plan, with the criteria coverage list, the goldfish findings and the
 
 ## Track
 
-Use the project's tracker. If the project doesn't name one, ask. Under an orchestrator, track with the changes in SKILL.md § Under an orchestrator (the prompt's issue is the parent, slices matched by title, the slice marker, the prompt's labels) and end `TRACKED:`.
+Use the project's tracker. If the project doesn't name one, ask. Under an orchestrator, track with the changes in SKILL.md § Under an orchestrator (the prompt's issue is the parent, slices matched by title, the prompt's slice marker if it names one, the prompt's labels) and end `TRACKED:`.
 
 1. **Parent item:** the feature name, linking the spec and the plan.
 2. **One item per slice,** linked to the parent the way the tracker links child work: on GitHub, a **sub-issue** of the parent (`gh api -X POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<the child's numeric id, not its number>`), in slice order. Don't also list the slices as a checklist in the parent's body: the sub-issue list is the one view of progress. The body is the slice section copied as written, then the definition of done, then `Blocked by: <ids>`. Give the project's ready label only to slices with no open blockers. With more than one repo, the repo items are tracked and labelled instead ([workspace.md](workspace.md) § Track).

@@ -84,7 +84,7 @@ When it's too big, say which of these applies (`→ too big, stopping: <reason>`
 
 **2. Is the expected outcome clear?** You must be able to write each acceptance criterion as Given/When/Then, with an outcome a test can check. If the item has criteria, read them back and check. If they're missing, vague ("works well", "handles errors", "faster") or say what to build but not what should happen, propose criteria as Given/When/Then for the human to confirm or correct, and start building only once they confirm. Don't guess an outcome.
 
-**Under an orchestrator.** An orchestrator calls buildit with this line in the prompt: `You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.` `/shipit` and the factory both send it. Then no stop waits for a human. Each stop that would ask one ends the run with a Report line (§ Report) instead:
+**Under an orchestrator.** An orchestrator calls buildit with this line in the prompt: `You were called by an orchestrator: stop at its merge gate, don't merge, don't ask the human.` `/shipit` sends it to each slice, and so can any loop that runs buildit unattended. Then no stop waits for a human. Each stop that would ask one ends the run with a Report line (§ Report) instead:
 
 | BuildIt would… | Under an orchestrator |
 |---|---|

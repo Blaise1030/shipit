@@ -97,16 +97,18 @@ test("F10.4: a plan run with the plan approval tracks slices once, marked and la
   assert.match(p, /`#<n>` is the parent/);
   // rule 7: a rerun after a crash finds the slices it already created
   assert.match(p, /already has a sub-issue with the same title[^\n]*skip/i);
-  assert.ok(p.includes("<!-- shipit-factory:slice -->"), "each slice body carries the factory's marker");
+  // the marker is the orchestrator's, named in its prompt: the skill hard-codes none
+  assert.match(p, /end each slice body with the slice marker the prompt names, if it names one/i);
+  assert.doesNotMatch(shipit, /shipit-factory|shipit factory/i);
   assert.match(p, /ready label named in the prompt's `Labels:` line/i);
   // the prompt's label doesn't widen plan.md's rule: blocked slices still don't get it, and a reused item is labelled too
   assert.match(p, /still only on slices with no open blockers/i);
   assert.match(p, /a reused slice item gets the same/i);
   // rule 7: create and link before labelling, so a crash never leaves a ready issue outside #<n>
   assert.match(p, /create each item without a label, link it to `#<n>`, then label it/i);
-  // F8.1 makes a waiting slice ready only with no factory label and a `Blocked by: #a` line
-  assert.match(p, /waiting slices get no factory label[^\n]*`Blocked by:` lists issue numbers/i);
-  // the deployment item must not look like a slice, or the factory would mark it ready
+  // the orchestrator makes a waiting slice ready only with none of its labels and a `Blocked by: #a` line
+  assert.match(p, /waiting slices get no label from the prompt's `Labels:` line[^\n]*`Blocked by:` lists issue numbers/i);
+  // the deployment item must not look like a slice, or the orchestrator would mark it ready
   assert.match(p, /deployment item gets no marker/i);
   assert.match(p, /end `TRACKED: #a, #b, …`/i);
   // plan.md § Track points here
@@ -131,14 +133,14 @@ test("F10.5: any question becomes a QUESTIONS sub-issue; BLOCKED only for what a
 
 test("F6.4: a Revise: line edits the existing draft on the same PR for each comment, summarises the changes on the PR once, and ends AWAITING_APPROVAL", () => {
   const r = para("`Revise:`");
-  // the factory's line, as stages.ts writes it: the issue, the PR and the awaiting marker
+  // the orchestrator's line: the issue, the PR and its own awaiting marker
   assert.ok(
-    r.includes("`Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <!-- shipit-factory:awaiting -->`"),
-    "quotes the factory's Revise: line",
+    r.includes("`Revise: address the comments on #<n> and on <PR url> made after the latest comment marked <marker>`"),
+    "quotes the Revise: line",
   );
-  // which comments: both places, only after the latest awaiting comment, and that comment is the factory's own
+  // which comments: both places, only after the latest awaiting comment, and that comment is the run's own user's
   assert.match(r, /comments on `#<n>` and on the PR/i);
-  assert.match(r, /after the latest comment marked `<!-- shipit-factory:awaiting -->`[^\n]*posted by your own `gh` user/i);
+  assert.match(r, /after the latest comment carrying that `<marker>` posted by your own `gh` user/i);
   // anyone can comment on a public repo: only collaborators with write access steer the draft
   assert.match(r, /only comments by[^\n]*write access[^\n]*count/i);
   // the permission check and the PR stay in the issue's repo, whatever URL the line carries
@@ -152,7 +154,7 @@ test("F6.4: a Revise: line edits the existing draft on the same PR for each comm
   assert.match(r, /`Status: draft`/);
   // one PR comment: what changed for each review comment
   assert.match(r, /one comment on the PR[^\n]*what changed for each comment/i);
-  // the run ends as the stage's run does, so the factory asks for approval again
+  // the run ends as the stage's run does, so the orchestrator asks for approval again
   assert.match(r, /end `AWAITING_APPROVAL: <spec\|plan> <path>; PR <url>`/i);
   // a comment that raises an open decision is still a question, not a guess
   assert.match(r, /open decision[^\n]*`QUESTIONS:`/i);
