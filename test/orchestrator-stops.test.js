@@ -87,7 +87,7 @@ test("F4.3: with `Answers: #a`, the criteria confirmed or corrected in #a's comm
   assert.ok(start >= 0, "missing **Answers.** paragraph in the orchestrator block");
   const end = block.indexOf("\n\n", start);
   const o = block.slice(start, end === -1 ? undefined : end);
-  // the factory's rerun line, in the form it sends (spec F4.2: `Answers: #a, #b`), is what turns the rule on
+  // the orchestrator's rerun line, in the form it sends (spec F4.2: `Answers: #a, #b`), is what turns the rule on
   assert.match(o, /^\*\*Answers\.\*\* When the prompt has a line like `Answers: #a, #b`/);
   // the answers live in those question sub-issues, and only there: the body holds the proposal, the comments the answers
   assert.match(o, /read the body and comments of each sub-issue it names, and only those/i);
