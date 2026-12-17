@@ -38,6 +38,6 @@ These hold for any work bigger than one PR, whether or not the `shipit` skill is
 
 - No code before the spec is approved 🧑.
 - Slice by user-visible flow, never by layer. No "foundation", "types", "contract", "integration" or "e2e-only" slices.
-- Slice 1 is the walking skeleton: the thinnest end-to-end version of the main flow.
+- Slice 1 is the walking skeleton: the thinnest end-to-end version of the main flow, with stubs for the shared seams later slices would all edit.
 - Each slice ships with the test that proves its flow end to end.
 - Dependencies are slice ids, listed only when a flow really needs the other slice. Independent slices run in parallel.
