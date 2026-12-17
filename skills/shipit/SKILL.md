@@ -82,7 +82,7 @@ Drop the `This session` line when nothing ran. Never drop `Open questions`: a bl
 
 ## Dispatch (parallel slices)
 
-1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on.
+1. **Ready:** every dependency is either merged or available in a form the project's integration rules allow building on, and every path in the slice's `Touches:` exists on its base. When a path was moved or renamed since the plan, update the plan's paths only (behaviour and criteria unchanged) and say so in the slice prompt. A path with no new home is a missing rule: ask the human.
 2. **The integration fields come from the project's rules** (with more than one repo, the rules of the repo the item is labelled with): the branch name, base and PR target. Copy them into the slice prompt. If the rules don't say how to build on unmerged work, the slice waits and you ask the human. Don't invent a branch scheme.
 3. Run at most 3 slices at once. Each gets its own agent in an isolated workspace, briefed with [templates/slice-prompt.md](templates/slice-prompt.md), and runs `/buildit` on it. Copy this run's build and review models into the prompt (flag, then the `Models` rule, else `session`).
 4. **Accept** a slice only when every item of `buildit`'s **Done** list has evidence. If it's short, send it back once, naming the missing item. If it's short again, mark it blocked.

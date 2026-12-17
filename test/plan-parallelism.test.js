@@ -57,3 +57,23 @@ test("P4: fresh eyes ask whether a dependency could go by moving a shared edit i
 test("the 3-slices-at-once cap in Dispatch is unchanged", () => {
   assert.match(read("skills/shipit/SKILL.md"), /Run at most 3 slices at once/);
 });
+
+test("P5: a slice that describes another slice's behaviour depends on it", () => {
+  const rule = plan().split("\n").find((l) => l.startsWith("- **A slice that describes another slice"));
+  assert.ok(rule, "no describes rule");
+  // guides, help and landing copy written off a base without the behaviour go stale
+  assert.match(rule, /guide|help|landing/i);
+  assert.match(rule, /`\(describes\)`/);
+  // part of the overlap check, so the gate catches it
+  assert.match(plan().split("\n").find((l) => l.startsWith("- **Check overlaps before the gate")), /`\(describes\)`/);
+});
+
+test("P6: dispatch checks every Touches path still exists before a slice starts", () => {
+  const ready = read("skills/shipit/SKILL.md").split("\n").find((l) => l.startsWith("1. **Ready:**"));
+  assert.ok(ready, "no Ready step");
+  assert.match(ready, /`Touches:`/);
+  assert.match(ready, /exists/i);
+  // a moved file updates the plan's paths only; a file with no new home is a question
+  assert.match(ready, /paths only/i);
+  assert.match(ready, /ask/i);
+});
