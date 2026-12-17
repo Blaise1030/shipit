@@ -19,7 +19,7 @@ Waves: <n> · critical path: <slice ids>  <!-- more than 3 waves: say why -->
   - <F1.1>: Given <state>, when <action>, then <observable result>
 - End-to-end test: <path>: <scenario, step by step>   # REQUIRED
 - Unit tests: <one per criterion above, by id>   # REQUIRED
-- Touches: <files or areas>
+- Touches: <file paths>
 - Builds: <the spec's Approach shapes this slice adds, by name>
 - Repo items: <repo>: <its part, its test, criteria ids> → <repo>: …   # only with more than one repo, in build order
 - Owner: <team>  ·  Shared seams: <list | none>
