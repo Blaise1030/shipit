@@ -6,7 +6,9 @@
 - Cost: $<usd | unknown> · model <model> · review <model> · generated <YYYY-MM-DD>
   <!-- Generation cost for this file (writing + fresh-eyes). Prefer host-reported session spend; else the session UI; else unknown. Never invent a number. -->
 
-<!-- skill: convey § Show it. With 3 or more slices or any dependency between them, a Mermaid graph of slice order here -->
+<!-- skill: convey § Show it. With 3 or more slices or any dependency between them, a Mermaid graph of slice order here, one subgraph per wave -->
+
+Waves: <n> · critical path: <slice ids>  <!-- more than 3 waves: say why -->
 
 ## Slice <N>: <flow, user-facing verb phrase>
 

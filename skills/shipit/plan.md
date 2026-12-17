@@ -11,12 +11,14 @@ The template's `<!-- skill: … -->` flags name the skill to load for that secti
 
 A slice is one flow from the spec, end to end: from the entry point to the observable outcome, through every layer that flow needs and nothing more. It ships as one reviewable change and carries a test that proves the flow.
 
-- **Slice 1 is the walking skeleton:** the thinnest end-to-end version of the main flow. It creates the schema and types the later slices extend.
+- **Slice 1 is the walking skeleton:** the thinnest end-to-end version of the main flow. It creates the schema and types the later slices extend, and lays down every shared seam they would otherwise all edit (a schema column, a type, a route, a registry entry) as a stub, so later slices mostly add files of their own and run in parallel. Stubs only: no behaviour a later slice owns, and slice 1 stays the thinnest flow, not a foundation slice.
 - **Split by flow, never by layer.** There are no "database", "API", "types" or "foundation" slices. If a flow is too big, ship its happy path first and its edge cases as later slices.
 - **Dependencies are slice ids,** listed only when the flow really needs the other slice. Slices that don't depend on each other run in parallel.
 - **No end-to-end harness yet?** Then slice 0 sets one up: a runner, one smoke test that runs in CI, and a short conventions note. Every other slice depends on it.
 - **Give every acceptance criterion to exactly one slice.** Copy it into the slice verbatim, with its spec id. A criterion with no id gets the next free one (`F2.3`). When a flow is split across slices, its criteria are split too: the happy path's criteria go to the first slice, each edge case's to the slice that builds it. The slice's unit tests are its criteria, one test each.
 - **The plan doesn't invent criteria.** If a slice needs a behaviour no criterion covers, the spec is missing it: stop, add it to the spec, and take the spec back to its gate before planning on.
+- **Waves.** Group the slices into waves: wave 1 is slice 1 (or slice 0), and each later wave is every slice whose dependencies are all in earlier waves. The critical path is the longest dependency chain. Fewer waves means more slices build at once; more than 3 waves needs a one-line reason in the plan.
+- **Check overlaps before the gate:** for every pair of slices with no dependency path between them, compare their `Touches:`. Give each file both touch one fix: move the shared edit into slice 1, add a dependency, or note it as add-only, low risk (both only add lines, such as entries to a list). An overlap with no fix is a plan defect: fix it before presenting.
 - **Check coverage before the gate:** list each spec criterion id with its slice. Any criterion with no slice, or with two, is a plan defect: fix it before presenting.
 - **Fill in for each slice:** the owner and any shared seams, from the project's ownership rules.
 - **More than one repo?** Each slice lists one item per repo it touches ([workspace.md](workspace.md) § Per phase).
@@ -32,11 +34,11 @@ Once the slices are planned, write the plan's **Deployment** section: the steps 
 - **No Deployment rule?** Don't stop the plan for it. If the spec needs no manual step, write `Merge only (⚠️ confirm the Deployment rule)`. Otherwise write the steps it needs with `⚠️ confirm <owner>` on the order. Either way, ask for the rule at the plan gate, next to the approval question.
 - **After tracking, the deployment item is the live copy.** Don't edit the plan's section again.
 
-**Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), each goldfish on the review model (`buildit` SKILL.md § Models), with the project's architecture rules as the rules it must follow. Resolve every finding.
+**Fresh eyes:** `elephant-goldfish-review` on the plan (`zoom_out`, `design_critic`), each goldfish on the review model (`buildit` SKILL.md § Models), with the project's architecture rules as the rules it must follow. Ask them also: could any dependency be removed by moving a shared edit into slice 1? Resolve every finding.
 
 **Cost.** If Cost recording is off, omit or blank the `Cost:` line and skip the trial log cost line. If on (default when unset): fill the plan's `Cost:` line for generating this file (writing + fresh-eyes). Prefer host-reported session spend for the phase; else what the session UI shows; else `unknown`. Never invent a number. Append one trial log line: `YYYY-MM-DD | plan | <path> | cost $<n|unknown> | <model> · review <model> | <note>`.
 
-Present the plan, with the criteria coverage list, the goldfish findings and their resolutions, and cost, and ask for approval. Stop. On approval, set `Status: approved (<date>)`. Under an orchestrator, don't ask: push the draft to the feature's PR and end `AWAITING_APPROVAL: plan <path>; PR <url>`. Only the prompt's approval line approves (SKILL.md § Under an orchestrator).
+Present the plan, with the criteria coverage list, the overlap list and its fixes, the number of waves and the critical path, the goldfish findings and their resolutions, and cost, and ask for approval. Stop. On approval, set `Status: approved (<date>)`. Under an orchestrator, don't ask: push the draft to the feature's PR and end `AWAITING_APPROVAL: plan <path>; PR <url>`. Only the prompt's approval line approves (SKILL.md § Under an orchestrator).
 
 ## Track
 
