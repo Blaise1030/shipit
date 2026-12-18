@@ -72,3 +72,14 @@ test("callers agree: SKILL summaries no longer say Blockers only / nits wait", (
   assert.match(buildit, /\| PR with no review summary comment yet \| review\.md, pass 1 \|/);
   assert.match(shipit, /pass 1 if it has no review summary yet/);
 });
+
+test("R8: findings are posted to the PR as one inline review, then resolved in their threads", () => {
+  assert.match(onePass, /pulls\/\{pr\}\/reviews/);
+  assert.match(onePass, /event[^\n]*COMMENT/);
+  assert.match(onePass, /inline comment[^\n]*diff line/i);
+  assert.match(onePass, /not on a changed line[^\n]*review body/i);
+  assert.match(onePass, /you post[^\n]*not the reviewers/i);
+  assert.match(findings, /Reply in the comment's own thread/);
+  const finish = section(review, "Finish");
+  assert.match(finish, /link[^\n]*threads[^\n]*(don't|not) list/i);
+});
